@@ -1,46 +1,197 @@
 {
-    "version": "0.2.0",
-    "configurations": [
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "▶ 直接调 · AF-Desktop 单进程",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/AF-Desktop.exe",
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_desktop=debug,af_runtime=debug,af_host=debug,af_client=debug" }
+      ],
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "1_direct", "order": 0 }
+    },
+    {
+      "name": "▶ 直接调 · AF-Desktop 设置窗口 (--settings)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/AF-Desktop.exe",
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_desktop=debug,af_settings=debug,af_client=debug" }
+      ],
+      "args": ["--settings"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "1_direct", "order": 1 }
+    },
+    {
+      "name": "▶ 直接调 · 设置窗口",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-settings.exe",
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_settings=debug,af_client=debug" }
+      ],
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "1_direct", "order": 2 }
+    },
+    {
+      "name": "▶ 直接调 · 任务栏宿主",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-host.exe",
+      "args": ["--live-media"],
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_host=debug,af_client=debug" }
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "1_direct", "order": 3 }
+    },
+    {
+      "name": "▶ 直接调 · 桌面媒体卡片（原生 Acrylic/Mica + SMTC）",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-host.exe",
+      "args": ["--desktop-card-demo"],
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_host=debug,af_client=debug" }
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "1_direct", "order": 4 }
+    },
+    {
+      "name": "▶ 直接调 · 常驻后端",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-runtime.exe",
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_runtime=debug,af_client=debug" }
+      ],
+      "args": [
+        "serve",
+        "--settings-root",
+        "${workspaceFolder}/artifacts/debug/runtime-settings",
+        "--notifications"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "1_direct", "order": 5 }
+    },
+    {
+      "name": "🔨 编译并调 · 设置窗口（改代码后用）",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-settings.exe",
+      "environment": [
+        { "name": "RUST_LOG", "value": "info,af_settings=debug,af_client=debug" }
+      ],
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "AF: build settings",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "2_build", "order": 2 }
+    },
+    {
+      "name": "🧪 视觉演示与浮层小游戏（免编译，弹窗选模式）",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-host.exe",
+      "args": ["${input:afVisualScene}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "3_tools", "order": 1 }
+    },
+    {
+      "name": "🎨 Visage 绘图示例（免编译，弹窗选示例）",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/debug/af-host.exe",
+      "args": ["--visual-example", "${input:afRenderExample}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "requireExactSource": true,
+      "presentation": { "group": "3_tools", "order": 2 }
+    },
+    {
+      "name": "📎 附加到运行中进程",
+      "type": "cppvsdbg",
+      "request": "attach",
+      "processId": "${command:pickProcess}",
+      "requireExactSource": true,
+      "presentation": { "group": "3_tools", "order": 3 }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "afVisualScene",
+      "type": "pickString",
+      "description": "选择要直接启动的视觉场景或浮层小游戏",
+      "options": [
         {
-            "name": "AF Media Bar: 预览本地更新亮点",
-            "type": "coreclr",
-            "request": "launch",
-            "preLaunchTask": "build",
-            "program": "${workspaceFolder}/src/AFMediaBar/bin/Debug/net10.0-windows10.0.19041.0/AFMediaBar.exe",
-            "args": [],
-            "cwd": "${workspaceFolder}/src/AFMediaBar",
-            "env": {
-                "AFMEDIABAR_RELEASE_HIGHLIGHTS_URL": "${workspaceFolder}/artifacts/release-highlights-1.5.0/highlights.json"
-            },
-            "console": "internalConsole",
-            "stopAtEntry": false
+          "label": "原生 Acrylic/Mica + SMTC 桌面大卡片 (--desktop-card-demo)",
+          "value": "--desktop-card-demo"
         },
         {
-            "name": ".NET Core Launch (Debug)",
-            "type": "dotnet",
-            "request": "launch",
-            "projectPath": "${workspaceFolder}/src/AFMediaBar/AFMediaBar.csproj"
+          "label": "星轨接力透明浮层小游戏 (--visual-game)",
+          "value": "--visual-game"
         },
         {
-            "name": "AF Media Bar: 调试现有程序（不构建）",
-            "type": "coreclr",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/AFMediaBar/bin/Debug/net10.0-windows10.0.19041.0/AFMediaBar.exe",
-            "args": [],
-            "cwd": "${workspaceFolder}/src/AFMediaBar",
-            "console": "internalConsole",
-            "stopAtEntry": false
+          "label": "桌面卡片与模拟任务栏 (--visual-demo)",
+          "value": "--visual-demo"
         },
         {
-            "name": "AF Media Bar: 构建后调试",
-            "type": "coreclr",
-            "request": "launch",
-            "preLaunchTask": "build",
-            "program": "${workspaceFolder}/src/AFMediaBar/bin/Debug/net10.0-windows10.0.19041.0/AFMediaBar.exe",
-            "args": [],
-            "cwd": "${workspaceFolder}/src/AFMediaBar",
-            "console": "internalConsole",
-            "stopAtEntry": false
+          "label": "真实任务栏视觉验收 (--visual-taskbar)",
+          "value": "--visual-taskbar"
         }
-    ]
+      ],
+      "default": "--visual-game"
+    },
+    {
+      "id": "afRenderExample",
+      "type": "pickString",
+      "description": "选择 af-render 绘图示例",
+      "options": [
+        "Basic",
+        "BlendModes",
+        "BackdropEffects",
+        "Bloom",
+        "Showcase",
+        "Paths",
+        "Gradients",
+        "PostEffects",
+        "LiveShaderEditing"
+      ],
+      "default": "Showcase"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "▶ 直接调 · 全家桶（后端 + 任务栏）",
+      "configurations": ["▶ 直接调 · 常驻后端", "▶ 直接调 · 任务栏宿主"],
+      "stopAll": true,
+      "presentation": { "group": "1_direct", "order": 1 }
+    },
+    {
+      "name": "🔨 编译并调 · 全家桶（改代码后用）",
+      "configurations": ["▶ 直接调 · 常驻后端", "▶ 直接调 · 任务栏宿主"],
+      "preLaunchTask": "AF: build debug",
+      "stopAll": true,
+      "presentation": { "group": "2_build", "order": 1 }
+    }
+  ]
 }

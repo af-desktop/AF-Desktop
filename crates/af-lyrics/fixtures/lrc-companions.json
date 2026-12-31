@@ -1,0 +1,33 @@
+{
+  "case_id": "lyrics-lrc-companions",
+  "lyrics": "[ti:Example]\n[00:04.5]Last\n[00:01.00][00:03:0]Repeat\n[00:02.000]",
+  "translation": "[00:00.50]Earlier\n[00:01.50]Later\n[00:03.501]Outside",
+  "romanization": "[00:04.30]Roman",
+  "duration_ms": 7000,
+  "expected": {
+    "format": "lrc",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 3000,
+        "text": "Repeat",
+        "translation": "Later",
+        "romanization": null
+      },
+      {
+        "start_ms": 3000,
+        "end_ms": 4500,
+        "text": "Repeat",
+        "translation": null,
+        "romanization": null
+      },
+      {
+        "start_ms": 4500,
+        "end_ms": 7000,
+        "text": "Last",
+        "translation": null,
+        "romanization": "Roman"
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "case_id": "component-layout-transactions",
+  "initial": {
+    "preset": "media_bar", "edited": true,
+    "surface": {"mode": "taskbar", "islands": [
+      {"id": "main", "anchor": "widgets", "offset_dip": 0, "priority": 0, "width": "fixed", "blocks": [
+        {"unit": "cover", "visible": true, "steps": 1},
+        {"unit": "track_text", "visible": true, "steps": 2}
+      ]}
+    ]}
+  },
+  "steps": [
+    {
+      "available_steps": 2,
+      "candidate": {
+        "preset": "media_bar", "edited": true,
+        "surface": {"mode": "taskbar", "islands": [
+          {"id": "main", "anchor": "widgets", "offset_dip": 0, "priority": 0, "width": "fixed", "blocks": [
+            {"unit": "cover", "visible": true, "steps": 1}
+          ]},
+          {"id": "track", "anchor": "tray", "offset_dip": -40, "priority": 1, "width": "fixed", "blocks": [
+            {"unit": "track_text", "visible": true, "steps": 2}
+          ]}
+        ]}
+      }
+    },
+    {
+      "available_steps": 2, "expected_error": "capacity",
+      "candidate": {
+        "preset": "media_bar", "edited": true,
+        "surface": {"mode": "taskbar", "islands": [
+          {"id": "main", "anchor": "widgets", "offset_dip": 0, "priority": 0, "width": "fixed", "blocks": [
+            {"unit": "track_text", "visible": true, "steps": 2},
+            {"unit": "cover", "visible": true, "steps": 1}
+          ]}
+        ]}
+      }
+    }
+  ],
+  "expected_layout": {
+    "preset": "media_bar", "edited": true,
+    "surface": {"mode": "taskbar", "islands": [
+      {"id": "main", "anchor": "widgets", "offset_dip": 0, "priority": 0, "width": "fixed", "blocks": [
+        {"unit": "cover", "visible": true, "steps": 1}
+      ]},
+      {"id": "track", "anchor": "tray", "offset_dip": -40, "priority": 1, "width": "fixed", "blocks": [
+        {"unit": "track_text", "visible": true, "steps": 2}
+      ]}
+    ]}
+  }
+}

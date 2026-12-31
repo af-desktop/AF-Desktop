@@ -1,0 +1,53 @@
+[workspace]
+members = ["apps/*", "crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-only"
+repository = "https://github.com/af-desktop/AF-Desktop"
+
+[workspace.dependencies]
+af-audio = { path = "crates/af-audio" }
+af-cli = { path = "apps/af-cli" }
+af-client = { path = "crates/af-client" }
+af-components = { path = "crates/af-components" }
+af-contract = { path = "crates/af-contract" }
+af-diagnostics = { path = "crates/af-diagnostics" }
+af-host = { path = "apps/af-host" }
+af-lyrics = { path = "crates/af-lyrics" }
+af-media = { path = "crates/af-media" }
+af-motion = { path = "crates/af-motion" }
+af-render = { path = "crates/af-render" }
+af-runtime = { path = "apps/af-runtime" }
+af-settings = { path = "apps/af-settings" }
+af-skin = { path = "crates/af-skin" }
+af-taskbar = { path = "crates/af-taskbar" }
+af-widgets = { path = "crates/af-widgets" }
+af-wire = { path = "crates/af-wire" }
+
+[profile.dev]
+# 本仓保留行号表（panic 堆栈与 VS Code 断点定位），显著缩小 .pdb 并加速链接
+debug = "line-tables-only"
+
+[profile.dev.package]
+# 第三方依赖关闭调试符号，消除 500+ crate 产出 GB 级 .pdb/.rlib 的膨胀
+"*" = { debug = 0 }
+# 离屏图像/SVG/字形光栅化等重计算依赖开启轻量优化（显式保持 debug = 0）
+fdeflate = { opt-level = 1, debug = 0 }
+flate2 = { opt-level = 1, debug = 0 }
+image = { opt-level = 1, debug = 0 }
+miniz_oxide = { opt-level = 1, debug = 0 }
+png = { opt-level = 1, debug = 0 }
+resvg = { opt-level = 1, debug = 0 }
+rustybuzz = { opt-level = 1, debug = 0 }
+swash = { opt-level = 1, debug = 0 }
+tiny-skia = { opt-level = 1, debug = 0 }
+ttf-parser = { opt-level = 1, debug = 0 }
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = "symbols"
+codegen-units = 1

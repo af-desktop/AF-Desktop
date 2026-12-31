@@ -1,0 +1,60 @@
+{
+  "case_id": "spectrum-tone-bands",
+  "band_count": 14,
+  "runs": [
+    {
+      "sample_rate_hz": 48000,
+      "expected_fft_size": 2048,
+      "frames": [
+        {
+          "at_ms": 0,
+          "input": { "kind": "tone", "frequency_hz": 1000, "amplitude": 0.8, "samples": 2048 },
+          "expected": { "state": "signal", "peak_band": 7, "minimum_level": 0.99 }
+        },
+        {
+          "at_ms": 181,
+          "expected": { "state": "silent" },
+          "projections": [
+            { "style": "bars", "expected_width_dip": 54, "expected_height_dip": 26, "expected_elements": 14 },
+            { "style": "waveform", "expected_width_dip": 54, "expected_height_dip": 26, "expected_elements": 158 },
+            { "style": "pixel_bars", "expected_width_dip": 54, "expected_height_dip": 26, "expected_elements": 14 },
+            { "style": "mirrored_bars", "expected_width_dip": 54, "expected_height_dip": 26, "expected_elements": 14 }
+          ]
+        },
+        {
+          "at_ms": 200,
+          "input": { "kind": "tone", "frequency_hz": 1000, "amplitude": 0.008, "samples": 64 },
+          "expected": { "state": "silent" }
+        },
+        {
+          "at_ms": 260,
+          "input": { "kind": "tone", "frequency_hz": 1000, "amplitude": 0.008, "samples": 2048 },
+          "expected": { "state": "signal", "peak_band": 7, "minimum_level": 0.99 }
+        },
+        { "at_ms": 261, "input": { "kind": "reset" }, "expected": { "state": "silent" } }
+      ]
+    },
+    {
+      "sample_rate_hz": 96000,
+      "expected_fft_size": 4096,
+      "frames": [
+        {
+          "at_ms": 0,
+          "input": { "kind": "tone", "frequency_hz": 1000, "amplitude": 0.008, "samples": 4096 },
+          "expected": { "state": "signal", "peak_band": 7, "minimum_level": 0.99 }
+        }
+      ]
+    },
+    {
+      "sample_rate_hz": 16000,
+      "expected_fft_size": 1024,
+      "frames": [
+        {
+          "at_ms": 0,
+          "input": { "kind": "tone", "frequency_hz": 1000, "amplitude": 0.8, "samples": 1024 },
+          "expected": { "state": "signal", "peak_band": 7, "minimum_level": 0.99 }
+        }
+      ]
+    }
+  ]
+}

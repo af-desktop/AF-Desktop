@@ -1,0 +1,38 @@
+{
+  "case_id": "lyrics-krc-text",
+  "lyrics": "[3000,500]<-100,50,0>Early\n[1000,1000]<-100,600,0>Hello <500,700,0>world",
+  "expected": {
+    "format": "krc",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 2000,
+        "text": "Hello world",
+        "words": [
+          {
+            "start_ms": 1000,
+            "end_ms": 1500,
+            "text": "Hello "
+          },
+          {
+            "start_ms": 1500,
+            "end_ms": 2000,
+            "text": "world"
+          }
+        ]
+      },
+      {
+        "start_ms": 3000,
+        "end_ms": 3500,
+        "text": "Early",
+        "words": [
+          {
+            "start_ms": 3000,
+            "end_ms": 3000,
+            "text": "Early"
+          }
+        ]
+      }
+    ]
+  }
+}

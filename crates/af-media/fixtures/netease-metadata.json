@@ -1,0 +1,47 @@
+{
+  "case_id": "media-netease-metadata",
+  "metadata_checks": [
+    {
+      "identity": "101",
+      "playing_list": "{\"list\":[{\"id\":\"101\",\"track\":{\"name\":\"Playlist Track\",\"artists\":[{\"name\":\"First Artist\"},{\"name\":\"Second Artist\"}],\"album\":{\"name\":\"Playlist Album\",\"cover\":\"https://example.invalid/list\"}}}]}",
+      "fm_queue": "{\"currentIndex\":0,\"queue\":[{\"id\":\"101\",\"name\":\"Old FM Metadata\"}]}",
+      "expected": {"origin":"playing_list","title":"Playlist Track","artists":"First Artist,Second Artist","album":"Playlist Album","cover":"https://example.invalid/list"}
+    },
+    {
+      "identity": "202",
+      "playing_list": "{\"list\":[",
+      "fm_queue": "{\"currentIndex\":0,\"queue\":[{\"id\":\"201\",\"name\":\"Previous Track\"},{\"id\":\"202\",\"name\":\"Current FM Track\",\"artists\":[{\"name\":\"FM Artist\"},{\"name\":\" \"}],\"album\":{\"name\":\"FM Album\",\"picUrl\":\"https://example.invalid/fm\"}}]}",
+      "expected_title": "Previous Track",
+      "expected": {"origin":"private_fm","title":"Current FM Track","artists":"FM Artist","album":"FM Album","cover":"https://example.invalid/fm"}
+    },
+    {
+      "identity": "999",
+      "fm_queue": "{\"currentIndex\":0,\"queue\":[{\"id\":\"202\",\"name\":\"Current FM Track\",\"artists\":null}]}",
+      "expected_title": " Current FM Track (Live) ",
+      "expected": {"origin":"private_fm","title":"Current FM Track","artists":"","album":"","cover":"","resolved_by_index":true}
+    },
+    {
+      "identity": "999",
+      "fm_queue": "{\"currentIndex\":0,\"queue\":[{\"id\":\"202\",\"name\":\"Previous FM Track\"}]}",
+      "expected_title": "New Podcast",
+      "expected": null
+    },
+    {
+      "identity": "999",
+      "fm_queue": "{\"currentIndex\":0,\"queue\":[{\"id\":\"202\",\"name\":\"Previous FM Track\"}]}",
+      "expected": null
+    },
+    {
+      "identity": "999",
+      "fm_queue": "{\"currentIndex\":-1,\"queue\":[{\"id\":\"202\",\"name\":\"Previous FM Track\"}]}",
+      "expected_title": "Previous FM Track",
+      "expected": null
+    },
+    {
+      "identity": "999",
+      "fm_queue": "{\"queue\":[{\"id\":\"202\",\"name\":\"Previous FM Track\"}]}",
+      "expected_title": "Previous FM Track",
+      "expected": null
+    }
+  ]
+}

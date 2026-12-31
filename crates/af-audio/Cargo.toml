@@ -1,0 +1,12 @@
+[package]
+name = "af-audio"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop pure audio policy, volume, and FFT spectrum domain logic"
+
+[dependencies]
+rustfft = "6.4.1"
+serde = { version = "1", features = ["derive"] }

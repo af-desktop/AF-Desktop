@@ -1,0 +1,22 @@
+{
+  "case_id": "lyrics-transient-credits",
+  "lyrics": "[00:00]作曲：示例甲\n[00:01]编曲：示例乙\n[00:02]歌词制作中，请稍候\n[00:03]纯音乐请欣赏\n[00:04]暂无歌词",
+  "hide_instrumental": true,
+  "filter_info_lines": false,
+  "expected": {
+    "format": "lrc",
+    "content": "credits_only",
+    "lines": [
+      {
+        "start_ms": 0,
+        "end_ms": 1000,
+        "text": "作曲：示例甲"
+      },
+      {
+        "start_ms": 1000,
+        "end_ms": 6000,
+        "text": "编曲：示例乙"
+      }
+    ]
+  }
+}

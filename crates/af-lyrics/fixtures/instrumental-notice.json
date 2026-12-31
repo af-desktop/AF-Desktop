@@ -1,0 +1,15 @@
+{
+  "case_id": "lyrics-instrumental-notice",
+  "lyrics": "[00:00] 作曲 : 示例甲\n[00:01] 编曲 : 示例乙\n[00:02] 制作人 : 示例丙\n[00:05]纯音乐，请欣赏",
+  "expected": {
+    "format": "lrc",
+    "content": "instrumental",
+    "lines": [
+      {
+        "start_ms": 5000,
+        "end_ms": 10000,
+        "text": "纯音乐，请欣赏"
+      }
+    ]
+  }
+}

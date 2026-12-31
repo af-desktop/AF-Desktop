@@ -1,0 +1,49 @@
+{
+  "case_id": "notification-track-and-placement",
+  "layout": {
+    "left_px": -1600, "top_px": 40, "right_px": 0, "bottom_px": 900,
+    "width_dip": 201, "height_dip": 85, "dpi_x": 144, "dpi_y": 120, "margin_px": 20
+  },
+  "events": [
+    {"event": "track", "input": {"playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "One"}, "playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": " player ", "title": "one", "artist": "Artist"}, "playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Two"}, "playing": false, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Two"}, "playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Two", "artwork_available": true}, "playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Two", "artwork_available": true}, "playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Three"}, "playing": true, "enabled": true, "fullscreen": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Three"}, "playing": true, "enabled": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Four"}, "playing": true, "enabled": true, "fullscreen": true, "show_when_fullscreen": true}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Five"}, "playing": true, "enabled": false}},
+    {"event": "track", "input": {"track": {"source_id": "Player", "title": "Five"}, "playing": true, "enabled": true}},
+    {"event": "display", "displays": [{"id": "side"}, {"id": "primary", "primary": true}], "foreground_id": "SIDE", "fixed_id": "primary"},
+    {"event": "display", "displays": [{"id": "side"}, {"id": "primary", "primary": true}], "foreground_id": "gone", "fixed_id": "side"},
+    {"event": "display", "displays": [{"id": "side"}, {"id": "primary", "primary": true}], "fixed_id": "gone"},
+    {"event": "position", "anchor": "top_center"},
+    {"event": "position", "anchor": "bottom_right", "offset": {"x_px": 1000, "y_px": 500}},
+    {"event": "drag", "top_left": {"x_px": -320, "y_px": 65}, "snap_px": 6},
+    {"event": "drag", "top_left": {"x_px": -500, "y_px": 750}, "snap_px": 10}
+  ],
+  "expected": [
+    {"kind": "track"},
+    {"kind": "track"},
+    {"kind": "track"},
+    {"kind": "track"},
+    {"kind": "track", "intent": "show"},
+    {"kind": "track", "intent": "update"},
+    {"kind": "track"},
+    {"kind": "track"},
+    {"kind": "track"},
+    {"kind": "track", "intent": "show"},
+    {"kind": "track"},
+    {"kind": "track"},
+    {"kind": "display", "id": "side"},
+    {"kind": "display", "id": "side"},
+    {"kind": "display", "id": "primary"},
+    {"kind": "position", "point": {"x_px": -951.0, "y_px": 60.0}},
+    {"kind": "position", "point": {"x_px": -322.0, "y_px": 773.0}},
+    {"kind": "drag", "placement": {"anchor": "top_right", "offset": {"x_px": 0.0, "y_px": 0.0}}},
+    {"kind": "drag", "placement": {"anchor": "bottom_right", "offset": {"x_px": -178.0, "y_px": -23.0}}}
+  ]
+}

@@ -1,0 +1,21 @@
+[package]
+name = "af-settings"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop GPUI Kit control center and settings window"
+
+[target.'cfg(windows)'.dependencies]
+af-audio.workspace = true
+af-client.workspace = true
+af-components.workspace = true
+af-contract.workspace = true
+af-diagnostics.workspace = true
+af-lyrics.workspace = true
+af-media.workspace = true
+af-skin.workspace = true
+gpui-kit = "=0.9.1"
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }

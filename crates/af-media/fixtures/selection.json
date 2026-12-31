@@ -1,0 +1,12 @@
+{
+  "case_id": "media-selection",
+  "steps": [
+    {"input":{"kind":"observe","observation":{"sequence":1,"now_ms":100,"focused_key":"b","candidates":[{"key":"b","source_id":"b","playing":true},{"key":"a","source_id":"a","playing":true}]}},"expected":{"accepted":true,"selection":{"key":"b"}}},
+    {"input":{"kind":"select","key":"a"},"expected":{"accepted":true,"selection":{"key":"a","manual":true}}},
+    {"input":{"kind":"observe","observation":{"sequence":2,"now_ms":200,"candidates":[{"key":"a","source_id":"a","playing":true},{"key":"b","source_id":"b","playing":true}]}},"expected":{"accepted":true,"selection":{"key":"a","manual":true}}},
+    {"input":{"kind":"observe","observation":{"sequence":1,"now_ms":100,"candidates":[{"key":"b","source_id":"b","playing":true}]}},"expected":{"accepted":false,"selection":{"key":"a","manual":true}}},
+    {"input":{"kind":"observe","observation":{"sequence":3,"now_ms":300,"candidates":[{"key":"a","source_id":"a","playing":true},{"key":"b","source_id":"b","playing":false}]}},"expected":{"accepted":true,"selection":{"key":"a","manual":true}}},
+    {"input":{"kind":"observe","observation":{"sequence":4,"now_ms":400,"candidates":[{"key":"a","source_id":"a","playing":true},{"key":"b","source_id":"b","playing":true}]}},"expected":{"accepted":true,"selection":{"key":"b"}}},
+    {"input":{"kind":"observe","observation":{"sequence":5,"now_ms":500,"candidates":[]}},"expected":{"accepted":true,"selection":{"key":null}}}
+  ]
+}

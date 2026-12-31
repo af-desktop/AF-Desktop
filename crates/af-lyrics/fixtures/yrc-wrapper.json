@@ -1,0 +1,21 @@
+{
+  "case_id": "lyrics-yrc-wrapper",
+  "lyrics": "{\"yrc\":{\"lyric\":\"[1000,1000](1000,500,0)Example\"}}",
+  "expected": {
+    "format": "yrc",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 2000,
+        "text": "Example",
+        "words": [
+          {
+            "start_ms": 1000,
+            "end_ms": 1500,
+            "text": "Example"
+          }
+        ]
+      }
+    ]
+  }
+}

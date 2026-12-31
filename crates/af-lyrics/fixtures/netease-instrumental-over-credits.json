@@ -1,0 +1,13 @@
+{
+  "case_id": "lyrics-netease-instrumental-over-credits",
+  "netease_legacy": {
+    "code": 200,
+    "lrc": { "lyric": "[00:05]纯音乐，请欣赏" }
+  },
+  "netease_word_level": {
+    "code": 200,
+    "lrc": { "lyric": "[00:00]作曲：示例甲\n[00:01]编曲：示例乙" }
+  },
+  "hide_instrumental": true,
+  "expected": { "status": "confirmed_no_lyrics" }
+}

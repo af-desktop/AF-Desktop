@@ -1,0 +1,19 @@
+{
+  "case_id": "lyrics-retrieval-cooldown",
+  "retrieval_steps": [
+    {"action":"select","track":{"session":"1","source":"cloudmusic.exe","title":"Probe","artist":"A","album":"B"}},
+    {"action":"poll","now_ms":0,"playing":false,"expected":{"status":"start","ticket":"first"}},
+    {"action":"poll","now_ms":50,"playing":true,"expected":{"status":"pending"}},
+    {"action":"complete","now_ms":100,"ticket":"first","result":{"status":"temporary_failure"},"accepted":true},
+    {"action":"clear_cache"},
+    {"action":"poll","now_ms":2099,"playing":true,"expected":{"status":"cooling_down","remaining_ms":1}},
+    {"action":"poll","now_ms":2100,"playing":false,"expected":{"status":"paused"}},
+    {"action":"poll","now_ms":2100,"playing":true,"expected":{"status":"start","ticket":"retry"}},
+    {"action":"complete","now_ms":2200,"ticket":"retry","result":{"status":"confirmed_no_lyrics"},"accepted":true},
+    {"action":"select","track":null},
+    {"action":"select","track":{"session":"1","source":"cloudmusic","title":"Probe","artist":"A","album":"B"}},
+    {"action":"poll","now_ms":100000,"playing":true,"expected":{"status":"confirmed_no_lyrics"}},
+    {"action":"settings_changed"},
+    {"action":"poll","now_ms":100001,"playing":false,"expected":{"status":"start","ticket":"new-settings"}}
+  ]
+}

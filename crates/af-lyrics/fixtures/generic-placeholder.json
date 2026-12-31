@@ -1,0 +1,10 @@
+{
+  "case_id": "lyrics-generic-placeholder",
+  "lyrics": "[00:00]暂无歌词。\n[00:01]Lyrics not available",
+  "hide_instrumental": true,
+  "expected": {
+    "format": "lrc",
+    "content": "missing",
+    "lines": []
+  }
+}

@@ -1,38 +1,46 @@
-# AF Media Bar AI 协作规则
+# AFD 协作规则
 
-## 授权与范围
+产品名 **AF-Desktop**（简称 **AFD**，仓库名 `af-desktop/AF-Desktop`），主仓采用 `GPL-3.0-only` 并行双渠道分发（GitHub 开源便携包 + 商店便利渠道，[ADR-0004](docs/decisions/0004-installer-signing.md)），当前处 **`v2.0.0`（M2 核心闭环与便携包分发底座已就绪 → 实机签收与按需独立插件演进）**：预发布期不迁旧版配置（[ADR-0009](docs/decisions/0009-prerelease-clean-rewrite.md)、[0011](docs/decisions/0011-prerelease-settings-reset.md)、[0012](docs/decisions/0012-afd-modular-architecture.md)）；已验证平台层、`af-render` 与按需进程级插件隔离按 [0006](docs/decisions/0006-crate-boundaries.md)/[0010](docs/decisions/0010-wgpu-visual-library.md)/[0012](docs/decisions/0012-afd-modular-architecture.md) 演进。
 
-- 修改前必须询问：“是否已就本次修改的问题、方案和范围，与核心开发者进行了充分沟通并获得方向确认？”等待明确答复；同一已确认范围不重复询问，方案或范围变化时重新确认。
-- 未获方向确认时只做调查和 Issue 草稿；发布 Issue、评论及向他人发消息须明确授权。开放 Issue 不等于方案获准；安全问题按 `SECURITY.md` 私下讨论。
-- 先检查 `git status`。保留已有修改，一个 PR 只解决一个问题；不夹带重构、全量格式化或重命名。新增抽象须有独立职责、复用或生命周期依据。
-- 默认交付本地修改。提交、推送、创建 PR 均须用户明确授权；维护者要求 PR 也须用户授权，不自行合并。贡献指南的流程建议不构成授权。
-- README 展示项目亮点并提供使用与开发入门，保留主要功能、必要操作、兼容限制、构建方式与项目结构；不罗列细项设置、算法或内部流程，深入说明链接专题文档。
-- 不擅自修改 README。修改前说明拟改内容并取得用户批准、维护者同意；保留既有文风并遵守下文“所有文本的文风”，同步中英文版本。
-- CHANGELOG 仅在版本更新前经维护者同意维护，并同步中英文；日常不改 `[Unreleased]`，非发布任务不改已发布条目、`RELEASE_NOTES.md` 或发布清单。
+## 1. 动工前确认
+- 先查 `git status`，保留已有修改；非琐碎功能先调研成熟开源/已有能力，优先复用。
+- **防坏愿望体检**：新功能/模块先过用户故事（`作为___，想要___，以便___`），核验痛点真实、功能与价值因果成立，并按 `P0/P1/P2` 分级（见 [ROADMAP.md](docs/ROADMAP.md)）；单轮先做 `P0`（至多搭 1 个 `P1`），`P2` 延后，不属于任何一级的直接砍掉。
+- 动手前须与维护者确认范围，并用直观语言答清 4 问：**外部变化 / 实现思路与修改范围 / 风险与待拍板取舍 / 验收方式**。复杂方案先独立视角挑边界再确认。
+- 提交、推送、PR、Issue 均须授权；安全问题按 [SECURITY.md](SECURITY.md) 私下报告。
 
-## 工程底线
+## 2. 执行、审查与止损
+- 复杂任务由主对话拆解（依赖串行、独立可并行派子代理）与把关；收尾复核：**端到端真跑通 / 复用 `af-render`、皮肤 Token 与公共能力（无重复造轮与死代码）/ 清理无价值表面测试**。
+- **卡壳止损**：同一问题 2～3 轮未解必须暂停，重评根因并报置信度；`<60%` 主动提议换方案或裁剪，不死磕。
 
-- `App.xaml.cs` 是唯一组合根。普通代码使用构造函数注入，不新增 `App.Services` 查找；业务服务不由窗口持有生命周期。
-- View/控件只呈现与表达输入意图，ViewModel 协调状态和命令，服务拥有业务与外部资源。负责 HWND/Explorer/Popup 的宿主可调用注入的平台服务，不实现媒体、网络、文件或音频算法。
-- UI 线程不得同步等待 Task、Explorer/UIA、网络、Core Audio 或进程读取。后台结果应用前检查取消、代际与释放状态；设置模型写入回 UI 线程。`async void` 仅用于事件处理器，后台异常必须被观察。
-- 明确 COM、句柄、Hook、计时器、订阅与窗口的所有者；停止和 Dispose 必须幂等，释放后不向 UI 发布结果。退出、恢复及多屏重建遵守资源释放顺序。
-- 未经明确讨论，不新增联网或遥测，不变更已发布的组件/来源 ID。设置字段与枚举的发布状态按[设置发布登记](docs/settings-contracts.md)及正式 release/tag 核对；默认语义、读取与重置行为核对源码和相关测试：未发布项不为开发中间构建保留兼容；已发布变更须明确旧数据处理选择、用户影响与验证，不要求一律迁移。schema 只在发布批次处理。界面文案使用现有本地化资源并检查所有支持语言。
-- 自动检查不证明桌面体验或资源安全。任务栏、Explorer、DPI、Popup、Hook、退出、schema 与跨模块生命周期变更须真实 Windows 验收；未做时写“待维护者验收”。如实报告失败及重跑，不以构建、截图或短时启动代替实机通过。
+## 3. 分层测试与验收
+- 局部改跑 `tools/dev.ps1 -Action Quick -Package <crate>`；收尾/合并前跑 `Docs` / `Check` / `Full`；测试选型与拆分遵守 [testing-guidelines.md](docs/testing-guidelines.md)。
+- 高频调试路径封装进 `af-cli --json` 静默运行；自动化不能替代任务栏、桌面层、DPI、输入、Explorer 重启的真实 Windows 验收，未实机写「待维护者验收」。
+- **视觉防复发铁律**：① 离屏自检（如 `--taskbar-export`）必须包含一张真实 `Default::default()` 开箱默认配置渲染图；② 任务栏尺寸与排版以真实 48px（48 DIP）任务栏物理比例为验收参照。
+- **视觉投入与特效研发节奏**：基础实用 UI 达 80 分（清晰、耐看、一致）即封板不无止境微调；高观赏性炫酷特效先用单文件 HTML + 参数滑块沙盒交互定调参数，再译入 `af-render`/`af-widgets`；频谱质量、`SpectrumStyleParams` 与 `Widget`/`Backdrop` 规范见 [ui-and-skins.md](docs/design/ui-and-skins.md)。
 
-## 按任务读取
+## 4. 工程底线
+- **进程与插件**：`af-runtime`（唯一后端/设置写入者）、`af-host`（`af-render` 轻量宿主）、`af-settings`（GPUI）保持轻量；图标/窗口管理、桌宠、Bevy 挂机游戏走独立按需插件进程 + IPC，崩溃隔离（[ADR-0012](docs/decisions/0012-afd-modular-architecture.md)）。
+- **ECS 边界**：Bevy/ECS 仅用于中重度桌宠/挂机游戏插件；核心服务保持事件驱动。
+- **唯一样式源**：颜色、材质、圆角、间距、字体、深浅色同步与按钮风格统一走共享皮肤 Token 与 [ui-and-skins.md](docs/design/ui-and-skins.md)（全表面唯一玻璃底座 `backdrop.rs` + `SurfaceFrame`），禁硬编码、魔法数值与单键蓝底。
+- **资源/线程**：HWND/COM/Hook/计时器/订阅所有权明确、停止幂等；异步结果核对取消与代际；UI/输入线程禁等 I/O、UIA、网络或音频枚举；写盘失败留旧有效数据。
+- **安全模式**：连续启动崩溃须退回零插件依赖的极简恢复入口（禁插件/恢复默认/导诊断/引导更新）。
+- **可诊断性**：生产用 `af-diagnostics` 结构化 JSONL，禁 `println!`/`eprintln!`；IPC 带 `request_id`/耗时/稳定错误码；日志脱敏（无密钥、完整用户路径、媒体标题原文）。
+- **原型期延后**：四语言同步、代码签名、Inno 安装器与 Win10 矩阵延至 [release-checklist.md](docs/release-checklist.md)；原型期新增文案仅维简中并留资源 key。
 
-| 涉及内容 | 读取入口 |
-|---|---|
-| 职责、依赖或生命周期 | [架构边界](docs/architecture.md) |
-| 跨模块行为、失败模式或真机验收边界 | [设计约束](docs/design/README.md) |
-| 手写代码的注释、命名与特殊接口 | [代码风格](docs/code-style.md)；格式由 `.editorconfig` 和工具检查 |
-| 设置字段、枚举、默认语义、兼容、重置或发布 | 先读[发布登记入口](docs/settings-contracts.md)，用 `tools/settings-contracts.ps1 -Action Query` 查询目标路径、枚举和兼容例外；默认值、读取与重置核对源码并运行相关测试。登记格式可用 `-Action Verify` 检查，不作为业务验证 |
-| 媒体适配器、身份或双通道仲裁 | [媒体接入](docs/media-adapters.md) |
-| 编写或调整测试 | [测试规范](docs/testing-guidelines.md)，先查已有覆盖 |
-| 构建、提交或 PR | [贡献指南](CONTRIBUTING.md)，WPF 构建与测试串行执行 |
+## 5. 文档治理（省上下文原则）
+- **高密度精炼**：约束只在一处维护、严控字数、删除冗余解释与重复表格，不丢必要边界。
+- **代码文档同步**：改代码必同步修补或删减对应领域过期文档，禁在总览文档手抄易变 crate 数量与代码行数。
+- 阶段收口对照代码更新 [STATUS.md](docs/STATUS.md)、跑 `tools/dev.ps1 -Action Docs` 清理死链；踩坑沉淀入 `STATUS.md`；任务记 `.local/tasks/`。
 
-读取相关章节，不递归展开所有链接。文档与源码冲突时核实基线，区分过时事实与未满足的要求，不静默放宽约束。
+## 入口导航
+| 主题 | 文档 |
+| --- | --- |
+| 活体进度、基线与更新日志 | [docs/STATUS.md](docs/STATUS.md) · [CHANGELOG.md](CHANGELOG.md) |
+| 总入口、英文门面与旧版迁移 | [docs/README.md](docs/README.md) · [README.en-US.md](README.en-US.md) · [docs/MIGRATION.md](docs/MIGRATION.md) |
+| 产品蓝图 / 路线图与故事地图 | [docs/VISION.md](docs/VISION.md) · [docs/ROADMAP.md](docs/ROADMAP.md) |
+| 架构、插件契约与安全模式 | [docs/architecture.md](docs/architecture.md) · [docs/design/plugins.md](docs/design/plugins.md) |
+| 前后端能力速查手册 | [docs/dev-reference.md](docs/dev-reference.md) |
+| 全表面材质、深浅色与 UI 规范 | [docs/design/ui-and-skins.md](docs/design/ui-and-skins.md) |
+| 领域设计 / ADR / 风格 / 测试 / 发布清单 | [design/](docs/design/README.md) · [decisions/](docs/decisions/README.md) · [code-style.md](docs/code-style.md) · [testing-guidelines.md](docs/testing-guidelines.md) · [release-checklist.md](docs/release-checklist.md) |
 
-## 所有文本的文风
-
-对话、注释、文档、提交消息与 PR 描述均使用简洁、专业的语气。先写结论和具体结果，只保留影响理解、判断或操作的信息。使用常用专业名词，必要的技术标识保持原文；不重复说明，不堆砌术语、空话或无意义的长篇内容。简洁不得省略关键条件、验证失败和未验证风险。
+文风：仓库文档/注释/提交简洁专业，先写结果与约束；日常交流通俗直观。

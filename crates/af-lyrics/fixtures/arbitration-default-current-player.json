@@ -1,0 +1,26 @@
+{
+  "case_id": "lyrics-arbitration-default-current-player",
+  "registered": ["Netease", "NeteaseSearch", "LRCLIB", "QQMusic", "Kugou"],
+  "settings": {
+    "enabled_source_ids": ["LRCLIB", "Netease", "QQMusic", "unknown"],
+    "priority_source_ids": ["LRCLIB", "Kugou", "Netease"],
+    "local_mode": "first"
+  },
+  "playback_source": "cloudmusic.exe",
+  "local": { "score": 100, "confidence": "contradicted" },
+  "completed": [
+    { "source": "QQMusic", "outcome": { "status": "available", "score": 79 } },
+    { "source": "LRCLIB", "outcome": { "status": "available", "score": 100 } },
+    { "source": "Netease", "outcome": { "status": "available", "score": 60 } }
+  ],
+  "expected_plan": {
+    "rule": "default",
+    "preferred": "QQMusic",
+    "sources": ["Netease", "LRCLIB"]
+  },
+  "expected_online": { "source": "Netease", "outcome": { "status": "available", "score": 60 } },
+  "expected": {
+    "selection": "online",
+    "result": { "source": "Netease", "outcome": { "status": "available", "score": 60 } }
+  }
+}

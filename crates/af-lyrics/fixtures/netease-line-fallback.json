@@ -1,0 +1,18 @@
+{
+  "case_id": "lyrics-netease-line-fallback",
+  "netease_legacy": {
+    "code": 200,
+    "lrc": { "lyric": "[00:01]Legacy body" }
+  },
+  "netease_word_level": {
+    "code": 200,
+    "yrc": { "lyric": "[00:01]Line-level text in a word-level field" }
+  },
+  "expected": {
+    "status": "available",
+    "document": {
+      "format": "lrc",
+      "lines": [{ "start_ms": 1000, "end_ms": 6000, "text": "Legacy body" }]
+    }
+  }
+}

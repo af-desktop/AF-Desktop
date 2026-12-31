@@ -1,0 +1,49 @@
+{
+  "case_id": "metrics-counter-recovery",
+  "samples": [
+    {
+      "at_ms": 0,
+      "cpu": {"idle": 10, "kernel": 20, "user": 10},
+      "memory_percent": 60,
+      "process_working_set_bytes": 1048576,
+      "interfaces": [{"id": 1, "sent": 100, "received": 200}]
+    },
+    {
+      "at_ms": 500,
+      "cpu": {"idle": 15, "kernel": 30, "user": 20},
+      "interfaces": [
+        {"id": 1, "sent": 160, "received": 320},
+        {"id": 2, "sent": 5000, "received": 5000}
+      ],
+      "gpu": [
+        {"instance": "pid_100_luid_A_phys_0_eng_0", "percent": 10.0},
+        {"instance": "pid_200_luid_a_phys_0_eng_0", "percent": 40.0},
+        {"instance": "pid_200_luid_a_phys_0_eng_1", "percent": 30.0}
+      ]
+    },
+    {
+      "at_ms": 1000,
+      "cpu": {"idle": 1, "kernel": 2, "user": 1},
+      "interfaces": [{"id": 2, "sent": 3, "received": 4}]
+    },
+    {
+      "at_ms": 2000,
+      "cpu": {"idle": 8, "kernel": 8, "user": 5},
+      "interfaces": [{"id": 2, "sent": 13, "received": 24}]
+    },
+    {"at_ms": 3000},
+    {
+      "at_ms": 4000,
+      "cpu": {"idle": 20, "kernel": 100, "user": 60},
+      "interfaces": [{"id": 2, "sent": 25, "received": 36}]
+    }
+  ],
+  "expected": [
+    {"at_ms": 0, "memory_percent": 60, "process_working_set_bytes": 1048576},
+    {"at_ms": 500, "cpu_percent": 75, "upload_bytes_per_second": 120.0, "download_bytes_per_second": 240.0, "gpu_percent": 50},
+    {"at_ms": 1000},
+    {"at_ms": 2000, "cpu_percent": 30, "upload_bytes_per_second": 10.0, "download_bytes_per_second": 20.0},
+    {"at_ms": 3000},
+    {"at_ms": 4000}
+  ]
+}

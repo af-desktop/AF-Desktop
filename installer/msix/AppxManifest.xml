@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AF-Desktop Microsoft Store / MSIX Desktop Bridge Manifest Template
+  ==================================================================
+  1. 占位符替换说明（上架 Partner Center 或本地 MakeAppx 打包前必改）：
+     - Identity/@Name: 替换为微软合作伙伴中心分配的 Package/Identity/Name（当前占位 "AmorFate.AFDesktop"）。
+     - Identity/@Publisher: 必须严格替换为合作伙伴中心分配或自签名证书的 Subject（当前占位 "CN=REPLACE-WITH-PARTNER-CENTER-PUBLISHER"）。
+     - Identity/@Version: MSIX 要求四段版本号 Major.Minor.Build.Revision（例如 2.0.0.0），末位在微软商店保留为 0。
+     - Properties/PublisherDisplayName: 替换为合作伙伴中心注册的开发者显示名称。
+     - Assets\*.png: 打包布局根目录需补齐微软商店要求的视觉资产（StoreLogo.png、Square150x150Logo.png、Square44x44Logo.png 等）；
+       AF-Desktop.exe 为统一单可执行文件（已编译内嵌品牌图标、LICENSE 与第三方开源许可声明），因此 MSIX 根目录仅需放入 AF-Desktop.exe、LICENSE 与商店视觉资产 Assets\*.png。
+
+  2. 微软商店沙盒只读安装目录与数据落盘说明：
+     - MSIX / WindowsApps 安装目录在运行时为严格只读沙盒，应用绝对不能向自身安装目录写入配置、缓存或日志。
+     - AF-Desktop 默认将全部用户设置（settings.json）、状态、缓存与结构化诊断日志统一写入
+       %LOCALAPPDATA%\AF-Desktop，不在安装目录写入任何文件，天然满足 MSIX Desktop Bridge 只读安装目录约束。
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <!-- 占位符：提交微软商店前请将 Publisher 与 Name 替换为 Partner Center 分配值 -->
+  <Identity
+    Name="AmorFate.AFDesktop"
+    Publisher="CN=REPLACE-WITH-PARTNER-CENTER-PUBLISHER"
+    Version="2.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>AF-Desktop</DisplayName>
+    <PublisherDisplayName>AmorFate</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily
+      Name="Windows.Desktop"
+      MinVersion="10.0.19041.0"
+      MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="zh-CN" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="AFDesktop"
+      Executable="AF-Desktop.exe"
+      EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="AF-Desktop"
+        Description="AF-Desktop lightweight taskbar and desktop surface host"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

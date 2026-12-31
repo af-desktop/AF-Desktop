@@ -1,0 +1,20 @@
+[package]
+name = "af-widgets"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop reusable Win32-free UI widgets built on af-render and af-skin"
+
+[dependencies]
+af-contract.workspace = true
+af-lyrics.workspace = true
+af-motion.workspace = true
+af-render.workspace = true
+af-skin.workspace = true
+taffy = { version = "0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }

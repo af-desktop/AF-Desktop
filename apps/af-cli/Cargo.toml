@@ -1,0 +1,24 @@
+[package]
+name = "af-cli"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop development, diagnostics, and verification CLI"
+
+[dependencies]
+af-audio.workspace = true
+af-client.workspace = true
+af-components.workspace = true
+af-contract.workspace = true
+af-diagnostics.workspace = true
+af-lyrics.workspace = true
+af-media.workspace = true
+af-runtime.workspace = true
+af-skin.workspace = true
+af-taskbar.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+tempfile = "3"

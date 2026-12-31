@@ -1,0 +1,21 @@
+{
+  "case_id": "lyrics-qrc-encrypted",
+  "lyrics": "\ufeffC5C78D7D1CC1EA89D2FB3974AC223E9C705A372C03CF6E8353205F9B3AC2F69D7C74D995A964CE777D6772410C61AEABA6D4CE69454C727057FC767AC804E84B",
+  "expected": {
+    "format": "qrc",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 1500,
+        "text": "Probe",
+        "words": [
+          {
+            "start_ms": 1000,
+            "end_ms": 1500,
+            "text": "Probe"
+          }
+        ]
+      }
+    ]
+  }
+}

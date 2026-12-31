@@ -1,0 +1,64 @@
+{
+  "case_id": "audio-volume-partial-readback",
+  "sessions": [
+    {
+      "key": { "endpoint": "left", "instance": "app-session" },
+      "owner": { "kind": "process", "process": { "pid": 7, "started_at_100ns": 10, "executable": "C:\\Apps\\Player.exe", "package": "Player.Package" } },
+      "expired": false, "level": 0.8, "muted": false
+    },
+    {
+      "key": { "endpoint": "right", "instance": "app-session" },
+      "owner": { "kind": "process", "process": { "pid": 7, "started_at_100ns": 10, "executable": "c:\\apps\\player.exe", "package": "player.package" } },
+      "expired": false, "level": 0.4, "muted": false
+    },
+    {
+      "key": { "endpoint": "LEFT", "instance": "app-session" },
+      "owner": { "kind": "process", "process": { "pid": 7, "started_at_100ns": 10, "package": "Player.Package" } },
+      "expired": false, "level": 0.1, "muted": false
+    },
+    {
+      "key": { "endpoint": "left", "instance": "expired" },
+      "owner": { "kind": "process", "process": { "pid": 7, "started_at_100ns": 10, "package": "Player.Package" } },
+      "expired": true, "level": 0.1, "muted": false
+    },
+    {
+      "key": { "endpoint": "left", "instance": "different-app" },
+      "owner": { "kind": "process", "process": { "pid": 8, "started_at_100ns": 15, "executable": "D:\\Other\\Player.exe" } },
+      "expired": false, "level": 0.5, "muted": true
+    },
+    {
+      "key": { "endpoint": "right", "instance": "sounds" },
+      "owner": { "kind": "system_sounds" },
+      "expired": false, "level": 0.25, "muted": false
+    }
+  ],
+  "application": { "kind": "package", "id": "PLAYER.PACKAGE" },
+  "change": { "kind": "mute", "muted": true },
+  "write_results": ["applied", "failed"],
+  "cancelled": false,
+  "readback": [
+    {
+      "key": { "endpoint": "left", "instance": "app-session" },
+      "owner": { "kind": "process", "process": { "pid": 7, "started_at_100ns": 10, "package": "Player.Package" } },
+      "expired": false, "level": 0.8, "muted": true
+    },
+    {
+      "key": { "endpoint": "right", "instance": "app-session" },
+      "owner": { "kind": "process", "process": { "pid": 7, "started_at_100ns": 10, "package": "Player.Package" } },
+      "expired": false, "level": 0.4, "muted": false
+    }
+  ],
+  "expected": {
+    "applications": [
+      { "application": { "kind": "system_sounds" }, "volume_percent": 25, "muted": false, "session_count": 1 },
+      { "application": { "kind": "package", "id": "PLAYER.PACKAGE" }, "volume_percent": 60, "muted": false, "session_count": 2 },
+      { "application": { "kind": "executable", "path": "D:\\OTHER\\PLAYER.EXE" }, "volume_percent": 50, "muted": true, "session_count": 1 }
+    ],
+    "writes": [
+      { "session": { "endpoint": "left", "instance": "app-session" }, "muted": true },
+      { "session": { "endpoint": "right", "instance": "app-session" }, "muted": true }
+    ],
+    "status": "partial",
+    "readback": { "application": { "kind": "package", "id": "PLAYER.PACKAGE" }, "volume_percent": 60, "muted": false, "session_count": 2 }
+  }
+}

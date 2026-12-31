@@ -1,0 +1,23 @@
+{
+  "case_id": "lyrics-ass",
+  "lyrics": "[Script Info]\nTitle: Example\n[Events]\nFormat: Layer, Start, End, Text\nComment: 0,0:00:00.00,0:00:01.00,ignore\nDialogue: 0,0:00:01.50,0:00:02.00,{\\fad(200,200)}Hello\\Nworld\nDialogue: 0,0:01:02.34,0:01:04.00,second, with comma",
+  "expected": {
+    "format": "ass",
+    "lines": [
+      {
+        "start_ms": 1500,
+        "end_ms": 62340,
+        "text": "Hello world",
+        "translation": null,
+        "romanization": null
+      },
+      {
+        "start_ms": 62340,
+        "end_ms": 67340,
+        "text": "second, with comma",
+        "translation": null,
+        "romanization": null
+      }
+    ]
+  }
+}

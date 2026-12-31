@@ -1,0 +1,38 @@
+{
+  "case_id": "lyrics-krc-inline",
+  "lyrics": "[offset:100]\n[language:eyJjb250ZW50IjpbeyJ0eXBlIjoxLCJseXJpY0NvbnRlbnQiOltbIuWGheW1jOivkeaWhyJdLG51bGwsWyIvLyJdXX0seyJ0eXBlIjowLCJseXJpY0NvbnRlbnQiOltbInJvbWFuICIsIm9uZSJdLFsicm9tYW4gdHdvIl1dfV19]\n[2000,500]<0,300,0>First\n[1000,500]<0,500,0>\n[3000,500]<0,400,0>Second",
+  "translation": "[00:02.100]外部一\n[00:03.100]外部二",
+  "expected": {
+    "format": "krc",
+    "lines": [
+      {
+        "start_ms": 2100,
+        "end_ms": 2600,
+        "text": "First",
+        "translation": "内嵌译文",
+        "romanization": "roman one",
+        "words": [
+          {
+            "start_ms": 2100,
+            "end_ms": 2400,
+            "text": "First"
+          }
+        ]
+      },
+      {
+        "start_ms": 3100,
+        "end_ms": 3600,
+        "text": "Second",
+        "translation": "外部二",
+        "romanization": "roman two",
+        "words": [
+          {
+            "start_ms": 3100,
+            "end_ms": 3500,
+            "text": "Second"
+          }
+        ]
+      }
+    ]
+  }
+}

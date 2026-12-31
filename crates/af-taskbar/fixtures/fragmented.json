@@ -1,0 +1,19 @@
+{
+  "probe": {
+    "identity": {"hwnd": 1, "generation": 1, "dpi": 96, "length_px": 400, "thickness_px": 48, "vertical": false},
+    "at_ms": 0,
+    "occupied": [{"start": 100, "end": 200}],
+    "anchors": {}
+  },
+  "islands": [
+    {"id":"main","main":true,"anchor":"start","offset_dip":0,"min_dip":70,"preferred_dip":120,"width":"fixed","weight":1,"priority":10,"members":["media","lyrics"]},
+    {"id":"clock","main":false,"anchor":"tray","offset_dip":-200,"min_dip":40,"preferred_dip":60,"width":"fixed","weight":1,"priority":5,"members":["clock"]},
+    {"id":"metrics","main":false,"anchor":"buttons","offset_dip":100,"min_dip":40,"preferred_dip":80,"width":"fixed","weight":1,"priority":1,"members":["metrics"]}
+  ],
+  "expected": [
+    {"id":"clock","span":{"start":200,"end":260},"safe":{"start":200,"end":400}},
+    {"id":"main","span":{"start":0,"end":100},"safe":{"start":0,"end":100}},
+    {"id":"metrics","span":{"start":300,"end":380},"safe":{"start":200,"end":400}}
+  ],
+  "hidden": []
+}

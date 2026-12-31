@@ -1,0 +1,6 @@
+{
+  "case_id": "lyrics-netease-confirmed-empty",
+  "netease_legacy": { "code": 200, "nolyric": true },
+  "netease_word_level": "invalid response",
+  "expected": { "status": "confirmed_no_lyrics" }
+}

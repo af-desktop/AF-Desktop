@@ -1,35 +1,47 @@
 {
-    "version": "2.0.0",
-    "tasks": [
-        {
-            "label": "build",
-            "command": "dotnet",
-            "type": "process",
-            "args": [
-                "build",
-                "${workspaceFolder}/src/AFMediaBar/AFMediaBar.csproj",
-                "--configuration",
-                "Debug",
-                "-m:1",
-                "-p:BuildInParallel=false",
-                "/property:GenerateFullPaths=true",
-                "/consoleloggerparameters:NoSummary;ForceNoAlign"
-            ],
-            "problemMatcher": "$msCompile",
-            "group": {
-                "kind": "build",
-                "isDefault": true
-            }
-        },
-        {
-            "label": "clean",
-            "command": "dotnet",
-            "type": "process",
-            "args": [
-                "clean",
-                "${workspaceFolder}/src/AFMediaBar/AFMediaBar.csproj"
-            ],
-            "problemMatcher": "$msCompile"
-        }
-    ]
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "AF: build debug",
+      "type": "process",
+      "command": "pwsh.exe",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/tools/vscode.ps1", "-Target", "Debug"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc",
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "AF: build settings",
+      "type": "process",
+      "command": "pwsh.exe",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/tools/vscode.ps1", "-Target", "af-settings"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc"
+    },
+    {
+      "label": "AF: build host",
+      "type": "process",
+      "command": "pwsh.exe",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/tools/vscode.ps1", "-Target", "af-host"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc"
+    },
+    {
+      "label": "AF: build CLI",
+      "type": "process",
+      "command": "pwsh.exe",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/tools/vscode.ps1", "-Target", "af-cli"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc"
+    },
+    {
+      "label": "AF: check",
+      "type": "process",
+      "command": "pwsh.exe",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/tools/vscode.ps1", "-Target", "Check"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$rustc",
+      "group": "test"
+    }
+  ]
 }

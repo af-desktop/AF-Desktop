@@ -1,0 +1,12 @@
+[package]
+name = "af-components"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop component catalog, step sizing, and surface layout templates"
+
+[dependencies]
+af-taskbar.workspace = true
+serde = { version = "1", features = ["derive"] }

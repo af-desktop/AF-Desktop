@@ -1,0 +1,21 @@
+{
+  "case_id": "settings-transaction",
+  "events": [
+    {"event": "apply", "revision": 0, "mutation": {"kind": "set_preferences", "changes": {"appearance": {"theme": " dusk "}}}},
+    {"event": "apply", "revision": 1, "mutation": {"kind": "save_defaults"}},
+    {"event": "apply", "revision": 2, "mutation": {"kind": "set_preferences", "changes": {"appearance": {"theme": "dawn"}}}},
+    {"event": "apply", "revision": 2, "mutation": {"kind": "clear_defaults"}},
+    {"event": "apply", "revision": 3, "mutation": {"kind": "reset", "scope": "appearance"}},
+    {"event": "reopen"},
+    {"event": "corrupt_primary"}
+  ],
+  "expected": [
+    {"status": "applied", "revision": 1, "origin": "primary", "theme": "dusk", "has_personal_defaults": false},
+    {"status": "applied", "revision": 2, "origin": "primary", "theme": "dusk", "has_personal_defaults": true},
+    {"status": "applied", "revision": 3, "origin": "primary", "theme": "dawn", "has_personal_defaults": true},
+    {"status": "conflict", "revision": 3, "origin": "primary", "theme": "dawn", "has_personal_defaults": true},
+    {"status": "applied", "revision": 4, "origin": "primary", "theme": "dusk", "has_personal_defaults": true},
+    {"revision": 4, "origin": "primary", "theme": "dusk", "has_personal_defaults": true},
+    {"revision": 3, "origin": "backup", "theme": "dawn", "has_personal_defaults": true}
+  ]
+}

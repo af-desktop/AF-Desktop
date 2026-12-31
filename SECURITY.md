@@ -1,51 +1,32 @@
-> The English documentation is provided in the second half of this document.
+# 安全策略 / Security Policy
 
-# 安全策略
+## 支持范围
 
-## 支持的版本
+**AF-Desktop（AFD）** 当前处于原型开发期（`main` 分支），尚未发布正式稳定版。安全修复优先面向 `main` 最新提交。
 
-| 版本 | 是否支持 |
+| 分支 / 版本 | 是否支持 |
 | --- | --- |
-| 1.x | 是 |
-| 更早的版本 | 否 |
+| `main` 最新提交（原型期） | 是 |
+| 历史开发提交 | 否 |
 
 ## 报告安全漏洞
 
-请使用本仓库的 GitHub 私密漏洞报告功能：
+请优先使用 GitHub 私密漏洞报告入口提交问题：
 
-https://github.com/Fervent-Tempo/AF-Media-Bar/security/advisories/new
+https://github.com/af-desktop/AF-Desktop/security/advisories/new
 
-请勿在公开 Issue 中包含漏洞利用细节、用户隐私信息或未公开的概念验证代码。如果私密漏洞报告功能不可用，请创建一个不包含敏感细节的简短 Issue，向维护者索取私密联系方式。
+请**不要**在公开 Issue 中披露利用细节、概念验证代码或用户隐私数据。若私密报告入口暂未开放，请提交一条不包含敏感细节的简短 Issue，仅请求维护者提供私密联系方式。
 
-请提供受影响的 AF Media Bar 版本、Windows 版本、影响范围、复现条件及可行的缓解建议。我们会尽力审查报告；确认问题后，将通过私密渠道协调处理，直至修复或缓解措施可用。
+报告建议包含：
 
-## 安全范围说明
+- 受影响的提交哈希或版本号、Windows 版本与系统架构；
+- 受影响模块（如 `af-runtime`、命名管道、宿主、设置端或独立插件）；
+- 问题影响、所需权限、触发条件与最小复现步骤；
+- 可行的临时缓解建议（如有）。
 
-AF Media Bar 以当前用户身份运行，并与本地 Windows 媒体、音频、注册表和任务栏 API 交互。项目不包含网络服务、遥测客户端、更新下载器或 Explorer 注入组件。
+## 安全边界说明
 
----
-
-# Security Policy
-
-
-
-## Supported Versions
-
-| Version | Supported |
-| --- | --- |
-| 1.x | Yes |
-| Earlier versions | No |
-
-## Reporting a Vulnerability
-
-Please use GitHub's private vulnerability reporting for this repository:
-
-https://github.com/Fervent-Tempo/AF-Media-Bar/security/advisories/new
-
-Do not include exploit details, private user information, or unpublished proof-of-concept code in a public Issue. If private vulnerability reporting is unavailable, open a minimal Issue asking the maintainer for a private contact channel without disclosing sensitive details.
-
-Include the affected AF Media Bar version, Windows version, impact, reproduction conditions, and any proposed mitigation. Reports will be reviewed on a best-effort basis; a confirmed issue will be coordinated privately until a fix or mitigation is available.
-
-## Scope Notes
-
-AF Media Bar runs as the current user and interacts with local Windows media, audio, registry, and taskbar APIs. It does not include a network service, telemetry client, update downloader, or Explorer injection component.
+- AF-Desktop 以当前用户权限运行，不注入 `explorer.exe`。
+- 进程间通信走仅限本地受控权限的命名管道，安装/更新、插件加载、外部进程读取与设置写入均有明确权限边界。
+- 诊断日志采用白名单脱敏策略，不含密钥、完整用户路径或媒体标题原文。
+- 项目不含遥测、广告或账号系统；联网仅用于按需歌词检索、曲名回查与更新/连通性检查。

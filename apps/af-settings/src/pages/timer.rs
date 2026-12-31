@@ -1,0 +1,164 @@
+use af_contract::{plugins::builtin_catalog, settings::Scope};
+use gpui_kit::{
+    AnyElement, App, IntoElement, ParentElement as _, Styled as _,
+    component::{ActiveTheme as _, StyledExt as _},
+    div,
+};
+
+use super::PageCtx;
+use crate::{text, ui, window::SliderKey};
+
+fn section_heading(label: &'static str, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    div()
+        .pt_2()
+        .px_1()
+        .text_xs()
+        .font_medium()
+        .text_color(theme.muted_foreground)
+        .child(label)
+        .into_any_element()
+}
+
+pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
+    let timer = &ctx.draft.timer;
+    let enabled = timer.enabled;
+    let controls_disabled = !ctx.editable || !enabled;
+
+    let owner_enabled = ctx.owner.clone();
+    let owner_taskbar = ctx.owner.clone();
+    let owner_card = ctx.owner.clone();
+    let owner_auto = ctx.owner.clone();
+    let owner_notify = ctx.owner.clone();
+
+    let primary_card = ui::card_group(
+        vec![
+            ui::toggle_row(
+                "timer-enabled",
+                ctx.tr(text::TIMER_ENABLED),
+                Some(ctx.tr(text::TIMER_ENABLED_HINT).into()),
+                enabled,
+                !ctx.editable,
+                None,
+                move |next, _, cx| {
+                    let _ = owner_enabled.update(cx, |view, cx| {
+                        view.edit(cx, |draft| {
+                            draft.timer.enabled = next;
+                            if let Some(manifest) =
+                                builtin_catalog().into_iter().find(|m| m.id == "timer")
+                            {
+                                draft.plugins.set_state(&manifest, true, next);
+                            }
+                        });
+                    });
+                },
+                cx,
+            ),
+            ui::toggle_row(
+                "timer-show-taskbar",
+                ctx.tr(text::TIMER_SHOW_TASKBAR),
+                None,
+                timer.show_in_taskbar,
+                controls_disabled,
+                None,
+                move |next, _, cx| {
+                    let _ = owner_taskbar.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.show_in_taskbar = next);
+                    });
+                },
+                cx,
+            ),
+            ui::toggle_row(
+                "timer-show-desktop-card",
+                ctx.tr(text::TIMER_SHOW_DESKTOP_CARD),
+                None,
+                timer.show_desktop_card,
+                controls_disabled,
+                None,
+                move |next, _, cx| {
+                    let _ = owner_card.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.show_desktop_card = next);
+                    });
+                },
+                cx,
+            ),
+        ],
+        cx,
+    );
+
+    let rhythm_card = ui::card_group(
+        vec![
+            ctx.slider_row(
+                "timer-focus-minutes",
+                text::TIMER_FOCUS_MINUTES,
+                None,
+                SliderKey::TimerFocusMinutes,
+                format!("{} 分钟", timer.focus_minutes),
+                controls_disabled,
+                cx,
+            ),
+            ctx.slider_row(
+                "timer-short-break-minutes",
+                text::TIMER_SHORT_BREAK_MINUTES,
+                None,
+                SliderKey::TimerShortBreakMinutes,
+                format!("{} 分钟", timer.short_break_minutes),
+                controls_disabled,
+                cx,
+            ),
+            ctx.slider_row(
+                "timer-long-break-minutes",
+                text::TIMER_LONG_BREAK_MINUTES,
+                None,
+                SliderKey::TimerLongBreakMinutes,
+                format!("{} 分钟", timer.long_break_minutes),
+                controls_disabled,
+                cx,
+            ),
+            ui::toggle_row(
+                "timer-auto-advance",
+                ctx.tr(text::TIMER_AUTO_ADVANCE),
+                None,
+                timer.auto_advance,
+                controls_disabled,
+                None,
+                move |next, _, cx| {
+                    let _ = owner_auto.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.auto_advance = next);
+                    });
+                },
+                cx,
+            ),
+        ],
+        cx,
+    );
+
+    let reminder_card = ui::card_group(
+        vec![ui::toggle_row(
+            "timer-notify-complete",
+            ctx.tr(text::TIMER_NOTIFY_COMPLETE),
+            None,
+            timer.notify_on_complete,
+            controls_disabled,
+            None,
+            move |next, _, cx| {
+                let _ = owner_notify.update(cx, |view, cx| {
+                    view.edit(cx, |draft| draft.timer.notify_on_complete = next);
+                });
+            },
+            cx,
+        )],
+        cx,
+    );
+
+    ui::page_container(
+        ctx.tr(text::PAGE_TIMER),
+        Some(ctx.reset_button(Scope::Timer, text::RESET_TIMER)),
+    )
+    .child(primary_card)
+    .child(section_heading(ctx.tr(text::TIMER_SECTION_RHYTHM), cx))
+    .child(rhythm_card)
+    .child(section_heading(ctx.tr(text::TIMER_SECTION_REMINDERS), cx))
+    .child(reminder_card)
+    .into_any_element()
+}

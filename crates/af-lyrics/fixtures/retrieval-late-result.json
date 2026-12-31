@@ -1,0 +1,18 @@
+{
+  "case_id": "lyrics-retrieval-late-result",
+  "retrieval_steps": [
+    {"action":"select","track":{"session":"1","source":"Player","title":"Track A","artist":"Artist","album":""}},
+    {"action":"poll","now_ms":0,"playing":true,"expected":{"status":"start","ticket":"old-track"}},
+    {"action":"select","track":{"session":"1","source":"Player","title":"Track B","artist":"Artist","album":""}},
+    {"action":"poll","now_ms":1,"playing":true,"expected":{"status":"start","ticket":"old-settings"}},
+    {"action":"complete","now_ms":2,"ticket":"old-track","result":{"status":"temporary_failure"},"accepted":false},
+    {"action":"settings_changed"},
+    {"action":"poll","now_ms":3,"playing":false,"expected":{"status":"start","ticket":"old-cache"}},
+    {"action":"complete","now_ms":4,"ticket":"old-settings","result":{"status":"confirmed_no_lyrics"},"accepted":false},
+    {"action":"clear_cache"},
+    {"action":"poll","now_ms":5,"playing":false,"expected":{"status":"start","ticket":"current"}},
+    {"action":"complete","now_ms":6,"ticket":"old-cache","result":{"status":"confirmed_no_lyrics"},"accepted":false},
+    {"action":"complete","now_ms":7,"ticket":"current","result":{"status":"available","lyrics":"[00:01]Current","duration_ms":9000},"accepted":true},
+    {"action":"poll","now_ms":8,"playing":true,"expected":{"status":"available","end_ms":9000}}
+  ]
+}

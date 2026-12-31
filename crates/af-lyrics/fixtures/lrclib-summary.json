@@ -1,0 +1,10 @@
+{
+  "case_id": "lyrics-lrclib-summary",
+  "title": "Trial Song",
+  "artist": "Probe Artist",
+  "album": "Probe Album",
+  "lrclib_response": [
+    {"trackName":"Trial Song","artistName":"Probe Artist","albumName":"Probe Album","duration":184,"instrumental":false,"hasSyncedLyrics":true}
+  ],
+  "expected": null
+}

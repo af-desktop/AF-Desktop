@@ -1,0 +1,23 @@
+{
+  "case_id": "lyrics-arbitration-manual-first",
+  "registered": ["LRCLIB", "QQMusic", "Kugou"],
+  "settings": {
+    "priority_source_ids": ["Kugou", "QQMusic", "Kugou", "unknown"],
+    "online_rule": "parallel_first_available",
+    "local_mode": "first"
+  },
+  "playback_source": "",
+  "local": { "score": 100, "confidence": "title_only" },
+  "completed": [
+    { "source": "LRCLIB", "outcome": { "status": "confirmed_no_lyrics", "score": 100 } },
+    { "source": "QQMusic", "outcome": { "status": "available", "score": 79 } },
+    { "source": "Kugou", "outcome": { "status": "available", "score": 95 } }
+  ],
+  "expected_plan": {
+    "rule": "parallel_first_available",
+    "preferred": null,
+    "sources": ["Kugou", "QQMusic", "LRCLIB"]
+  },
+  "expected_online": { "source": "QQMusic", "outcome": { "status": "available", "score": 79 } },
+  "expected": { "selection": "local" }
+}

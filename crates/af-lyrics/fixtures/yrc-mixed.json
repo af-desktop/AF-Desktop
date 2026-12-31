@@ -1,0 +1,26 @@
+{
+  "case_id": "lyrics-yrc-mixed",
+  "lyrics": "{\"t\":0,\"c\":[{\"tx\":\"Credit\"}]}\n[00:01.00]Lower precedence\n[1000,1000](1000,300,0)Hello (1300,900,0)world",
+  "expected": {
+    "format": "yrc",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 2200,
+        "text": "Hello world",
+        "words": [
+          {
+            "start_ms": 1000,
+            "end_ms": 1300,
+            "text": "Hello "
+          },
+          {
+            "start_ms": 1300,
+            "end_ms": 2200,
+            "text": "world"
+          }
+        ]
+      }
+    ]
+  }
+}

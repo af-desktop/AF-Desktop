@@ -1,17 +1,15 @@
-<!-- owner: AF Media Bar maintainers | verified_at: ea46d406 | review_by: 2027-03-05 -->
+# 分领域设计约束
 
-# 设计约束
+本目录仅保留影响实现边界与稳定性的精炼设计约束。活动路线图与用户故事见 [ROADMAP.md](../ROADMAP.md)，活体进度见 [STATUS.md](../STATUS.md)，架构边界见 [architecture.md](../architecture.md)。
 
-本目录记录跨模块的意图、所有权、失败模式和真机验收边界。它不记录当前实现状态、完整类清单或逐步调用链；这些以源码、测试和 CodeGraph 为准。修改对应行为时先读相关篇目，并在同一 PR 更新 `verified_at`。
+| 领域 | 文档 | 覆盖内容 |
+| --- | --- | --- |
+| UI、全表面材质与皮肤 | [ui-and-skins.md](ui-and-skins.md) | 全表面原生材质与深浅色同步规范、皮肤 Token、按钮风格、任务栏/多卡片/计时器与编辑契约 |
+| 任务栏媒体栏基线与复刻 | [media-bar-parity.md](media-bar-parity.md) | WPF 基线对照、任务栏媒体模块构图、歌词/频谱/音量浮层与共享媒体交互规范 |
+| wgpu 视觉库（`af-render`） | [rendering.md](rendering.md) | 2D 图元/路径/SVG、玻璃与 Bloom 效果、自定义 WGSL、局部重绘与离屏验收 |
+| 插件隔离与挂载契约 | [plugins.md](plugins.md) | 独立进程插件隔离与熔断、内置目录契约、控制中心 `PLUGIN_CONFIG_MOUNTS` 挂载与 M3/M4 演进 |
+| 平台运行、输入与通知 | [platform-runtime.md](platform-runtime.md) | Core Audio/WASAPI、系统指标、频谱租约、Raw Input、通知、电源与会话恢复 |
+| 媒体与歌词 | [media-lyrics.md](media-lyrics.md) | SMTC 与独立播放器适配、本地/在线歌词解析、解码与回退 |
+| 可诊断性、日志与诊断包 | [observability.md](observability.md) | JSONL 日志 schema、事件码、request_id、脱敏、panic 与诊断包导出 |
 
-| 主题 | 何时读 | 文档 |
-|---|---|---|
-| 任务栏与悬浮宿主 | 停靠、几何、自动隐藏、避让、组件布局、退出 | [taskbar.md](taskbar.md) |
-| 主题与外观 | 主题、强调色、材质、取色、图标、跑马灯 | [appearance.md](appearance.md) |
-| 媒体与歌词 | 来源身份、双通道、选择、歌词、缓存、封面 | [media-lyrics.md](media-lyrics.md) |
-| 外部播放器联动 | Nons 队列/随机、companion 能力、版本冲突与待补接口 | [nons-companion.md](nons-companion.md) |
-| 设置 | 字段、兼容、重置、持久化、页面组织 | [settings.md](settings.md) |
-| 输入与通知 | Raw Input、托盘、曲目通知 | [input-notifications.md](input-notifications.md) |
-| 平台运行 | 音频、频谱、指标、日志、更新、名单、剪枝 | [platform-runtime.md](platform-runtime.md) |
-
-写作规则：删掉它会改变审查或实现决策，且代码、测试、Git 回答不了，才写。路径、类名、调用图、当前进度、测试计数和一次性任务不写。
+公测/发布阶段的安装、签名、更新与四语言要求见 [release-checklist.md](../release-checklist.md)。

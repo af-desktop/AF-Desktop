@@ -1,0 +1,82 @@
+{
+  "case_id": "update-manifest",
+  "scenarios": [
+    {
+      "current": "v0.1.0.0+local",
+      "installed": true,
+      "manifest": {
+        "schemaVersion": 1,
+        "version": "0.2-preview",
+        "futureField": true,
+        "packages": [
+          {
+            "url": "https://github.com/af-desktop/AF-Desktop/releases/download/v0.2.0/setup.exe",
+            "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          {
+            "url": "https://v4.gh-proxy.org/https://github.com/af-desktop/AF-Desktop/releases/download/v0.2.0/setup.exe",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "size": 25
+          },
+          {
+            "url": "https://cdn.gh-proxy.org/https://github.com/af-desktop/AF-Desktop/releases/download/v0.2.0/setup.exe",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "size": 24
+          },
+          {
+            "url": "https://gh-proxy.com/https://github.com/af-desktop/AF-Desktop/releases/download/v0.2.0/setup.exe",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "size": 25
+          }
+        ]
+      },
+      "expected": { "status": "checked", "version": "0.2.0", "decision": "installable", "packages": 2, "declared_size": 25 }
+    },
+    {
+      "current": "0.1",
+      "installed": true,
+      "manifest": {
+        "version": "0.2",
+        "packages": [
+          {
+            "url": "https://github.com/Fervent-Tempo/AF-Media-Bar/releases/download/v0.2/setup.exe",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "url": "https://github.com/af-desktop/AF-Desktop/releases/download/v0.1/setup.exe",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "url": "https://github.com/af-desktop/AF-Desktop/releases/download/v0.2/setup%2fexample.exe",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      },
+      "expected": { "status": "checked", "version": "0.2.0", "decision": "manual", "packages": 0 }
+    },
+    {
+      "current": "0.1.1",
+      "installed": false,
+      "manifest": {
+        "version": "0.2.1",
+        "packages": [{
+          "url": "https://github.com/af-desktop/AF-Desktop/releases/download/v0.2.1/setup.exe",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }]
+      },
+      "expected": { "status": "checked", "version": "0.2.1", "decision": "manual", "packages": 1 }
+    },
+    {
+      "current": "0.2.0.0",
+      "installed": true,
+      "manifest": { "version": "v0.2+commit" },
+      "expected": { "status": "checked", "version": "0.2.0", "decision": "current", "packages": 0 }
+    },
+    {
+      "current": "0.1",
+      "installed": true,
+      "manifest": { "schemaVersion": 2, "version": "0.2.0" },
+      "expected": { "status": "invalid" }
+    }
+  ]
+}

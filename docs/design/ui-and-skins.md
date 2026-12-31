@@ -1,0 +1,98 @@
+# UI、全表面原生材质、多卡片、计时器与皮肤
+
+AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制合成见 [rendering.md](rendering.md)，媒体栏交互见 [media-bar-parity.md](media-bar-parity.md)，插件挂载见 [plugins.md](plugins.md)，架构决策见 [ADR-0002](../decisions/0002-dual-ui-stack.md)/[0007](../decisions/0007-component-system.md)/[0008](../decisions/0008-modes-and-desktop-card.md)/[0010](../decisions/0010-wgpu-visual-library.md)/[0012](../decisions/0012-afd-modular-architecture.md)。
+
+## 1. 全表面清单与职责边界
+
+| 类别 | 表面 | 模块 | 窗口/材质底座 | 深浅色真相源 |
+| --- | --- | --- | --- | --- |
+| 顶层独立玻璃（1） | 任务栏音频轻弹窗 | `overlays/compact_audio.rs` | `backdrop.rs` + `OverlayWindow` + `draw_overlay_surface*` | 显式强制 / 跟随系统 |
+| 顶层独立玻璃（2） | 托盘音频控制聚合弹窗 | `overlays/audio_control.rs` | 同上 | 同上 |
+| 顶层独立玻璃（3） | 音频设备/路由下拉子层 | `overlays/audio_control.rs`（dropdown） | 同上 | 同上 |
+| 顶层独立玻璃（4） | 自绘右键/托盘/快启菜单及子菜单 | `overlays/menu_popup.rs`（root + sub） | 同上 | 同上 |
+| 顶层独立玻璃（5） | 切歌/计时到期灵动通知 | `overlays/track_toast.rs` | 同上 | 同上 |
+| 顶层独立玻璃（6） | 即时提示气泡 ToolTip | `hover_bar.rs`（tooltip） | 同上 | 同上 |
+| 顶层独立玻璃（7） | 封面大图预览卡 | `hover_bar.rs`（cover_preview） | 同上 | 同上 |
+| 顶层独立玻璃（8） | 桌面卡片（媒体卡 / 计时器卡） | `desktop_card/` · `timer_card/` | `backdrop.rs` + `DesktopCardShell` + `draw_overlay_surface_padded` | 同上 |
+| 顶层独立玻璃（9） | 任务栏编辑态跟随微工具条 | `overlays/edit_toolbar.rs` | `backdrop.rs` + `OverlayWindow` + `draw_overlay_surface_padded` | 同上 |
+| 非玻璃透明表面 | 嵌入式任务栏条（媒体岛 / 计时器岛） | `host.rs` / `render/` | 嵌入任务栏，无顶层玻璃边框 | 跟随系统时叠加局部 `bg_sampler` 亮度采样 |
+| 非玻璃透明表面 | 栏外悬停控制条（`External`） | `hover_bar.rs`（`TransparentHoverWindow`） | `WS_EX_NOREDIRECTIONBITMAP` 无系统边框/无 DWM 阴影/透明无壳 + 柔和 8 向对比度护边投影 | 实时区域亮度采样自适应深浅前景（不污染独立玻璃表面） |
+
+> 上表 9 类顶层独立玻璃表面 100% 通过 `backdrop.rs` + `af_widgets::SurfaceFrame`（经 `overlays/surface.rs` `draw_overlay_surface*`）接入；`cover_preview`、`tooltip`（`activatable: false, click_through: true`）与 `edit_toolbar`（`activatable: false, click_through: false`）均严禁纳入 `WH_MOUSE_LL` 外点关闭矩形。
+
+## 2. 统一原生材质与降级规则
+
+- **Win11 官方 API 映射**：统一使用 `DWMWA_SYSTEMBACKDROP_TYPE`（`Acrylic`=`DWMSBT_TRANSIENTWINDOW`、`Mica`=`DWMSBT_MAINWINDOW`、`MicaAlt`=`DWMSBT_TABBEDWINDOW`），严禁在 `apps/af-host/src/native/backdrop.rs` 之外直接调用 `DWMWA_SYSTEMBACKDROP_TYPE` 或 `DwmExtendFrameIntoClientArea`（亦禁回退 `SetWindowCompositionAttribute`）。
+- **Win11 22H2–Build 29728 实证无边框玻璃底座**（`backdrop.rs`）：
+  1. **窗口样式**：`WS_POPUP | WS_THICKFRAME | WS_CLIPCHILDREN | WS_CLIPSIBLINGS` + `WS_EX_NOREDIRECTIONBITMAP` + 空画刷（`HBRUSH(null)`）——纯 `WS_POPUP` 即使 `DwmSetWindowAttribute` 返回 `S_OK` 也会退化为不透明灰/白块（Dark `[84,84,84]` / Light `[211,211,211]`）。
+  2. **非客户区与零边框**：`WM_NCCALCSIZE`（`wparam != 0`）返回 `0` 消除标题栏与边框内缩；`WM_ERASEBKGND` 返回 `1`；设 `DWMWA_BORDER_COLOR` 与 `DWMWA_CAPTION_COLOR` 为 `DWMWA_COLOR_NONE`、`DWMWA_WINDOW_CORNER_PREFERENCE` 为 `DWMWCP_ROUND`；设 `DwmExtendFrameIntoClientArea(-1)` 后调用 `SetWindowPos(..., SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)`。
+  3. **无焦点/失焦保活**：`WS_EX_NOACTIVATE` 或失焦浮窗在 `SW_SHOWNOACTIVATE` 后不触发 `WM_NCACTIVATE(TRUE, -1)` 亦会退化为不透明灰块（裸返回 `LRESULT(1)` 无效）；必须在 `WM_NCACTIVATE` 转发 `DefWindowProcW(hwnd, msg, WPARAM(1), LPARAM(-1))`，并在 `SW_SHOWNOACTIVATE` 后主动发送 `WM_NCACTIVATE(1, -1)`（不夺取焦点）。
+- **自动降级规则**：显式选 `Solid`、Windows 关闭透明效果、高对比度模式，或 Win10/低版本 DWM 拒绝材质时，统一回退 `SurfaceMaterial::Solid` 不透明纯色底板（禁用 Bloom 与顶部微高光线）。
+
+## 3. 深浅色唯一真相源与实时热切换
+
+- **显式主题**（`dark_frosted` / `light_minimal` / `high_contrast` / 自定义皮肤）：全端 100% 强制一致，忽略系统明暗与局部采样。
+- **跟随系统**（`af` / `system` / 空）：
+  - **全部 9 类顶层独立玻璃表面**：严格只通过 `Preferences::resolve_independent_surface_skin` 读取 `SystemUsesLightTheme`（绝不传入任务栏局部 `sampled_is_light`），彻底消除桌面卡片、弹窗、菜单、微工具条、气泡与预览卡的深浅分裂。
+  - **嵌入式任务栏表面**：仅此处允许叠加 `bg_sampler` 局部底色亮度采样以保证文字图标可读性。
+- **实时热切换链路**：启动首帧同步读取系统外观快照避免闪黑；任意顶层窗口收到 `WM_SETTINGCHANGE`（过滤主题/视觉段）、`WM_DWMCOLORIZATIONCOLORCHANGED`、`WM_THEMECHANGED` 时（统一经 `backdrop::is_glass_theme_message` 判定），立即触发系统快照重读、失效 `GlassBackdropState` 缓存并同帧刷新全部已打开表面，不重启、不分裂。
+
+## 4. 统一视觉 Token、描边与换肤规范
+
+- **四层解耦与 HCT 动态取色（`af-skin`）**：骨架（40 DIP 挡位、最小热区）与皮肤 Token（动态取色、材质槽位、圆角、间距、字体）分离；正文对比度 ≥ 4.5:1；禁业务层硬编码色值、字号、字重与魔法数（由 `token_guard` 拦截）。
+- **锁版默认 Token 基线**：外圆角 `card_dip = 8.0` / `taskbar_dip = 8.0`（对齐 `DWMWCP_ROUND`），控件/按钮圆角 `md_dip = 6.0`（`sm=4 / lg=12`）；4px 间距网格（`2/4/8/12/16/24` DIP）；默认图标包 `FluentRegular`（25 枚 `24×24` 语义 `IconId`，高对比切 `FluentFilled`，可选 `Lucide`）；字重走 `FontWeight` / `typography.weights`（`400/500/600/700`，含汉字文本在微软雅黑仅 `290/400/700` 静态字重下 `Medium`/`Semibold` 禁向上吸附 `700`，仅显式 `Bold` 升 `700`）；字号与控件尺寸走 `TextSize` / `ControlTokens`，交互调参用 `af-host --design-lab` / `--design-lab-export`；图标基准、6 态色阶与无蓝底约束见第 9 节红线 1、3、8。
+- **单层微高光与内描边**：全部玻璃底板由 `SurfaceFrame`（经 `draw_overlay_surface*`）**单次**绘制可选 tint（默认 `0%` 防双重压暗）、顶部 1px 微高光线（高对比关闭）与单层语义圆角外描边（暗色默认最小 alpha `38`；浅色原生毛玻璃外描边柔化至 `≤ 18` 并叠加同心 `1px` 内微高光环以消除贴边与 8 DIP 圆角叠暗，浅色纯色回退保持最小 alpha `32`）；**严禁浮层外再叠第二层重复描边**。
+- **框架内换肤与扩展**：切肤（纯色/贴图/音频响应频谱与磁流体 WGSL，静音 0% GPU）仅替换背景槽位与 Token，经 `af-runtime` 落盘并跨进程实时广播。
+
+### 4.1 组件复用一致性、去 AI 味 6 条硬规与设置页分层换肤
+
+- **唯一积木强制复用**：`af-host` 侧统一走 `af_widgets::ui` + `SurfaceFrame`（经 `draw_overlay_surface*`）+ `backdrop.rs`；`af-settings` 侧统一收口至 `apps/af-settings/src/ui.rs` 标准原语（`page_container` / `card_group` / `setting_row` / `toggle_row` / `action_row` / `stacked_row` / `content_row` / `collapsible_card` / `choice_pills` / `dropdown_select` / `skeleton_page`），禁业务页私拼卡片、胶囊、行容器与样式。
+- **去 AI 味 6 条硬规**：
+  1. 禁彩色左边框、泛滥光晕/渐变与多余顶部小标签。
+  2. 禁假在线绿点、虚构指标与编造占位数据。
+  3. 禁 Emoji 替代图标与奇怪装饰符号（统一走 `IconId` / `IconName`）。
+  4. 字号与字重严控在 `af-skin` 语义阶梯内，滚动条保持克制细样式。
+  5. 徽章仅留异常/特殊态（`已覆写全局`、`热键冲突`、`离线`、`只读`、`自启被拦截`、`编辑中`）。
+  6. 零弹窗套弹窗：次级项原地折叠，仅破坏性重置弹确认框。
+- **信息减法与交互直觉**：大白话但专业文风；标题自解释不写多余副标题；按钮写清具体动作（禁孤立模糊的「打开/应用/刷新/清除」）；整行可点击（子控件阻断冒泡防双触发）；加载与离线占位与真实单列设置行几何一致零跳动。
+- **设置页分层跟随全局换肤**：同步深浅/高对比、系统或自定义 HCT 强调色、字体与字号缩放（`80%–125%`）及安全条件下的原生 `Mica`/`MicaAlt`；隔离重装饰动态背景与任务栏/桌面卡局部覆写；`AccentSource::FromCover` 封面实时取色不对设置窗高频闪烁（设置窗回退稳定中性强调色）。
+
+## 5. 频谱质量与参数 Schema 规范
+
+- **物理比例与槽位基准**：以真实 48 DIP 任务栏满高槽位（`112×37` DIP，横/竖双方向）为验收参照；柱状类须铺满 `≥ 95%` 槽宽，禁按旧 14 段配置缩水留白。
+- **动态响应与零空转**：非对称阻尼（快起 `~16–20ms` 抓鼓点 / 快落 `~68–72ms` 干脆回落）+ 重力峰值保持 + 非线性对比整形与高灵敏度软限幅；播放静音保 `2.5 DIP` 底线，暂停归零返回 `false`（0 FPS 停帧）；Shader 波纹相位与振幅严格由音频能量与瞬态通量积分驱动，禁虚高常数底或屏保自转。
+- **独立几何形态，禁纯换皮**：9 款样式各具独立几何形态与物理隐喻（`Bars` / `Area` 真多边形折峰 / `Waveform` / `MirroredBars` / `Dots` / `SiriWave` 单 Pass SDF / `SegmentShadow` / `MatrixLed` / `VfdMeter`），严禁仅改配色或透明度的重复换皮；颜色 100% 派生自 `af-skin` Token（暗/浅/高对比三态达标）。
+- **参数 Schema 与双角色接口**：美学参数统一收口于 `af_widgets::SpectrumStyleParams`（单样式独立子结构 + 安全默认值）；通过 `SpectrumRole::{Widget, Backdrop}` 区分前景小组件与低扰动背景层（`Backdrop` 默认收敛透明度与辉光）。
+
+## 6. 任务栏多岛模块与桌面多卡片 / 双形态计时器
+
+- **任务栏工具模块**：复用 `af-components` 与 `af-taskbar`，按 40 DIP 挡位与物理槽位支持 Shift+拆岛/合并、重排与安全段避让；**常态展示、悬停零位移**，快捷交互默认置栏外透明悬停层（留鼠标走廊、不抢焦点、编辑态禁用）。单元涵盖封面、曲目、进度、播放控制、歌词、时钟、指标、频谱、音频设备、应用音量、快启及默认独立岛驻留的计时器。
+- **桌面多卡片与自由拖动**：媒体卡与计时器卡共享 `DesktopCardShell` 底座，同屏允许多卡与任务栏并存，各持独立 ID/类型/显隐/显示器身份与 DIP 坐标；默认驻留桌面层（`Win+D` 保持可见、切回普通应用自然退回底层）、不抢焦点、自由拖动与 8 向缩放均支持工作区/兄弟卡对齐、12 DIP 留白与 0px 紧贴吸附（`Alt` 临时禁吸，命中同步点亮 `snapped_edges` 反馈）；非置顶卡片在全屏或被普通不透明窗口（含多窗拼接，保守忽略透明/玻璃窗）100% 遮挡时暂停 GPU 绘制与动画/歌词/计时唤醒（保留 HWND 与 SwapChain），露出任意像素经 WinEvent 瞬时重绘。空白区/暂停区点击穿透，`Esc`/失焦/最小化自动交还焦点。
+- **双形态媒体与计时器**：媒体（媒体栏 ↔ 桌面媒体卡）与计时器（任务栏独立计时器岛 ↔ 桌面计时器卡）均为同源双形态组件；计时器由 `af-runtime` 统一维护状态机、事件广播、到期提醒浮窗及联动扩展契约（详见 [plugins.md](plugins.md)）。
+
+## 7. 半自由鼠标组件编辑与设置契约
+
+- **唯一写入者**：所有修改经 `af-runtime` 校验、修订号防冲突并原子写盘（[ADR-0011](../decisions/0011-prerelease-settings-reset.md)）。
+- **`af-settings`（GPUI）**：即时生效 + 单飞提交 + 连续输入防抖，冲突最多重放一次，失败回退提示。
+- **`af-host` 对象级编辑会话**：入口涵盖任务栏/托盘右键菜单与 `af-settings` 布局编辑按钮，经 `af-runtime`（`LayoutEditGet`/`LayoutEditSet`）与 `{pipe}-bus`（`Topic::LayoutEdit`）双向同步唤醒/退出（单次仅锁定一个表面对象如媒体栏或独立计时器岛，不拉长原宽，禁用正常点击与悬停层）。进入编辑态自动浮出贴合任务栏顶边的跟随微工具条（`overlays/edit_toolbar.rs`，不入外点关闭矩形），支持分组切换单元显隐（保护至少保留 1 个可见单元）、恢复默认布局、「完成编辑」或 `Esc` 退出落盘，与鼠标拖拽换序、拆岛/合并协同；`Esc` / 失去捕获安全回滚不卡死。
+- **原型期文案**：统一走资源 key，当前仅维护简中；四语言同步延至 [release-checklist.md](../release-checklist.md)。
+
+## 8. 验收与离屏导出素材规范
+
+- **自动化门禁**：HCT/OKLCH 对比度与 Token、`token_guard`、`backdrop` 样式与消息过滤单测、`preferences` 深浅色唯一真相源与降级单测；离屏截图核对 `--acceptance-export` / `--overlay-export` / `--desktop-card-export` / `--taskbar-export`（含 `Default::default()` 开箱态 1:1 48 DIP 任务栏图，Dark / Light / HighContrast 与 144 DPI 零告警）。
+- **离屏导出默认素材规范**：模拟歌曲封面统一使用仓库品牌图标（深色/高对比用 `assets/icon_dark.png`，浅色用 `assets/icon_light.png`，并保持无封面 `IconId::MusicNote` 占位及 `FromCover` HCT 取色门禁通过）；画布背景在运行期优先只读加载本机 Windows 11 官方壁纸（Dark 读 `%SystemRoot%\Web\Wallpaper\Windows\img19.jpg`，Light 读 `%SystemRoot%\Web\Wallpaper\Windows\img0.jpg`，等比裁切铺满并轻度缩放采样；HighContrast 维持纯黑；**禁止将微软壁纸提交进 Git**），文件缺失或解码失败时自动回退至程序化 Mesh Gradient 抽象壁纸。
+- **实机验收（待维护者签收）**：见 [STATUS.md](../STATUS.md) 待维护者实机验收清单。
+
+## 9. 前端设计系统宪法与反返工红线
+
+全端界面、浮层与后续插件一律执行以下 9 条硬红线（违者由 `token_guard` 或评审直接退回）：
+
+1. **唯一图标尺寸源与比例派生**：全表面工具按钮图标（任务栏常驻 / 栏内虚化 / 栏外悬停条 / 桌面卡片顶底栏）统一读取 `af-skin` `button_icon_dip()`（`ControlTokens::BUTTON_ICON_DEFAULT_DIP = 20.0`，设置项 `appearance.button_icon_size_dip` 支持 `14–26 DIP` 连续可调），次级小图标按 `0.80×` 固定派生（默认 `16 DIP`）；严禁按容器尺寸隐式缩放（`token_guard` 拦截）。
+2. **`ActionControl` 契约与编译期必填两级悬停提示**：所有带业务交互的按钮统一接入 `af_widgets::ActionControl`（与纯渲染积木 `IconButton` 分层）；构造期强制携带 `HoverTip`（`info_tip` 必要信息提示随二态动态更新，如「置顶卡片 / 取消置顶」；`action_tip` 详细操作提示）与 `GestureBinding`。设置页保留总开关「显示悬停操作提示」：关闭后隐藏 `action_tip`，始终保留 `info_tip`。
+3. **全站 6 态语义色阶与禁异色不透明壳**：统一使用 `af_skin::ControlState` 的 `Rest / Hover / Pressed / Active / Disabled / Focus` 6 态色阶（`Rest` 默认透明，禁用态绝不响应 Hover/Press 反馈）；禁为工具条或卡片快捷栏套纯白/异色不透明外壳，禁为单颗播放键加高饱和 `primary` 实心蓝底（`token_guard` 拦截）。
+4. **滑块与进度条统一规范**：轨道高 `4 DIP`，圆滑块直径与点击热区走 `ControlTokens`；数值读数固定最小宽并右对齐等宽字体；拖动期间单飞/防抖提交，并在失捕获时安全结算。
+5. **菜单/弹窗停靠、多屏钳位与关闭契约**：统一经 `backdrop.rs` + `SurfaceFrame` 渲染，并按 `popover_anchor_gap_dip` / `popover_screen_margin_dip` 锚定与多屏工作区钳位；交互弹窗支持外点与 `Esc` 关闭，非交互穿透层（提示气泡 / 预览卡 / 编辑微工具条）严禁纳入外点关闭矩形。
+6. **文本零半字硬裁切、等宽数字防抖与统一空态**：文字行高留足纵向安全余量并配合末尾省略或跑马灯，严禁半字硬裁切；时间、百分比、性能数值等跳动位强制等宽字体 + 定宽右对齐防水平抖动；空态/加载/离线统一采用语义图标与克制文案，不编造假数据。
+7. **3 档动效节奏、零布局抖动与静止 0% GPU**：微交互 `~110–140ms`、状态切换 `~180–220ms`、布局过渡遵守 `MotionPolicy`（`Reduced` 瞬切）；悬停/状态切换禁位移抖动，静止、暂停或遮挡时零后台重绘、0% GPU。
+8. **最小热区、滚轮归属优先级与拖拽失捕获回滚**：可点热区 `≥ (icon + 8).max(28) DIP`；指针命中非禁用且声明 `on_wheel` 的控件时由该控件独占消费滚轮事件，严禁冒泡双触发容器滚轮；拖拽/缩放遇 `Esc` 或失捕获必须安全回滚或提交并释放捕获。
+9. **裸图标/裸文字自适应对比护边与多插件 3 项强制 UI 契约**：透明无壳表面上的裸图标/裸文字必须依据局部实时亮度自适应深浅前景，并配柔和对比度护边投影（深/浅/复杂壁纸均清晰可读）。所有新增插件 UI 必须遵守 3 项硬契约：① 消费 `af-skin` 唯一 Token 与 6 态色阶；② 交互按钮走 `ActionControl` + 必填两级提示；③ 独立玻璃窗走 `backdrop.rs` 并遵循独立表面深浅色唯一真相源。

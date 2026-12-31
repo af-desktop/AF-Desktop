@@ -1,0 +1,28 @@
+{
+  "case_id": "audio-device-rapid-reversal",
+  "events": [
+    { "event": "wheel", "target": { "direction": "output" }, "owner": 1, "steps": 1, "save_as": "first" },
+    { "event": "wheel", "target": { "direction": "output" }, "owner": 1, "steps": 1, "save_as": "second" },
+    { "event": "lookup", "ticket": "first", "inventory": { "endpoints": ["A", "B", "C"], "current": { "kind": "endpoint", "id": "A" }, "supported": true }, "at_ms": 90 },
+    { "event": "lookup", "ticket": "second", "inventory": { "endpoints": ["A", "B", "C"], "current": { "kind": "endpoint", "id": "A" }, "supported": true }, "at_ms": 100 },
+    { "event": "wheel", "target": { "direction": "output" }, "owner": 1, "steps": -1, "save_as": "reverse" },
+    { "event": "lookup", "ticket": "reverse", "inventory": { "endpoints": ["A", "B", "C"], "current": { "kind": "endpoint", "id": "A" }, "supported": true }, "at_ms": 200 },
+    { "event": "poll", "at_ms": 1399, "save_as": "too-early" },
+    { "event": "poll", "at_ms": 1400, "save_as": "ready" },
+    { "event": "poll", "at_ms": 1401, "save_as": "no-duplicate" },
+    { "event": "authorize", "batch": "ready", "index": 0, "inventory": { "endpoints": ["A", "b", "C"], "supported": true } },
+    { "event": "complete", "batch": "ready", "index": 0 },
+    { "event": "complete", "batch": "ready", "index": 0 }
+  ],
+  "expected": [
+    { "state": "stale" },
+    { "state": "preview", "choice": { "kind": "endpoint", "id": "C" } },
+    { "state": "preview", "choice": { "kind": "endpoint", "id": "B" } },
+    { "state": "due", "choices": [] },
+    { "state": "due", "choices": [{ "target": { "direction": "output" }, "choice": { "kind": "endpoint", "id": "B" } }] },
+    { "state": "due", "choices": [] },
+    { "state": "authorized" },
+    { "state": "completed" },
+    { "state": "stale" }
+  ]
+}

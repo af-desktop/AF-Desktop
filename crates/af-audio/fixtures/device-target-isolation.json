@@ -1,0 +1,36 @@
+{
+  "case_id": "audio-device-target-isolation",
+  "events": [
+    { "event": "wheel", "target": { "direction": "input" }, "owner": 1, "steps": -1, "save_as": "input" },
+    { "event": "lookup", "ticket": "input", "inventory": { "endpoints": ["A", "B"], "supported": true }, "at_ms": 10 },
+    { "event": "wheel", "target": { "direction": "output", "application": "app-a" }, "owner": 2, "steps": 1, "save_as": "app-wheel" },
+    { "event": "lookup", "ticket": "app-wheel", "inventory": { "endpoints": ["A", "B"], "current": { "kind": "follow_default" }, "supported": true }, "at_ms": 20 },
+    { "event": "select", "target": { "direction": "output", "application": "app-a" }, "owner": 2, "choice": { "kind": "follow_default" }, "at_ms": 30 },
+    { "event": "select", "target": { "direction": "output", "application": "app-b" }, "owner": 3, "choice": { "kind": "endpoint", "id": "B" }, "at_ms": 30 },
+    { "event": "remove_endpoint", "direction": "output", "id": "b" },
+    { "event": "poll", "at_ms": 30, "save_as": "route-reset" },
+    { "event": "authorize", "batch": "route-reset", "index": 0, "inventory": { "endpoints": [], "supported": true } },
+    { "event": "cancel_owner", "owner": 2 },
+    { "event": "authorize", "batch": "route-reset", "index": 0, "inventory": { "endpoints": [], "supported": true } },
+    { "event": "complete", "batch": "route-reset", "index": 0 },
+    { "event": "poll", "at_ms": 1210, "save_as": "input-write" },
+    { "event": "authorize", "batch": "input-write", "index": 0, "inventory": { "endpoints": ["A"], "supported": true } },
+    { "event": "invalidate" },
+    { "event": "complete", "batch": "input-write", "index": 0 },
+    { "event": "stop" },
+    { "event": "wheel", "target": { "direction": "input" }, "owner": 1, "steps": 1, "save_as": "after-stop" },
+    { "event": "lookup", "ticket": "after-stop", "inventory": { "endpoints": ["A"], "supported": true }, "at_ms": 1211 }
+  ],
+  "expected": [
+    { "state": "preview", "choice": { "kind": "endpoint", "id": "B" } },
+    { "state": "preview", "choice": { "kind": "endpoint", "id": "A" } },
+    { "state": "due", "choices": [{ "target": { "direction": "output", "application": "app-a" }, "choice": { "kind": "follow_default" } }] },
+    { "state": "authorized" },
+    { "state": "rejected", "status": "cancelled" },
+    { "state": "stale" },
+    { "state": "due", "choices": [{ "target": { "direction": "input" }, "choice": { "kind": "endpoint", "id": "B" } }] },
+    { "state": "rejected", "status": "unavailable" },
+    { "state": "stale" },
+    { "state": "stale" }
+  ]
+}

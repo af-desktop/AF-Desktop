@@ -1,0 +1,37 @@
+[package]
+name = "af-host"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop lightweight taskbar and desktop surface host"
+
+[dependencies]
+af-diagnostics.workspace = true
+af-taskbar.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+af-client.workspace = true
+af-components.workspace = true
+af-contract.workspace = true
+af-lyrics.workspace = true
+af-motion.workspace = true
+af-render.workspace = true
+af-skin.workspace = true
+af-widgets.workspace = true
+af-audio.workspace = true
+accesskit = "0.24"
+accesskit_windows = "0.34"
+glyphon = "=0.12.0"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+naga = { version = "30", default-features = false, features = ["wgsl-in"] }

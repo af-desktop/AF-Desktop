@@ -1,0 +1,27 @@
+{
+  "case_id": "lyrics-lyricify-syllable",
+  "lyrics": "[7]Call (1000,300)back(1300,700)",
+  "expected": {
+    "format": "lyricify_syllable",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 2000,
+        "text": "Call back",
+        "words": [
+          {
+            "start_ms": 1000,
+            "end_ms": 1300,
+            "text": "Call "
+          },
+          {
+            "start_ms": 1300,
+            "end_ms": 2000,
+            "text": "back"
+          }
+        ],
+        "is_background": true
+      }
+    ]
+  }
+}

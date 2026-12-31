@@ -1,0 +1,35 @@
+{
+  "case_id": "lyrics-netease-word-companions",
+  "netease_legacy": {
+    "code": 200,
+    "lrc": { "lyric": "[00:01]Legacy body" },
+    "tlyric": { "lyric": "[00:01]Legacy translation" },
+    "romalrc": { "lyric": "[00:01]Legacy reading" }
+  },
+  "netease_word_level": {
+    "code": 200,
+    "lrc": { "lyric": "{\"t\":0,\"c\":[{\"tx\":\"Credit\"}]}" },
+    "yrc": { "lyric": "{\"t\":0,\"c\":[{\"tx\":\"Credit\"}]}\n[1000,1000](1000,300,0)Hello (1300,700,0)world" },
+    "ytlrc": { "lyric": "[1000,1000](1000,1000,0)New translation" },
+    "yromalrc": { "lyric": "Invalid reading" }
+  },
+  "expected": {
+    "status": "available",
+    "document": {
+      "format": "yrc",
+      "lines": [
+        {
+          "start_ms": 1000,
+          "end_ms": 2000,
+          "text": "Hello world",
+          "translation": "New translation",
+          "romanization": "Legacy reading",
+          "words": [
+            { "start_ms": 1000, "end_ms": 1300, "text": "Hello " },
+            { "start_ms": 1300, "end_ms": 2000, "text": "world" }
+          ]
+        }
+      ]
+    }
+  }
+}

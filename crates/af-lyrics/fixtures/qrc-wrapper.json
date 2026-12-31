@@ -1,0 +1,37 @@
+{
+  "case_id": "lyrics-qrc-wrapper",
+  "lyrics": "<Qrc><Lyric_2 LyricContent='[1000,1000]Ignore(1000,500)'/><Lyric_1 LyricContent='[1000,1000]A&amp;B(1000,500)\n[2000,1000]Next(0,500)'/></Qrc>",
+  "translation": "<Lyric_1 LyricContent=\"broken\n[00:01.10]First translation",
+  "romanization": "<Qrc><Lyric_1 LyricContent=\"\"/>\n[00:02.00]Second romanization\n</Qrc>",
+  "expected": {
+    "format": "qrc",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 2000,
+        "text": "A&B",
+        "words": [
+          {
+            "start_ms": 1000,
+            "end_ms": 1500,
+            "text": "A&B"
+          }
+        ],
+        "translation": "First translation"
+      },
+      {
+        "start_ms": 2000,
+        "end_ms": 3000,
+        "text": "Next",
+        "words": [
+          {
+            "start_ms": 2000,
+            "end_ms": 2500,
+            "text": "Next"
+          }
+        ],
+        "romanization": "Second romanization"
+      }
+    ]
+  }
+}

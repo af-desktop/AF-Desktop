@@ -1,0 +1,18 @@
+{
+  "case_id": "lyrics-arbitration-confirmed-no-lyrics",
+  "registered": ["LRCLIB", "QQMusic"],
+  "settings": {
+    "online_rule": "sequential",
+    "priority_source_ids": ["QQMusic"]
+  },
+  "playback_source": "",
+  "completed": [
+    { "source": "LRCLIB", "outcome": { "status": "confirmed_no_lyrics", "score": 100 } }
+  ],
+  "expected_plan": { "rule": "sequential", "preferred": null, "sources": ["QQMusic", "LRCLIB"] },
+  "expected_online": { "source": "LRCLIB", "outcome": { "status": "confirmed_no_lyrics", "score": 100 } },
+  "expected": {
+    "selection": "online",
+    "result": { "source": "LRCLIB", "outcome": { "status": "confirmed_no_lyrics", "score": 100 } }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "case_id": "lyrics-arbitration-online-disabled",
+  "registered": ["LRCLIB", "QQMusic"],
+  "settings": {
+    "enabled_source_ids": [],
+    "priority_source_ids": ["QQMusic"]
+  },
+  "playback_source": "",
+  "completed": [
+    { "source": "QQMusic", "outcome": { "status": "confirmed_no_lyrics", "score": 100 } }
+  ],
+  "expected_plan": { "rule": "default", "preferred": null, "sources": [] },
+  "expected": { "selection": "temporary_failure" }
+}

@@ -1,0 +1,377 @@
+{
+  "case_id": "timer-lifecycle",
+  "steps": [
+    {
+      "kind": "apply",
+      "mono_ms": 1000,
+      "unix_ms": 1000000,
+      "action": {
+        "op": "start",
+        "mode": {
+          "kind": "countdown",
+          "duration_ms": 10000
+        }
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 5000,
+      "unix_ms": 1004000,
+      "expected_generation": 1,
+      "action": {
+        "op": "pause"
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 6000,
+      "unix_ms": 1005000,
+      "expected_generation": 0,
+      "action": {
+        "op": "resume"
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 10000,
+      "unix_ms": 1009000,
+      "expected_generation": 1,
+      "action": {
+        "op": "resume"
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 12000,
+      "unix_ms": 1011000,
+      "expected_generation": 1,
+      "action": {
+        "op": "adjust_duration",
+        "delta_ms": 5000
+      }
+    },
+    {
+      "kind": "advance",
+      "mono_ms": 21000,
+      "unix_ms": 1020000
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 30000,
+      "unix_ms": 1029000,
+      "action": {
+        "op": "start",
+        "mode": {
+          "kind": "stopwatch"
+        }
+      }
+    },
+    {
+      "kind": "advance",
+      "mono_ms": 37500,
+      "unix_ms": 1036500
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 40000,
+      "unix_ms": 1039000,
+      "expected_generation": 2,
+      "action": {
+        "op": "pause"
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 50000,
+      "unix_ms": 1049000,
+      "action": {
+        "op": "start",
+        "mode": {
+          "kind": "pomodoro",
+          "focus_ms": 2000,
+          "short_break_ms": 1000,
+          "long_break_ms": 3000,
+          "long_break_every": 2,
+          "auto_advance": true
+        }
+      }
+    },
+    {
+      "kind": "advance",
+      "mono_ms": 52000,
+      "unix_ms": 1051000
+    },
+    {
+      "kind": "advance",
+      "mono_ms": 55500,
+      "unix_ms": 1054500
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 56000,
+      "unix_ms": 1055000,
+      "expected_generation": 3,
+      "action": {
+        "op": "skip_phase"
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 56500,
+      "unix_ms": 1055500,
+      "expected_generation": 3,
+      "action": {
+        "op": "pause"
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 57000,
+      "unix_ms": 1056000,
+      "expected_generation": 4,
+      "action": {
+        "op": "adjust_duration",
+        "delta_ms": -1000
+      }
+    },
+    {
+      "kind": "apply",
+      "mono_ms": 57200,
+      "unix_ms": 1056200,
+      "expected_generation": 4,
+      "action": {
+        "op": "reset"
+      }
+    }
+  ],
+  "expected": [
+    {
+      "state": "running",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 1,
+      "elapsed_ms": 0,
+      "remaining_ms": 10000,
+      "events": [
+        {
+          "type": "started"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "paused",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 1,
+      "elapsed_ms": 4000,
+      "remaining_ms": 6000,
+      "events": [
+        {
+          "type": "paused"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "paused",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 1,
+      "elapsed_ms": 4000,
+      "remaining_ms": 6000,
+      "events": [],
+      "error_code": "AF-TIMER-002"
+    },
+    {
+      "state": "running",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 1,
+      "elapsed_ms": 4000,
+      "remaining_ms": 6000,
+      "events": [
+        {
+          "type": "resumed"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 1,
+      "elapsed_ms": 6000,
+      "remaining_ms": 9000,
+      "events": [
+        {
+          "type": "duration_adjusted"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "completed",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 1,
+      "elapsed_ms": 15000,
+      "remaining_ms": 0,
+      "events": [
+        {
+          "type": "completed",
+          "phase": null,
+          "completed_focus_count": 0
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 2,
+      "elapsed_ms": 0,
+      "remaining_ms": null,
+      "events": [
+        {
+          "type": "started"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 2,
+      "elapsed_ms": 7500,
+      "remaining_ms": null,
+      "events": [],
+      "error_code": null
+    },
+    {
+      "state": "paused",
+      "phase": null,
+      "completed_focus_count": 0,
+      "generation": 2,
+      "elapsed_ms": 10000,
+      "remaining_ms": null,
+      "events": [
+        {
+          "type": "paused"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": "focus",
+      "completed_focus_count": 0,
+      "generation": 3,
+      "elapsed_ms": 0,
+      "remaining_ms": 2000,
+      "events": [
+        {
+          "type": "started"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": "short_break",
+      "completed_focus_count": 1,
+      "generation": 3,
+      "elapsed_ms": 0,
+      "remaining_ms": 1000,
+      "events": [
+        {
+          "type": "completed",
+          "phase": "focus",
+          "completed_focus_count": 1
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": "long_break",
+      "completed_focus_count": 2,
+      "generation": 3,
+      "elapsed_ms": 500,
+      "remaining_ms": 2500,
+      "events": [
+        {
+          "type": "completed",
+          "phase": "short_break",
+          "completed_focus_count": 1
+        },
+        {
+          "type": "completed",
+          "phase": "focus",
+          "completed_focus_count": 2
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": "focus",
+      "completed_focus_count": 2,
+      "generation": 4,
+      "elapsed_ms": 0,
+      "remaining_ms": 2000,
+      "events": [
+        {
+          "type": "phase_skipped"
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "running",
+      "phase": "focus",
+      "completed_focus_count": 2,
+      "generation": 4,
+      "elapsed_ms": 500,
+      "remaining_ms": 1500,
+      "events": [],
+      "error_code": "AF-TIMER-002"
+    },
+    {
+      "state": "running",
+      "phase": "short_break",
+      "completed_focus_count": 3,
+      "generation": 4,
+      "elapsed_ms": 0,
+      "remaining_ms": 1000,
+      "events": [
+        {
+          "type": "duration_adjusted"
+        },
+        {
+          "type": "completed",
+          "phase": "focus",
+          "completed_focus_count": 3
+        }
+      ],
+      "error_code": null
+    },
+    {
+      "state": "idle",
+      "phase": "focus",
+      "completed_focus_count": 0,
+      "generation": 5,
+      "elapsed_ms": 0,
+      "remaining_ms": 1000,
+      "events": [
+        {
+          "type": "reset"
+        }
+      ],
+      "error_code": null
+    }
+  ]
+}

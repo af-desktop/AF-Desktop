@@ -1,0 +1,17 @@
+[package]
+name = "af-client"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop typed IPC client and event bus subscriber"
+
+[dependencies]
+af-contract.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+af-wire.workspace = true
+tokio = { version = "1", features = ["net", "rt", "time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }

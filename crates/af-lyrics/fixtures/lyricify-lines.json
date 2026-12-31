@@ -1,0 +1,19 @@
+{
+  "case_id": "lyrics-lyricify-lines",
+  "lyrics": "[type:LyricifyLines]\n[2500,3700]Second\n[1000,2000]First",
+  "expected": {
+    "format": "lyricify_lines",
+    "lines": [
+      {
+        "start_ms": 1000,
+        "end_ms": 2000,
+        "text": "First"
+      },
+      {
+        "start_ms": 2500,
+        "end_ms": 3700,
+        "text": "Second"
+      }
+    ]
+  }
+}

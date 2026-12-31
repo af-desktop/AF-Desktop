@@ -1,0 +1,30 @@
+[package]
+name = "af-desktop"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AF-Desktop unified single-executable desktop utility suite"
+
+[[bin]]
+name = "AF-Desktop"
+path = "src/main.rs"
+
+[dependencies]
+af-cli.workspace = true
+af-contract.workspace = true
+af-diagnostics.workspace = true
+af-host.workspace = true
+af-runtime.workspace = true
+af-settings.workspace = true
+af-skin.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+af-client.workspace = true
+tokio = { version = "1", features = ["rt", "signal", "sync", "time"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+serde_json = "1"
+tempfile = "3"

@@ -1,0 +1,27 @@
+{
+  "case_id": "lyrics-arbitration-manual-ordered",
+  "registered": ["LRCLIB", "QQMusic", "Kugou"],
+  "settings": {
+    "enabled_source_ids": [" LRCLIB ", "QQMusic", "Kugou"],
+    "priority_source_ids": ["Kugou", "QQMusic"],
+    "online_rule": "parallel_ordered",
+    "local_mode": "fallback_only"
+  },
+  "playback_source": "QQMusic.exe",
+  "local": { "score": 100, "confidence": "corroborated" },
+  "completed": [
+    { "source": "QQMusic", "outcome": { "status": "available", "score": 100 } },
+    { "source": "LRCLIB", "outcome": { "status": "confirmed_no_lyrics", "score": 100 } },
+    { "source": "Kugou", "outcome": { "status": "available", "score": 60 } }
+  ],
+  "expected_plan": {
+    "rule": "parallel_ordered",
+    "preferred": null,
+    "sources": ["Kugou", "QQMusic", "LRCLIB"]
+  },
+  "expected_online": { "source": "Kugou", "outcome": { "status": "available", "score": 60 } },
+  "expected": {
+    "selection": "online",
+    "result": { "source": "Kugou", "outcome": { "status": "available", "score": 60 } }
+  }
+}

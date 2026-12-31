@@ -1,0 +1,12 @@
+{
+  "case_id": "lyrics-lrclib-instrumental",
+  "title": "Trial Song",
+  "artist": "Probe Artist",
+  "album": "Probe Album",
+  "duration_ms": 184000,
+  "lrclib_response": [
+    {"trackName":"Trial Song","artistName":"Probe Artist","albumName":"Live Session","duration":183,"instrumental":false,"plainLyrics":null,"syncedLyrics":"[00:01]Alternate version"},
+    {"trackName":"Trial Song","artistName":"Probe Artist","albumName":"Probe Album","duration":184,"instrumental":true,"plainLyrics":null,"syncedLyrics":null}
+  ],
+  "expected": {"score":100,"document":null}
+}
