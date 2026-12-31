@@ -77,7 +77,7 @@ fn cli_and_runtime_help_roles_work_on_unified_binary() {
 
 #[cfg(windows)]
 #[test]
-#[ignore = "shares the current logon session named pipe; run with --test-threads=1"]
+#[ignore = "starts an isolated AF-Desktop --runtime process in the current logon session"]
 fn unified_runtime_role_serves_status_and_stops_cleanly() {
     use std::fs::OpenOptions;
     use std::os::windows::{fs::OpenOptionsExt, process::CommandExt};
@@ -88,11 +88,13 @@ fn unified_runtime_role_serves_status_and_stops_cleanly() {
 
     let exe = env!("CARGO_BIN_EXE_AF-Desktop");
     let root = tempfile::tempdir().expect("tempdir");
+    let namespace = format!("unified-cli-{}", std::process::id());
 
     let mut child = Command::new(exe)
         .args(["--runtime", "serve", "--settings-root"])
         .arg(root.path())
         .env(af_contract::identity::ENV_DISABLE_SAFE_MODE_UI, "1")
+        .env(af_contract::identity::ENV_TEST_NAMESPACE, &namespace)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -105,6 +107,7 @@ fn unified_runtime_role_serves_status_and_stops_cleanly() {
     while Instant::now() < deadline {
         let status = Command::new(exe)
             .args(["--cli", "app", "status", "--live", "--json"])
+            .env(af_contract::identity::ENV_TEST_NAMESPACE, &namespace)
             .output()
             .expect("query status via --cli");
         if status.status.success() {
@@ -117,6 +120,7 @@ fn unified_runtime_role_serves_status_and_stops_cleanly() {
 
     let stop = Command::new(exe)
         .args(["--cli", "app", "stop", "--live", "--json"])
+        .env(af_contract::identity::ENV_TEST_NAMESPACE, &namespace)
         .output()
         .expect("stop runtime via --cli");
     assert!(

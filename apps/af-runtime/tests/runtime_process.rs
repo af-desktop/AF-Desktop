@@ -7,48 +7,125 @@ use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command as Process, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use af_client::{query, watch_bus};
-use af_contract::{Command, Failure, Reply, bus, identity, settings, timer};
+use af_client::{request_at, watch_bus_at};
+use af_contract::{Command, Failure, Reply, Request, bus, identity, settings, timer};
 use af_diagnostics::safe_mode::{
     DEFAULT_FAILURE_THRESHOLD, SafeModeState, StartupDisposition, StartupGuard, load, state_path,
 };
 use af_runtime::{safe_mode, settings::store::Store};
 use af_wire::security;
 use serde_json::Value;
+use uuid::Uuid;
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Threading::{CREATE_NO_WINDOW, CreateMutexW};
 use windows::core::{HSTRING, PCWSTR};
 
+#[derive(Clone)]
+struct TestScope {
+    sid: String,
+    namespace: String,
+    pipe_name: String,
+}
+
+impl TestScope {
+    fn new(label: &str) -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let seq = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let sid = security::current_logon_sid().unwrap();
+        let namespace = format!("rt-{label}-{}-{seq}", std::process::id());
+        assert!(
+            identity::parse_test_namespace(&namespace).is_some(),
+            "invalid test namespace: {namespace}"
+        );
+        let pipe_name = af_wire::name_in_namespace(&sid, Some(&namespace));
+        Self {
+            sid,
+            namespace,
+            pipe_name,
+        }
+    }
+
+    fn query(&self, command: Command) -> std::io::Result<Result<Reply, Failure>> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        rt.block_on(request_at(
+            &self.pipe_name,
+            &self.sid,
+            Request::new(Uuid::new_v4(), command),
+        ))
+    }
+
+    fn watch_bus(
+        &self,
+        topics: BTreeSet<bus::Topic>,
+        after: Option<bus::Cursor>,
+        count: usize,
+        timeout: Duration,
+    ) -> std::io::Result<Result<Vec<bus::Event>, Failure>> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        rt.block_on(watch_bus_at(
+            &self.pipe_name,
+            &self.sid,
+            topics,
+            after,
+            count,
+            timeout,
+        ))
+    }
+
+    fn handoff_mutex_name(&self) -> HSTRING {
+        HSTRING::from(identity::update_install_mutex_name(
+            &self.sid,
+            Some(&self.namespace),
+        ))
+    }
+}
+
 struct Runtime(Child);
 
 impl Runtime {
-    fn command(root: &Path) -> Process {
+    fn command(root: &Path, scope: &TestScope) -> Process {
         let mut command = Process::new(env!("CARGO_BIN_EXE_af-runtime"));
         command
             .args(["serve", "--settings-root"])
             .arg(root)
             .env(identity::ENV_DISABLE_SAFE_MODE_UI, "1")
+            .env(identity::ENV_TEST_NAMESPACE, &scope.namespace)
             .creation_flags(CREATE_NO_WINDOW.0)
             .stdin(Stdio::null())
-            .stdout(Stdio::null());
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
         command
     }
 
-    fn start(root: &Path) -> (Self, String) {
+    fn take_stderr(&mut self) -> String {
+        let mut stderr = String::new();
+        if let Some(mut pipe) = self.0.stderr.take() {
+            let _ = pipe.read_to_string(&mut stderr);
+        }
+        stderr
+    }
+
+    fn start(root: &Path, scope: &TestScope) -> (Self, String) {
         assert!(
-            !matches!(query(Command::Status), Ok(Ok(_))),
-            "runtime already active"
+            !matches!(scope.query(Command::Status), Ok(Ok(_))),
+            "runtime already active in namespace {}",
+            scope.namespace
         );
-        let mut child = Self(Self::command(root).spawn().unwrap());
+        let mut child = Self(Self::command(root, scope).spawn().unwrap());
         let deadline = Instant::now() + Duration::from_secs(6);
         let instance = loop {
-            assert!(
-                child.0.try_wait().unwrap().is_none(),
-                "isolated runtime exited"
-            );
-            if let Ok(Ok(Reply::Status { instance_id, .. })) = query(Command::Status) {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                let stderr = child.take_stderr();
+                panic!("isolated runtime exited ({status}): {stderr}");
+            }
+            if let Ok(Ok(Reply::Status { instance_id, .. })) = scope.query(Command::Status) {
                 break instance_id;
             }
             assert!(Instant::now() < deadline, "isolated runtime did not start");
@@ -57,12 +134,15 @@ impl Runtime {
         (child, instance)
     }
 
-    fn stop(mut self) {
-        assert!(matches!(query(Command::Stop), Ok(Ok(Reply::Stopping))));
+    fn stop(mut self, scope: &TestScope) {
+        assert!(matches!(
+            scope.query(Command::Stop),
+            Ok(Ok(Reply::Stopping))
+        ));
         let deadline = Instant::now() + Duration::from_secs(4);
         loop {
             if let Some(status) = self.0.try_wait().unwrap() {
-                assert!(status.success());
+                assert!(status.success(), "unexpected stop exit: {status}");
                 return;
             }
             assert!(Instant::now() < deadline, "isolated runtime did not stop");
@@ -83,10 +163,11 @@ impl Drop for Runtime {
 #[test]
 #[ignore = "starts an isolated Windows runtime in the current logon session"]
 fn runtime_restart_preserves_settings_and_rejects_the_previous_instance() {
+    let scope = TestScope::new("restart");
     let root = tempfile::tempdir().unwrap();
-    assert_start_blocked_during_handoff(root.path());
-    let (first, old_instance) = Runtime::start(root.path());
-    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = query(Command::SettingsGet) else {
+    assert_start_blocked_during_handoff(root.path(), &scope);
+    let (first, old_instance) = Runtime::start(root.path(), &scope);
+    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = scope.query(Command::SettingsGet) else {
         panic!("settings snapshot unavailable");
     };
     let change = |instance_id, revision| Command::SettingsApply {
@@ -103,33 +184,29 @@ fn runtime_restart_preserves_settings_and_rejects_the_previous_instance() {
         },
     };
     let Ok(Ok(Reply::SettingsApplied { result, .. })) =
-        query(change(old_instance.clone(), snapshot.revision))
+        scope.query(change(old_instance.clone(), snapshot.revision))
     else {
         panic!("settings could not be saved");
     };
     assert_eq!(result.status, settings::ApplyStatus::Applied);
-    first.stop();
+    first.stop(&scope);
 
-    let (second, instance) = Runtime::start(root.path());
+    let (second, instance) = Runtime::start(root.path(), &scope);
     assert_ne!(old_instance, instance);
-    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = query(Command::SettingsGet) else {
+    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = scope.query(Command::SettingsGet) else {
         panic!("settings snapshot unavailable after restart");
     };
     assert_eq!(snapshot.revision, result.snapshot.revision);
     assert_eq!(snapshot.current.appearance.theme, "runtime-process-test");
     assert!(matches!(
-        query(change(old_instance, snapshot.revision)),
+        scope.query(change(old_instance, snapshot.revision)),
         Ok(Err(Failure::Rejected(_)))
     ));
-    second.stop();
+    second.stop(&scope);
 }
 
-fn assert_start_blocked_during_handoff(root: &Path) {
-    let sid = security::current_logon_sid().unwrap();
-    let name = HSTRING::from(format!(
-        "{}{sid}",
-        af_contract::identity::MUTEX_UPDATE_INSTALL_PREFIX
-    ));
+fn assert_start_blocked_during_handoff(root: &Path, scope: &TestScope) {
+    let name = scope.handoff_mutex_name();
     // SAFETY: 名称为当前登录会话的 NUL 结尾字符串，成功的句柄立即交给 RAII。
     let (mutex, existing) = unsafe {
         let raw = CreateMutexW(None, false, PCWSTR(name.as_ptr())).unwrap();
@@ -137,11 +214,16 @@ fn assert_start_blocked_during_handoff(root: &Path) {
         (OwnedHandle::from_raw_handle(raw.0), existing)
     };
     assert!(!existing, "another installer handoff is already active");
-    let mut blocked = Runtime(Runtime::command(root).spawn().unwrap());
+    let mut blocked = Runtime(Runtime::command(root, scope).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
         if let Some(status) = blocked.0.try_wait().unwrap() {
+            let stderr = blocked.take_stderr();
             assert!(!status.success());
+            assert!(
+                stderr.contains("An update handoff is already active"),
+                "expected update handoff block message, got: {stderr}"
+            );
             break;
         }
         assert!(Instant::now() < deadline, "runtime ignored the handoff");
@@ -154,13 +236,14 @@ fn assert_start_blocked_during_handoff(root: &Path) {
 #[test]
 #[ignore = "starts an isolated Windows runtime in the current logon session"]
 fn runtime_timer_and_bus_broadcast_completion_and_theme_changes() {
+    let scope = TestScope::new("timer");
     let root = tempfile::tempdir().unwrap();
-    let (runtime, instance_id) = Runtime::start(root.path());
+    let (runtime, instance_id) = Runtime::start(root.path(), &scope);
 
     let Ok(Ok(Reply::Timer {
         instance_id: timer_instance,
         snapshot,
-    })) = query(Command::TimerStatus)
+    })) = scope.query(Command::TimerStatus)
     else {
         panic!("timer status unavailable");
     };
@@ -168,21 +251,24 @@ fn runtime_timer_and_bus_broadcast_completion_and_theme_changes() {
     assert_eq!(snapshot.state, timer::State::Idle);
 
     let topics = BTreeSet::from([bus::Topic::Timer, bus::Topic::Settings]);
-    let baseline = watch_bus(topics.clone(), None, 2, Duration::from_secs(3))
+    let baseline = scope
+        .watch_bus(topics.clone(), None, 2, Duration::from_secs(3))
         .unwrap()
         .unwrap();
     assert_eq!(baseline.len(), 2);
     assert!(baseline.iter().all(|event| event.reset));
     let cursor = baseline.last().unwrap().cursor.clone();
 
+    let watcher_scope = scope.clone();
     let watcher = std::thread::spawn(move || {
-        watch_bus(topics, Some(cursor), 3, Duration::from_secs(6))
+        watcher_scope
+            .watch_bus(topics, Some(cursor), 3, Duration::from_secs(6))
             .unwrap()
             .unwrap()
     });
     std::thread::sleep(Duration::from_millis(80));
 
-    let Ok(Ok(Reply::Timer { snapshot, .. })) = query(Command::TimerControl {
+    let Ok(Ok(Reply::Timer { snapshot, .. })) = scope.query(Command::TimerControl {
         instance_id: instance_id.clone(),
         expected_generation: Some(0),
         action: timer::Action::Start {
@@ -199,11 +285,11 @@ fn runtime_timer_and_bus_broadcast_completion_and_theme_changes() {
     let Ok(Ok(Reply::SettingsSnapshot {
         snapshot: settings_snap,
         ..
-    })) = query(Command::SettingsGet)
+    })) = scope.query(Command::SettingsGet)
     else {
         panic!("settings snapshot unavailable");
     };
-    let Ok(Ok(Reply::SettingsApplied { result, .. })) = query(Command::SettingsApply {
+    let Ok(Ok(Reply::SettingsApplied { result, .. })) = scope.query(Command::SettingsApply {
         instance_id: instance_id.clone(),
         revision: settings_snap.revision,
         mutation: settings::Mutation::SetPreferences {
@@ -252,36 +338,39 @@ fn runtime_timer_and_bus_broadcast_completion_and_theme_changes() {
         )
     }));
 
-    let Ok(Ok(Reply::Timer { snapshot, .. })) = query(Command::TimerStatus) else {
+    let Ok(Ok(Reply::Timer { snapshot, .. })) = scope.query(Command::TimerStatus) else {
         panic!("timer status unavailable after completion");
     };
     assert_eq!(snapshot.state, timer::State::Completed);
     assert_eq!(snapshot.remaining_ms, Some(0));
 
-    runtime.stop();
+    runtime.stop(&scope);
 }
 
 #[test]
 #[ignore = "starts an isolated Windows runtime in the current logon session"]
 fn runtime_rapid_clean_restarts_never_enter_safe_mode() {
+    let scope = TestScope::new("rapid");
     let root = tempfile::tempdir().unwrap();
     for _ in 0..4 {
-        let mut command = Runtime::command(root.path());
+        let mut command = Runtime::command(root.path(), &scope);
         command.env(af_contract::identity::ENV_DISABLE_SAFE_MODE_UI, "1");
         let mut child = Runtime(command.spawn().unwrap());
         let deadline = Instant::now() + Duration::from_secs(6);
         loop {
-            assert!(
-                child.0.try_wait().unwrap().is_none(),
-                "clean restart unexpectedly exited (possible false safe-mode trigger)"
-            );
-            if matches!(query(Command::Status), Ok(Ok(Reply::Status { .. }))) {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                let stderr = child.take_stderr();
+                panic!(
+                    "clean restart unexpectedly exited ({status}; possible false safe-mode trigger): {stderr}"
+                );
+            }
+            if matches!(scope.query(Command::Status), Ok(Ok(Reply::Status { .. }))) {
                 break;
             }
             assert!(Instant::now() < deadline, "isolated runtime did not start");
             std::thread::sleep(Duration::from_millis(25));
         }
-        child.stop();
+        child.stop(&scope);
         let state = af_diagnostics::safe_mode::load(root.path());
         assert!(!state.starting);
         assert_eq!(state.consecutive_failures, 0);
@@ -407,9 +496,10 @@ fn safe_mode_and_corrupt_json_self_heal_isolated_drill() {
 #[test]
 #[ignore = "starts an isolated Windows runtime in the current logon session"]
 fn runtime_corrupt_json_auto_recovers_backup_in_isolated_root() {
+    let scope = TestScope::new("backup");
     let root = tempfile::tempdir().unwrap();
-    let (first, instance_id) = Runtime::start(root.path());
-    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = query(Command::SettingsGet) else {
+    let (first, instance_id) = Runtime::start(root.path(), &scope);
+    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = scope.query(Command::SettingsGet) else {
         panic!("settings snapshot unavailable");
     };
 
@@ -418,7 +508,7 @@ fn runtime_corrupt_json_auto_recovers_backup_in_isolated_root() {
         revision: snapshot.revision,
         mutation: theme_mutation("v1-backup-theme"),
     };
-    let Ok(Ok(Reply::SettingsApplied { result, .. })) = query(apply_v1) else {
+    let Ok(Ok(Reply::SettingsApplied { result, .. })) = scope.query(apply_v1) else {
         panic!("first settings apply failed");
     };
     assert_eq!(result.status, settings::ApplyStatus::Applied);
@@ -428,24 +518,24 @@ fn runtime_corrupt_json_auto_recovers_backup_in_isolated_root() {
         revision: result.snapshot.revision,
         mutation: theme_mutation("v2-primary-theme"),
     };
-    let Ok(Ok(Reply::SettingsApplied { result, .. })) = query(apply_v2) else {
+    let Ok(Ok(Reply::SettingsApplied { result, .. })) = scope.query(apply_v2) else {
         panic!("second settings apply failed");
     };
     assert_eq!(result.status, settings::ApplyStatus::Applied);
-    first.stop();
+    first.stop(&scope);
 
     let truncated = br#"{"schema":1,"format":"schema1","broken"#;
     fs::write(root.path().join("settings.json"), truncated).unwrap();
 
-    let (second, _) = Runtime::start(root.path());
-    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = query(Command::SettingsGet) else {
+    let (second, _) = Runtime::start(root.path(), &scope);
+    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = scope.query(Command::SettingsGet) else {
         panic!("settings snapshot unavailable after backup recovery");
     };
     assert_eq!(snapshot.origin, settings::Origin::Backup);
     assert!(!snapshot.read_only);
     assert_eq!(snapshot.current.appearance.theme, "v1-backup-theme");
     assert!(has_prefixed_json(root.path(), "settings.corrupt."));
-    second.stop();
+    second.stop(&scope);
 }
 
 #[test]
@@ -453,9 +543,11 @@ fn runtime_corrupt_json_auto_recovers_backup_in_isolated_root() {
 fn runtime_crash_loop_and_corrupt_json_enters_safe_mode_and_heals_without_secondary_crash() {
     const CORRUPT: &[u8] = b"{corrupt-safe-mode-drill";
 
+    let scope = TestScope::new("safemode");
     assert!(
-        !matches!(query(Command::Status), Ok(Ok(_))),
-        "runtime already active"
+        !matches!(scope.query(Command::Status), Ok(Ok(_))),
+        "runtime already active in namespace {}",
+        scope.namespace
     );
 
     let root = tempfile::tempdir().unwrap();
@@ -472,7 +564,7 @@ fn runtime_crash_loop_and_corrupt_json_enters_safe_mode_and_heals_without_second
     let state_bytes = serde_json::to_vec_pretty(&pre_crash).unwrap();
     fs::write(state_path(root.path()), state_bytes).unwrap();
 
-    let mut command = Runtime::command(root.path());
+    let mut command = Runtime::command(root.path(), &scope);
     command
         .env(identity::ENV_DISABLE_SAFE_MODE_UI, "1")
         .env(identity::ENV_LOG_DIR, &logs_dir)
@@ -489,10 +581,7 @@ fn runtime_crash_loop_and_corrupt_json_enters_safe_mode_and_heals_without_second
         );
         std::thread::sleep(Duration::from_millis(25));
     };
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.0.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
+    let stderr = child.take_stderr();
 
     assert!(!status.success());
     let exit_code = status.code().expect("process must report an exit code");
@@ -523,13 +612,13 @@ fn runtime_crash_loop_and_corrupt_json_enters_safe_mode_and_heals_without_second
     assert_eq!(fs::read(&backup_path).unwrap(), CORRUPT);
     assert_eq!(load(root.path()).consecutive_failures, 0);
 
-    let (recovered, _) = Runtime::start(root.path());
-    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = query(Command::SettingsGet) else {
+    let (recovered, _) = Runtime::start(root.path(), &scope);
+    let Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) = scope.query(Command::SettingsGet) else {
         panic!("settings snapshot unavailable after safe-mode healing");
     };
     assert!(!snapshot.read_only);
     assert_eq!(snapshot.revision, 0);
-    recovered.stop();
+    recovered.stop(&scope);
 
     let final_state = load(root.path());
     assert!(!final_state.starting);

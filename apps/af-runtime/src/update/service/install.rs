@@ -24,10 +24,9 @@ fn uninstall_key() -> HSTRING {
     HSTRING::from(af_contract::identity::UNINSTALL_KEY)
 }
 
-fn install_mutex_name(sid: &str) -> HSTRING {
-    HSTRING::from(format!(
-        "{}{sid}",
-        af_contract::identity::MUTEX_UPDATE_INSTALL_PREFIX
+fn install_mutex_name(sid: &str, namespace: Option<&str>) -> HSTRING {
+    HSTRING::from(af_contract::identity::update_install_mutex_name(
+        sid, namespace,
     ))
 }
 
@@ -66,7 +65,7 @@ pub(super) fn prepare(
     }
     check_cancel(cancelled)?;
     let sid = security::current_logon_sid()?;
-    let mutex_name = install_mutex_name(&sid);
+    let mutex_name = install_mutex_name(&sid, None);
     let mutex = reserve(PCWSTR(mutex_name.as_ptr()))?;
     no_other_runtime(true)?;
     let lease = root.verify(&package, current, cancelled)?;
@@ -80,9 +79,26 @@ pub(super) fn prepare(
 }
 
 pub(crate) fn ensure_handoff_idle(sid: &str) -> io::Result<()> {
-    let name = install_mutex_name(sid);
+    ensure_handoff_idle_in_namespace(
+        sid,
+        af_contract::identity::active_test_namespace().as_deref(),
+    )
+}
+
+fn ensure_handoff_idle_in_namespace(sid: &str, namespace: Option<&str>) -> io::Result<()> {
+    // 生产全局更新交接锁始终无条件生效，任何隔离测试命名空间均不得绕过。
+    let global = install_mutex_name(sid, None);
+    ensure_mutex_idle(PCWSTR(global.as_ptr()))?;
+    if let Some(ns) = namespace.and_then(af_contract::identity::parse_test_namespace) {
+        let scoped = install_mutex_name(sid, Some(ns));
+        ensure_mutex_idle(PCWSTR(scoped.as_ptr()))?;
+    }
+    Ok(())
+}
+
+fn ensure_mutex_idle(name: PCWSTR) -> io::Result<()> {
     // SAFETY: 名称为当前登录会话的 NUL 结尾字符串。检查只打开已有互斥对象。
-    match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(name.as_ptr())) } {
+    match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, name) } {
         Ok(raw) => {
             // SAFETY: 成功的调用返回一个由本进程关闭的句柄。
             let _mutex = unsafe { OwnedHandle::from_raw_handle(raw.0) };
@@ -387,4 +403,31 @@ fn runtime_detection_ignores_only_verified_own_children_during_prepare() {
 
     let unified_pid_reused = [proc_entry(103, 100, af_contract::identity::EXECUTABLE_NAME)];
     assert!(check(Some(1), Some(1_000), &unified_pid_reused, true));
+}
+
+#[cfg(test)]
+#[test]
+fn handoff_idle_check_isolates_test_namespaces_without_weakening_global_lock() {
+    let synthetic_sid = format!("S-1-5-21-999999-{}", std::process::id());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, None).is_ok());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-a")).is_ok());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-b")).is_ok());
+
+    // 仅持有 ns-a 测试交接锁时，阻断 ns-a 但不误伤 ns-b 或默认命名空间。
+    let scoped_a = install_mutex_name(&synthetic_sid, Some("ns-a"));
+    let guard_a = reserve(PCWSTR(scoped_a.as_ptr())).unwrap();
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-a")).is_err());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-b")).is_ok());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, None).is_ok());
+    drop(guard_a);
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-a")).is_ok());
+
+    // 持有生产全局交接锁时，无论是否指定测试命名空间都必须被严格阻断。
+    let global = install_mutex_name(&synthetic_sid, None);
+    let guard_global = reserve(PCWSTR(global.as_ptr())).unwrap();
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, None).is_err());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-a")).is_err());
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-b")).is_err());
+    drop(guard_global);
+    assert!(ensure_handoff_idle_in_namespace(&synthetic_sid, Some("ns-a")).is_ok());
 }

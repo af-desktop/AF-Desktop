@@ -95,3 +95,66 @@ pub const ENV_LOG_DIR: &str = "AFD_LOG_DIR";
 pub const ENV_DISABLE_SAFE_MODE_UI: &str = "AFD_DISABLE_SAFE_MODE_UI";
 /// 快捷启动 QA 目标程序环境变量。
 pub const ENV_QUICK_LAUNCH_QA_TARGET: &str = "AFD_QUICK_LAUNCH_QA_TARGET";
+/// 隔离集成测试命名空间环境变量（仅接受 1..=64 位 `[A-Za-z0-9_-]`，用于并发测试隔离管道与测试交接锁）。
+pub const ENV_TEST_NAMESPACE: &str = "AFD_TEST_NAMESPACE";
+
+/// 校验隔离测试命名空间标识（拒绝路径分隔符、空白与过长输入，防止越出受控前缀）。
+pub fn parse_test_namespace(raw: &str) -> Option<&str> {
+    if raw.is_empty() || raw.len() > 64 {
+        return None;
+    }
+    raw.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        .then_some(raw)
+}
+
+/// 读取当前进程生效的隔离测试命名空间；未设置或非法时返回 `None`（走默认生产命名空间）。
+pub fn active_test_namespace() -> Option<String> {
+    let raw = std::env::var(ENV_TEST_NAMESPACE).ok()?;
+    parse_test_namespace(&raw).map(str::to_owned)
+}
+
+/// 构造指定登录会话的更新交接互斥锁名称；传入有效测试命名空间时附带独立后缀。
+pub fn update_install_mutex_name(sid: &str, namespace: Option<&str>) -> String {
+    match namespace.and_then(parse_test_namespace) {
+        Some(ns) => format!("{MUTEX_UPDATE_INSTALL_PREFIX}{sid}.{ns}"),
+        None => format!("{MUTEX_UPDATE_INSTALL_PREFIX}{sid}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_namespace_validation_accepts_safe_tokens_and_rejects_escapes() {
+        assert_eq!(parse_test_namespace("rt-1234_a"), Some("rt-1234_a"));
+        assert_eq!(parse_test_namespace(""), None);
+        assert_eq!(parse_test_namespace("a".repeat(65).as_str()), None);
+        assert_eq!(
+            parse_test_namespace("a".repeat(64).as_str()).map(str::len),
+            Some(64)
+        );
+        assert_eq!(parse_test_namespace(r"..\escape"), None);
+        assert_eq!(parse_test_namespace("has space"), None);
+        assert_eq!(parse_test_namespace("has.dot"), None);
+        assert_eq!(parse_test_namespace("a/b"), None);
+    }
+
+    #[test]
+    fn update_install_mutex_name_preserves_production_prefix_and_optional_scope() {
+        let sid = "S-1-5-21-1000";
+        assert_eq!(
+            update_install_mutex_name(sid, None),
+            format!("{MUTEX_UPDATE_INSTALL_PREFIX}{sid}")
+        );
+        assert_eq!(
+            update_install_mutex_name(sid, Some("rt-1")),
+            format!("{MUTEX_UPDATE_INSTALL_PREFIX}{sid}.rt-1")
+        );
+        assert_eq!(
+            update_install_mutex_name(sid, Some(r"bad\ns")),
+            format!("{MUTEX_UPDATE_INSTALL_PREFIX}{sid}")
+        );
+    }
+}

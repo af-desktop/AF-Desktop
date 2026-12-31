@@ -14,8 +14,18 @@ pub use platform::{connect, next_listener};
 
 pub const MAX_FRAME_BYTES: u32 = 1024 * 1024;
 
+pub fn name_in_namespace(sid: &str, namespace: Option<&str>) -> String {
+    match namespace.and_then(af_contract::identity::parse_test_namespace) {
+        Some(ns) => format!("{}{sid}-{ns}", af_contract::identity::PIPE_PREFIX),
+        None => format!("{}{sid}", af_contract::identity::PIPE_PREFIX),
+    }
+}
+
 pub fn name(sid: &str) -> String {
-    format!("{}{sid}", af_contract::identity::PIPE_PREFIX)
+    name_in_namespace(
+        sid,
+        af_contract::identity::active_test_namespace().as_deref(),
+    )
 }
 
 pub fn events_endpoint(base: &str) -> String {
@@ -141,10 +151,23 @@ mod tests {
 
     #[test]
     fn bus_endpoint_appends_bus_suffix() {
-        let base = name("S-1-5-21-1000");
+        let base = name_in_namespace("S-1-5-21-1000", None);
         assert_eq!(
             bus_endpoint(&base),
             format!("{}S-1-5-21-1000-bus", af_contract::identity::PIPE_PREFIX)
         );
+        let scoped = name_in_namespace("S-1-5-21-1000", Some("rt-42"));
+        assert_eq!(
+            scoped,
+            format!("{}S-1-5-21-1000-rt-42", af_contract::identity::PIPE_PREFIX)
+        );
+        assert_eq!(
+            bus_endpoint(&scoped),
+            format!(
+                "{}S-1-5-21-1000-rt-42-bus",
+                af_contract::identity::PIPE_PREFIX
+            )
+        );
+        assert_eq!(name_in_namespace("S-1-5-21-1000", Some(r"bad\ns")), base);
     }
 }

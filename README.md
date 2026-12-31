@@ -1,8 +1,6 @@
-<!-- Banner slot: add docs/images/banner.webp and uncomment the block below
 <p align="center">
   <img src="docs/images/banner.webp" width="100%" alt="AF-Desktop">
 </p>
--->
 
 <div align="center">
 
