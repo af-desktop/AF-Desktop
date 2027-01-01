@@ -248,9 +248,7 @@ impl SliderKey {
             Self::SpectrumBands => f32::from(draft.components.media_bar.spectrum_bands),
             Self::SpectrumFps => f32::from(draft.components.media_bar.spectrum_fps),
             Self::SpectrumSensitivity => f32::from(draft.components.media_bar.spectrum_sensitivity),
-            Self::MetricsCycleIntervalSecs => {
-                f32::from(draft.components.media_bar.metrics_cycle_interval_secs)
-            }
+            Self::MetricsCycleIntervalSecs => f32::from(draft.metrics.cycle_interval_secs),
             Self::TimerFocusMinutes => f32::from(draft.timer.focus_minutes),
             Self::TimerShortBreakMinutes => f32::from(draft.timer.short_break_minutes),
             Self::TimerLongBreakMinutes => f32::from(draft.timer.long_break_minutes),
@@ -374,10 +372,10 @@ impl SliderKey {
             }
             Self::MetricsCycleIntervalSecs => {
                 let next = clamped as u8;
-                if draft.components.media_bar.metrics_cycle_interval_secs == next {
+                if draft.metrics.cycle_interval_secs == next {
                     return false;
                 }
-                draft.components.media_bar.metrics_cycle_interval_secs = next;
+                draft.metrics.cycle_interval_secs = next;
                 true
             }
             Self::TimerFocusMinutes => {
@@ -660,11 +658,10 @@ impl SettingsWindow {
                     SliderKey::LyricsGlowStrength,
                     SliderKey::LyricsInactiveBlurTenthsPx,
                 ],
-                MediaSubTab::SpectrumAndMetrics => &[
+                MediaSubTab::Spectrum => &[
                     SliderKey::SpectrumBands,
                     SliderKey::SpectrumFps,
                     SliderKey::SpectrumSensitivity,
-                    SliderKey::MetricsCycleIntervalSecs,
                 ],
                 MediaSubTab::DesktopCard => &[],
             },
@@ -673,6 +670,7 @@ impl SettingsWindow {
                 SliderKey::TimerShortBreakMinutes,
                 SliderKey::TimerLongBreakMinutes,
             ],
+            PageId::Metrics => &[SliderKey::MetricsCycleIntervalSecs],
             PageId::General | PageId::Shortcuts | PageId::Plugins => &[],
         };
         for &key in keys {
@@ -2603,6 +2601,7 @@ fn scope_unchanged(mutation: &Mutation, before: &Settings, latest: &Settings) ->
                 audio_devices,
                 plugins,
                 timer,
+                metrics,
                 desktop_cards,
                 floating_bar,
             } = &**changes;
@@ -2622,6 +2621,7 @@ fn scope_unchanged(mutation: &Mutation, before: &Settings, latest: &Settings) ->
                 && (audio_devices.is_none() || before.audio_devices == latest.audio_devices)
                 && (plugins.is_none() || before.plugins == latest.plugins)
                 && (timer.is_none() || before.timer == latest.timer)
+                && (metrics.is_none() || before.metrics == latest.metrics)
                 && (desktop_cards.is_none()
                     || before.display.desktop_cards == latest.display.desktop_cards)
                 && (floating_bar.is_none()
@@ -3248,7 +3248,7 @@ mod tests {
         assert!(SliderKey::SpectrumSensitivity.write_to(&mut draft, 185.0));
         assert_eq!(draft.components.media_bar.spectrum_sensitivity, 185);
         assert!(SliderKey::MetricsCycleIntervalSecs.write_to(&mut draft, 15.0));
-        assert_eq!(draft.components.media_bar.metrics_cycle_interval_secs, 15);
+        assert_eq!(draft.metrics.cycle_interval_secs, 15);
 
         assert!(SliderKey::TimerFocusMinutes.write_to(&mut draft, 120.0));
         assert_eq!(draft.timer.focus_minutes, 90);

@@ -258,7 +258,7 @@ pub(crate) const SEARCH_INDEX: &[SearchEntry] = &[
         group: None,
         title: "内置与按需扩展插件列表",
         section_path: "插件管理",
-        keywords: "cj lb az xz plugin catalog builtin media_bar media_card timer floating_bar desktop_icons window_manager desktop_pet idle_farm 计时器 番茄钟 悬浮条 收纳盒 分屏 桌宠 农场 安装 卸载",
+        keywords: "cj lb az xz plugin catalog builtin media_bar media_card timer metrics floating_bar desktop_icons window_manager desktop_pet idle_farm 计时器 番茄钟 性能监控 悬浮条 收纳盒 分屏 桌宠 农场 安装 卸载",
         inline_toggle: None,
     },
     // Media Control -> Taskbar
@@ -564,74 +564,95 @@ pub(crate) const SEARCH_INDEX: &[SearchEntry] = &[
         keywords: "tz qgtz qp wz toast notification track change fullscreen display anchor position 切歌 通知 灵动 位置 全屏",
         inline_toggle: Some(InlineToggle::TrackToast),
     },
-    // Media Control -> Spectrum & Metrics
+    // Media Control -> Spectrum
     SearchEntry {
         id: "media-spectrum-style",
         page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        subtab: Some(MediaSubTab::Spectrum),
         group: None,
         title: "频谱样式",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "媒体控制 · 频谱",
         keywords: "pp ppys pinpu spectrum bars area waveform mirrored dots siri segment matrix vfd 频谱",
         inline_toggle: None,
     },
     SearchEntry {
         id: "media-spectrum-color-mode",
         page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        subtab: Some(MediaSubTab::Spectrum),
         group: None,
         title: "频谱配色",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "媒体控制 · 频谱",
         keywords: "pp ppps ys spectrum color mode accent monochrome 频谱 配色 跟随强调色 中性单色",
         inline_toggle: None,
     },
     SearchEntry {
         id: "media-spectrum-params",
         page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        subtab: Some(MediaSubTab::Spectrum),
         group: None,
         title: "频谱频段、帧率与灵敏度",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "媒体控制 · 频谱",
         keywords: "pp pd zl lmd slider spectrum bands fps sensitivity 频谱 频段 帧率 灵敏度 滑块",
         inline_toggle: None,
     },
     SearchEntry {
         id: "media-spectrum-source",
         page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        subtab: Some(MediaSubTab::Spectrum),
         group: None,
         title: "频谱声音来源",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "媒体控制 · 频谱",
         keywords: "pp ly sy cjy spectrum source audio loopback follow player all apps 频谱 声音来源 采集源 跟随播放器 全部系统声音",
         inline_toggle: None,
     },
     SearchEntry {
         id: "media-spectrum-ignore-mute",
         page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        subtab: Some(MediaSubTab::Spectrum),
         group: None,
         title: "静音时仍显示频谱",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "媒体控制 · 频谱",
         keywords: "pp jy hlddjy dd remote rdp spectrum ignore endpoint mute 频谱 静音 忽略端点静音 端点 远程",
         inline_toggle: Some(InlineToggle::SpectrumIgnoreEndpointMute),
     },
+    // Metrics plugin
+    SearchEntry {
+        id: "metrics-enabled",
+        page: PageId::Metrics,
+        subtab: None,
+        group: None,
+        title: "启用性能监控",
+        section_path: "性能监控",
+        keywords: "xfjk jk metrics cpu gpu memory network ram enable 性能监控 监控 插件 开关",
+        inline_toggle: None,
+    },
+    SearchEntry {
+        id: "metrics-taskbar",
+        page: PageId::Metrics,
+        subtab: None,
+        group: None,
+        title: "任务栏性能监控模块",
+        section_path: "性能监控",
+        keywords: "xfjk jk rwl metrics taskbar island 任务栏 性能监控 独立岛",
+        inline_toggle: None,
+    },
     SearchEntry {
         id: "media-metrics",
-        page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        page: PageId::Metrics,
+        subtab: None,
         group: None,
         title: "系统监控指标与外观",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "性能监控",
         keywords: "jk zb metrics cpu gpu memory network ram compact full bar ring line area 监控 内存 网络 轮播 分栏",
         inline_toggle: None,
     },
     SearchEntry {
         id: "media-metrics-cycle-interval",
-        page: PageId::MediaControl,
-        subtab: Some(MediaSubTab::SpectrumAndMetrics),
+        page: PageId::Metrics,
+        subtab: None,
         group: None,
         title: "系统监控轮转间隔",
-        section_path: "媒体控制 · 频谱与系统监控",
+        section_path: "性能监控",
         keywords: "jk lz jg metrics cycle interval seconds slider 监控 轮转 轮播 间隔 秒 滑块",
         inline_toggle: None,
     },
@@ -810,6 +831,14 @@ mod tests {
         assert!(ids("cycle interval").contains(&"media-metrics-cycle-interval"));
         assert!(ids("桌宠").contains(&"plugins-catalog"));
         assert!(ids("计时器").contains(&"plugins-catalog"));
+        assert!(ids("性能监控").contains(&"metrics-enabled"));
+        assert!(ids("性能监控").contains(&"plugins-catalog"));
+        let metrics_entry = SEARCH_INDEX
+            .iter()
+            .find(|e| e.id == "media-metrics")
+            .expect("media-metrics search entry");
+        assert_eq!(metrics_entry.page, PageId::Metrics);
+        assert_eq!(metrics_entry.subtab, None);
         assert!(ids("录制").contains(&"shortcuts-hotkeys"));
 
         // Wave 2B：模糊封面风格、逐字歌词特效、辉光/景深模糊、歌词配色模式

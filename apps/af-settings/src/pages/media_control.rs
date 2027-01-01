@@ -2,10 +2,9 @@ use af_contract::{
     notifications::Anchor as NoticeAnchor,
     settings::{
         CoverHoverMode, CoverProgressMode, DesktopCardPlacement, HoverControlsMode, LyricFillStyle,
-        LyricHighlightGranularity, LyricMotionStyle, LyricWordEffect, MetricKind,
-        MetricsLayoutMode, MetricsVisualStyle, Mode, Mutation, QuickControlButton, Scope,
-        SpectrumColorMode, SpectrumSourceMode, TaskbarPlacementMode, TextAlignMode, TextLayoutMode,
-        quick_launch_name,
+        LyricHighlightGranularity, LyricMotionStyle, LyricWordEffect, Mode, Mutation,
+        QuickControlButton, Scope, SpectrumColorMode, SpectrumSourceMode, TaskbarPlacementMode,
+        TextAlignMode, TextLayoutMode, quick_launch_name,
     },
 };
 use af_lyrics::arbitration::{LocalMode, OnlineRule, Source};
@@ -15,7 +14,7 @@ use gpui_kit::{
     Anchor, AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _,
+        ActiveTheme as _, Disableable as _, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
         h_flex,
@@ -67,14 +66,6 @@ const LYRIC_SOURCES: [(Source, text::Text); 6] = [
     (Source::SodaMusic, text::SODA_MUSIC),
 ];
 
-const METRICS: [(MetricKind, text::Text); 5] = [
-    (MetricKind::Cpu, text::METRIC_CPU),
-    (MetricKind::Memory, text::METRIC_MEMORY),
-    (MetricKind::Gpu, text::METRIC_GPU),
-    (MetricKind::ProcessMemory, text::METRIC_PROCESS_MEM),
-    (MetricKind::Network, text::METRIC_NETWORK),
-];
-
 pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let active_tab = ctx.view.media_subtab();
     let owner_tab = ctx.owner.clone();
@@ -91,10 +82,7 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
                 MediaSubTab::LyricsAndSources,
                 ctx.tr(text::SUBTAB_LYRICS_SOURCES).into(),
             ),
-            (
-                MediaSubTab::SpectrumAndMetrics,
-                ctx.tr(text::SUBTAB_SPECTRUM_METRICS).into(),
-            ),
+            (MediaSubTab::Spectrum, ctx.tr(text::SUBTAB_SPECTRUM).into()),
         ],
         false,
         move |tab, _, cx| {
@@ -157,8 +145,8 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
                 page = page.child(section);
             }
         }
-        MediaSubTab::SpectrumAndMetrics => {
-            for section in render_spectrum_and_metrics_tab(ctx, cx) {
+        MediaSubTab::Spectrum => {
+            for section in render_spectrum_tab(ctx, cx) {
                 page = page.child(section);
             }
         }
@@ -1094,7 +1082,7 @@ fn render_lyrics_hex_row(
     ui::setting_row(ctx.tr(label), desc, hex_controls, None, cx)
 }
 
-fn render_spectrum_and_metrics_tab(ctx: &PageCtx<'_>, cx: &App) -> Vec<AnyElement> {
+fn render_spectrum_tab(ctx: &PageCtx<'_>, cx: &App) -> Vec<AnyElement> {
     let mb = &ctx.draft.components.media_bar;
     let o_color = ctx.owner.clone();
     let o_src = ctx.owner.clone();
@@ -1222,109 +1210,7 @@ fn render_spectrum_and_metrics_tab(ctx: &PageCtx<'_>, cx: &App) -> Vec<AnyElemen
         cx,
     );
 
-    // 独立「系统监控」卡片组
-    let o_mode = ctx.owner.clone();
-    let o_style = ctx.owner.clone();
-    let mut metric_checks = h_flex().flex_wrap().gap_3();
-    for (ix, (kind, label)) in METRICS.into_iter().enumerate() {
-        let checked = mb.metrics_enabled.contains(&kind);
-        let owner = ctx.owner.clone();
-        metric_checks = metric_checks.child(
-            Checkbox::new(("metric-kind", ix))
-                .checked(checked)
-                .disabled(!ctx.editable)
-                .label(ctx.tr(label))
-                .on_change(move |next, _, cx| {
-                    let on = *next;
-                    let _ = owner.update(cx, |view, cx| {
-                        view.edit(cx, |d| {
-                            let list = &mut d.components.media_bar.metrics_enabled;
-                            if on && !list.contains(&kind) {
-                                list.push(kind);
-                            } else if !on {
-                                list.retain(|item| *item != kind);
-                            }
-                        });
-                    });
-                }),
-        );
-    }
-
-    let metrics_heading = div()
-        .pt_2()
-        .px_1()
-        .text_xs()
-        .font_medium()
-        .text_color(cx.theme().muted_foreground)
-        .child(ctx.tr(text::METRICS_SECTION_TITLE))
-        .into_any_element();
-
-    let metrics_card = ui::card_group(
-        vec![
-            ui::setting_row(ctx.tr(text::METRICS_ITEMS), None, metric_checks, None, cx),
-            ui::setting_row(
-                ctx.tr(text::METRICS_MODE),
-                None,
-                ui::choice_pills(
-                    "media-metrics-mode",
-                    mb.metrics_mode,
-                    vec![
-                        (MetricsLayoutMode::Cycle, ctx.tr(text::METRICS_CYCLE).into()),
-                        (MetricsLayoutMode::Split, ctx.tr(text::METRICS_SPLIT).into()),
-                    ],
-                    !ctx.editable,
-                    move |v, _, cx| {
-                        let _ = o_mode.update(cx, |view, cx| {
-                            view.edit(cx, |d| d.components.media_bar.metrics_mode = v);
-                        });
-                    },
-                    cx,
-                ),
-                None,
-                cx,
-            ),
-            ui::setting_row(
-                ctx.tr(text::METRICS_STYLE),
-                None,
-                ui::dropdown_select(
-                    "media-metrics-style",
-                    mb.metrics_style,
-                    vec![
-                        (
-                            MetricsVisualStyle::Compact,
-                            ctx.tr(text::METRICS_COMPACT).into(),
-                        ),
-                        (MetricsVisualStyle::Full, ctx.tr(text::METRICS_FULL).into()),
-                        (MetricsVisualStyle::Bar, ctx.tr(text::METRICS_BAR).into()),
-                        (MetricsVisualStyle::Ring, ctx.tr(text::METRICS_RING).into()),
-                        (MetricsVisualStyle::Line, ctx.tr(text::METRICS_LINE).into()),
-                        (MetricsVisualStyle::Area, ctx.tr(text::METRICS_AREA).into()),
-                    ],
-                    !ctx.editable,
-                    false,
-                    move |v, _, cx| {
-                        let _ = o_style.update(cx, |view, cx| {
-                            view.edit(cx, |d| d.components.media_bar.metrics_style = v);
-                        });
-                    },
-                ),
-                None,
-                cx,
-            ),
-            ctx.slider_row(
-                "media-metrics-cycle-interval",
-                text::METRICS_CYCLE_INTERVAL,
-                Some(ctx.tr(text::METRICS_CYCLE_INTERVAL_HINT).into()),
-                SliderKey::MetricsCycleIntervalSecs,
-                format!("{} s", mb.metrics_cycle_interval_secs),
-                !ctx.editable || mb.metrics_mode != MetricsLayoutMode::Cycle,
-                cx,
-            ),
-        ],
-        cx,
-    );
-
-    vec![spectrum_card, metrics_heading, metrics_card]
+    vec![spectrum_card]
 }
 
 /// 配合契约默认 `CoverHoverMode::Zoom`，保留旧配置反序列化 `Off` 的收敛显示，消除假高亮与不可回退。

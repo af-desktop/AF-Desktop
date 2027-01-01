@@ -56,12 +56,13 @@ labels! {
     PAGE_PLUGINS => "插件管理", "外掛管理", "Plugins", "Quản lý tiện ích";
     PAGE_MEDIA_CONTROL => "媒体控制", "媒體控制", "Media Control", "Điều khiển phương tiện";
     PAGE_TIMER => "计时器", "計時器", "Timer", "Hẹn giờ";
+    PAGE_METRICS => "性能监控", "效能監控", "Performance Metrics", "Giám sát hiệu năng";
 
     // Media Control subtabs
     SUBTAB_TASKBAR => "任务栏", "工作列", "Taskbar", "Thanh tác vụ";
     SUBTAB_DESKTOP_CARD => "桌面卡片", "桌面卡片", "Desktop Card", "Thẻ desktop";
     SUBTAB_LYRICS_SOURCES => "歌词与音源", "歌詞與音源", "Lyrics & Sources", "Lời & nguồn phát";
-    SUBTAB_SPECTRUM_METRICS => "频谱与系统监控", "頻譜與系統監控", "Spectrum & Metrics", "Phổ âm & giám sát";
+    SUBTAB_SPECTRUM => "频谱", "頻譜", "Spectrum", "Phổ âm";
 
     // Search
     SEARCH_PLACEHOLDER => "搜索设置… (Ctrl+F)", "搜尋設定… (Ctrl+F)", "Search settings… (Ctrl+F)", "Tìm cài đặt… (Ctrl+F)";
@@ -105,6 +106,7 @@ labels! {
     RESET_COMPONENTS => "重置组件与排版…", "重設元件與排版…", "Reset Components…", "Đặt lại thành phần…";
     RESET_APPLICATION => "重置应用与插件…", "重設應用與外掛…", "Reset App & Plugins…", "Đặt lại ứng dụng & tiện ích…";
     RESET_TIMER => "重置计时器…", "重設計時器…", "Reset Timer…", "Đặt lại hẹn giờ…";
+    RESET_METRICS => "重置性能监控…", "重設效能監控…", "Reset Metrics…", "Đặt lại giám sát…";
     RESET_LYRICS => "重置歌词设置…", "重設歌詞設定…", "Reset Lyrics…", "Đặt lại lời bài hát…";
     RESET_MEDIA => "重置媒体与通知…", "重設媒體與通知…", "Reset Media & Notices…", "Đặt lại phương tiện…";
     RESET_ALL_TITLE => "恢复初始配置", "還原初始設定", "Restore Initial Settings", "Khôi phục cài đặt gốc";
@@ -362,7 +364,10 @@ labels! {
     SPECTRUM_IGNORE_MUTE => "静音时仍显示频谱", "靜音時仍顯示頻譜", "Show Spectrum When Muted", "Hiện phổ âm khi tắt tiếng";
     SPECTRUM_IGNORE_MUTE_HINT => "远程控制或系统静音时继续显示跳动，不会取消静音", "遠端控制或系統靜音時繼續顯示跳動，不會取消靜音", "Keep animating while muted or in a remote session without unmuting", "Tiếp tục hiển thị nhịp khi tắt tiếng hoặc điều khiển từ xa mà không bật lại tiếng";
 
-    METRICS_SECTION_TITLE => "系统监控", "系統監控", "System Metrics", "Giám sát hệ thống";
+    METRICS_ENABLED => "启用性能监控", "啟用效能監控", "Enable Performance Metrics", "Bật giám sát hiệu năng";
+    METRICS_ENABLED_HINT => "开启后在任务栏独立岛实时展示 CPU、内存、GPU 与网络占用。", "開啟後在工作列獨立島即時顯示 CPU、記憶體、GPU 與網路使用率。", "Show CPU, memory, GPU, and network usage in an independent taskbar island.", "Hiện mức sử dụng CPU, bộ nhớ, GPU và mạng trên đảo thanh tác vụ độc lập.";
+    METRICS_SHOW_TASKBAR => "任务栏性能监控模块", "工作列效能監控模組", "Taskbar Metrics Module", "Mô-đun giám sát trên thanh tác vụ";
+    METRICS_SECTION_DISPLAY => "显示与外观", "顯示與外觀", "Display & Style", "Hiển thị & kiểu dáng";
     METRICS_ITEMS => "显示指标", "顯示指標", "Enabled Metrics", "Chỉ số hiển thị";
     METRICS_MODE => "指标布局", "指標配置", "Metrics Layout", "Bố cục chỉ số";
     METRICS_CYCLE => "轮播", "輪播", "Cycle", "Xoay vòng";

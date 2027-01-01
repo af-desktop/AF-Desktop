@@ -165,7 +165,12 @@ fn render_optional_plugin_row(
     let editable = ctx.editable && plugins_enabled;
 
     let mut controls = h_flex().gap_2().items_center();
-    if manifest.id == "timer" && state != PluginInstallState::Quarantined {
+    let config_page = match manifest.id.as_str() {
+        "timer" if state != PluginInstallState::Quarantined => Some(PageId::Timer),
+        "metrics" if state != PluginInstallState::Quarantined => Some(PageId::Metrics),
+        _ => None,
+    };
+    if let Some(target_page) = config_page {
         let owner_cfg = ctx.owner.clone();
         controls = controls.child(
             Button::new((ElementId::from("plugin-configure"), id.clone()))
@@ -175,7 +180,7 @@ fn render_optional_plugin_row(
                 .disabled(!plugins_enabled)
                 .on_click(move |_, _, cx| {
                     let _ = owner_cfg.update(cx, |view, cx| {
-                        view.open_page(PageId::Timer, cx);
+                        view.open_page(target_page, cx);
                     });
                 }),
         );
@@ -197,6 +202,8 @@ fn render_optional_plugin_row(
                                 draft.plugins.set_state(&manifest, true, true);
                                 if manifest.id == "timer" {
                                     draft.timer.enabled = true;
+                                } else if manifest.id == "metrics" {
+                                    draft.metrics.enabled = true;
                                 }
                             });
                         });
@@ -228,6 +235,8 @@ fn render_optional_plugin_row(
                                     draft.plugins.set_state(&manifest, true, next_enabled);
                                     if manifest.id == "timer" {
                                         draft.timer.enabled = next_enabled;
+                                    } else if manifest.id == "metrics" {
+                                        draft.metrics.enabled = next_enabled;
                                     }
                                 });
                             });
@@ -246,6 +255,8 @@ fn render_optional_plugin_row(
                                     draft.plugins.set_state(&manifest, false, false);
                                     if manifest.id == "timer" {
                                         draft.timer.enabled = false;
+                                    } else if manifest.id == "metrics" {
+                                        draft.metrics.enabled = false;
                                     }
                                 });
                             });
@@ -269,6 +280,8 @@ fn render_optional_plugin_row(
                                 draft.plugins.set_state(&manifest, false, false);
                                 if manifest.id == "timer" {
                                     draft.timer.enabled = false;
+                                } else if manifest.id == "metrics" {
+                                    draft.metrics.enabled = false;
                                 }
                             });
                         });

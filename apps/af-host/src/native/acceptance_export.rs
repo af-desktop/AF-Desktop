@@ -2061,8 +2061,9 @@ fn export_sheet_02_taskbar_widgets(
         p.appearance.surface_mode = SurfaceMode::Frosted;
         p.appearance.taskbar_background = true;
         p.appearance.frost_strength = 60;
-        p.media_bar.metrics_mode = MetricsLayoutMode::Split;
-        p.media_bar.metrics_style = style;
+        p.metrics.enabled = true;
+        p.metrics.mode = MetricsLayoutMode::Split;
+        p.metrics.style = style;
         let s = p.resolve_skin(cover_bytes);
         let mut opts = FrameOptions::from_prefs(&p, &s, true, false, None, metrics.len());
         opts.metrics_pref_dip = opts.metrics_pref_dip.max(340.0).min(metric_bar_w - 56.0);

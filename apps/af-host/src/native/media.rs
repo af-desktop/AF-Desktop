@@ -702,6 +702,8 @@ enum Interaction {
         auto_width: Option<bool>,
     },
     SaveMediaBarQuick(super::preferences::MediaBarQuickPatch),
+    SaveMetricsQuick(super::preferences::MetricsQuickPatch),
+    SaveMetricsSettings(af_contract::settings::MetricsSettings),
     PublishLayoutEdit(bool),
 }
 
@@ -1093,6 +1095,18 @@ impl Client {
         if !patch.is_empty() {
             self.enqueue_interaction(Interaction::SaveMediaBarQuick(patch));
         }
+    }
+
+    /// 异步局部持久化性能监控插件快捷设置补丁。
+    pub(super) fn save_metrics_quick_patch(&self, patch: super::preferences::MetricsQuickPatch) {
+        if !patch.is_empty() {
+            self.enqueue_interaction(Interaction::SaveMetricsQuick(patch));
+        }
+    }
+
+    /// 异步保存或重置性能监控设置。
+    pub(super) fn save_metrics_settings(&self, settings: af_contract::settings::MetricsSettings) {
+        self.enqueue_interaction(Interaction::SaveMetricsSettings(settings));
     }
 
     pub fn publish_layout_edit(&self, active: bool) {
@@ -1762,6 +1776,12 @@ async fn interaction_worker(
             }
             Interaction::SaveMediaBarQuick(patch) => {
                 save_media_bar_quick_remote(patch).await;
+            }
+            Interaction::SaveMetricsQuick(patch) => {
+                save_metrics_quick_remote(patch).await;
+            }
+            Interaction::SaveMetricsSettings(settings) => {
+                save_metrics_settings_remote(settings).await;
             }
             Interaction::PublishLayoutEdit(active) => {
                 publish_layout_edit_remote(active).await;
@@ -2439,6 +2459,107 @@ async fn save_media_bar_quick_remote(patch: super::preferences::MediaBarQuickPat
         "media_bar_quick_save_conflict",
         "media_bar_quick_save_rejected",
         "media_bar_quick_save_unavailable",
+    );
+}
+
+async fn save_metrics_quick_remote(patch: super::preferences::MetricsQuickPatch) {
+    if patch.is_empty() {
+        return;
+    }
+    let (instance_id, revision, mut next_metrics) = match query_async(Command::SettingsGet).await {
+        Ok(Ok(Reply::SettingsSnapshot {
+            instance_id,
+            snapshot,
+        })) => (instance_id, snapshot.revision, snapshot.current.metrics),
+        Ok(Ok(_)) => return,
+        Ok(Err(failure)) => {
+            af_diagnostics::warning(failure.code().as_str(), "metrics_quick_read_rejected");
+            return;
+        }
+        Err(_) => {
+            af_diagnostics::warning("AF-IPC-004", "metrics_quick_read_unavailable");
+            return;
+        }
+    };
+    let mut dirty = false;
+    if let Some(mode) = patch.mode
+        && next_metrics.mode != mode
+    {
+        next_metrics.mode = mode;
+        dirty = true;
+    }
+    if let Some(style) = patch.style
+        && next_metrics.style != style
+    {
+        next_metrics.style = style;
+        dirty = true;
+    }
+    if let Some(enabled) = patch.enabled_metrics {
+        let mut dedup = Vec::with_capacity(enabled.len());
+        for kind in enabled {
+            if !dedup.contains(&kind) {
+                dedup.push(kind);
+            }
+        }
+        if !dedup.is_empty() && next_metrics.enabled_metrics != dedup {
+            next_metrics.enabled_metrics = dedup;
+            dirty = true;
+        }
+    }
+    if !dirty {
+        return;
+    }
+    let result = query_async(Command::SettingsApply {
+        instance_id,
+        revision,
+        mutation: Mutation::SetPreferences {
+            changes: Box::new(PreferenceChanges {
+                metrics: Some(next_metrics),
+                ..Default::default()
+            }),
+        },
+    })
+    .await;
+    log_settings_apply_result(
+        result,
+        "metrics_quick_save_conflict",
+        "metrics_quick_save_rejected",
+        "metrics_quick_save_unavailable",
+    );
+}
+
+async fn save_metrics_settings_remote(next_metrics: af_contract::settings::MetricsSettings) {
+    let (instance_id, revision) = match query_async(Command::SettingsGet).await {
+        Ok(Ok(Reply::SettingsSnapshot {
+            instance_id,
+            snapshot,
+        })) => (instance_id, snapshot.revision),
+        Ok(Ok(_)) => return,
+        Ok(Err(failure)) => {
+            af_diagnostics::warning(failure.code().as_str(), "metrics_save_read_rejected");
+            return;
+        }
+        Err(_) => {
+            af_diagnostics::warning("AF-IPC-004", "metrics_save_read_unavailable");
+            return;
+        }
+    };
+    let result = query_async(Command::SettingsApply {
+        instance_id,
+        revision,
+        mutation: Mutation::SetPreferences {
+            changes: Box::new(PreferenceChanges {
+                metrics: Some(next_metrics),
+                ..Default::default()
+            }),
+        },
+    })
+    .await;
+    log_settings_apply_result(
+        result,
+        "metrics_save_conflict",
+        "metrics_save_rejected",
+        "metrics_save_unavailable",
     );
 }
 

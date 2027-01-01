@@ -1566,6 +1566,7 @@ pub(super) enum TaskbarEditScope {
     #[default]
     MediaBar,
     Timer,
+    Metrics,
 }
 
 pub(super) struct Host {
@@ -2272,7 +2273,35 @@ impl Host {
             .or_else(|| {
                 live.detached_visibles
                     .iter()
-                    .find(|(id, _)| id == "timer")
+                    .find(|(id, _)| id == "timer" || id == "detached-timer")
+                    .map(|(_, v)| v.frame.body)
+            })?;
+        Some(RECT {
+            left: self.screen.left + rect.x,
+            top: self.screen.top + rect.y,
+            right: self.screen.left + rect.x + rect.w,
+            bottom: self.screen.top + rect.y + rect.h,
+        })
+    }
+
+    pub(super) fn screen_metrics_rect(&self) -> Option<RECT> {
+        if !self.enabled || self.moving {
+            return None;
+        }
+        let live = self.live.as_ref()?;
+        let rect = live
+            .visible
+            .as_ref()
+            .and_then(|v| v.frame.metrics)
+            .or_else(|| {
+                live.detached_visibles
+                    .iter()
+                    .find_map(|(_, v)| v.frame.metrics)
+            })
+            .or_else(|| {
+                live.detached_visibles
+                    .iter()
+                    .find(|(id, _)| id == "metrics" || id == "detached-metrics")
                     .map(|(_, v)| v.frame.body)
             })?;
         Some(RECT {
@@ -2302,12 +2331,16 @@ impl Host {
     }
 
     pub(super) fn screen_edit_anchor_rect(&self) -> Option<RECT> {
-        if self.edit_scope == TaskbarEditScope::Timer {
-            self.screen_timer_rect()
+        match self.edit_scope {
+            TaskbarEditScope::Timer => self
+                .screen_timer_rect()
                 .or_else(|| self.screen_island_rect("timer"))
-                .or_else(|| self.screen_body_rect())
-        } else {
-            self.screen_body_rect()
+                .or_else(|| self.screen_body_rect()),
+            TaskbarEditScope::Metrics => self
+                .screen_metrics_rect()
+                .or_else(|| self.screen_island_rect("metrics"))
+                .or_else(|| self.screen_body_rect()),
+            TaskbarEditScope::MediaBar => self.screen_body_rect(),
         }
     }
 
@@ -2798,22 +2831,22 @@ impl Host {
                 let snapshot_at = input.metrics_snapshot.map(|s| s.at_ms);
                 if metric_updated
                     || live.cached_metrics_at_ms != snapshot_at
-                    || live.cached_metrics_enabled != input.prefs.media_bar.metrics_enabled
+                    || live.cached_metrics_enabled != input.prefs.metrics.enabled_metrics
                 {
                     live.cached_metrics = build_metric_samples(
-                        &input.prefs.media_bar.metrics_enabled,
+                        &input.prefs.metrics.enabled_metrics,
                         input.metrics_snapshot,
                         &live.metric_history,
                     );
                     live.cached_metrics_enabled
-                        .clone_from(&input.prefs.media_bar.metrics_enabled);
+                        .clone_from(&input.prefs.metrics.enabled_metrics);
                     live.cached_metrics_at_ms = snapshot_at;
                 }
             }
             let estimated_metrics_count = if !live.cached_metrics.is_empty() {
                 live.cached_metrics.len().max(1)
             } else {
-                input.prefs.media_bar.metrics_enabled.len().max(1)
+                input.prefs.metrics.enabled_metrics.len().max(1)
             };
             let (frame_options, regular_weight) = {
                 let Some(skin_ref) = live.cached_skin.as_ref() else {
@@ -3220,13 +3253,9 @@ impl Host {
             // 指标轮播推进（采样与历史已在布局估算前同步）。
             if live_has_metrics {
                 let metric_cycle_interval = Duration::from_secs(u64::from(
-                    input
-                        .prefs
-                        .media_bar
-                        .metrics_cycle_interval_secs
-                        .clamp(2, 30),
+                    input.prefs.metrics.cycle_interval_secs.clamp(2, 30),
                 ));
-                if input.prefs.media_bar.metrics_mode == MetricsLayoutMode::Cycle
+                if input.prefs.metrics.mode == MetricsLayoutMode::Cycle
                     && live.cached_metrics.len() > 1
                 {
                     if now.saturating_duration_since(live.last_metric_cycle)
@@ -3959,7 +3988,7 @@ impl Host {
                     &self.region_rects,
                     hovered_island_id,
                     hovered,
-                    self.edit_scope == TaskbarEditScope::Timer,
+                    self.edit_scope,
                     input.fonts,
                 )
             } else {

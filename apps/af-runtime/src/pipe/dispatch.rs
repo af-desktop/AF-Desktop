@@ -773,9 +773,26 @@ pub(super) fn prepare_command(
                         let current = store.snapshot();
                         let mut next_plugins = current.current.plugins.clone();
                         next_plugins.set_state(&manifest, installed, enabled);
+                        let active = installed && enabled;
+                        let timer_change = if manifest.id == "timer" {
+                            let mut next_timer = current.current.timer.clone();
+                            next_timer.enabled = active;
+                            Some(next_timer)
+                        } else {
+                            None
+                        };
+                        let metrics_change = if manifest.id == "metrics" {
+                            let mut next_metrics = current.current.metrics.clone();
+                            next_metrics.enabled = active;
+                            Some(next_metrics)
+                        } else {
+                            None
+                        };
                         let mutation = af_contract::settings::Mutation::SetPreferences {
                             changes: Box::new(af_contract::settings::PreferenceChanges {
                                 plugins: Some(next_plugins),
+                                timer: timer_change,
+                                metrics: metrics_change,
                                 ..Default::default()
                             }),
                         };

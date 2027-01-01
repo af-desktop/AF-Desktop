@@ -575,7 +575,27 @@ fn taskbar_placement_and_auto_width_default_round_trip_and_validate() {
 #[test]
 fn unified_taskbar_layout_and_metrics_cycle_interval_validate() {
     let settings = Settings::default();
-    assert_eq!(settings.components.media_bar.metrics_cycle_interval_secs, 8);
+    assert!(!settings.metrics.enabled);
+    assert!(settings.metrics.show_in_taskbar);
+    assert_eq!(settings.metrics.mode, MetricsLayoutMode::Cycle);
+    assert_eq!(settings.metrics.style, MetricsVisualStyle::Compact);
+    assert_eq!(settings.metrics.cycle_interval_secs, 8);
+    assert_eq!(
+        settings.metrics.enabled_metrics,
+        vec![MetricKind::Cpu, MetricKind::Memory]
+    );
+    assert!(!NO_MEDIA_ALLOWED_MAIN_UNITS.contains(&Unit::Metrics));
+    assert!(!NO_MEDIA_ALLOWED_MAIN_UNITS.contains(&Unit::Timer));
+    assert_eq!(
+        NO_MEDIA_ALLOWED_MAIN_UNITS,
+        [
+            Unit::QuickLaunch,
+            Unit::AppVolume,
+            Unit::InputDevice,
+            Unit::OutputDevice,
+        ]
+    );
+
     let default_layout = settings
         .display
         .effective_layout("DISPLAY-1", Mode::Taskbar);
@@ -584,6 +604,12 @@ fn unified_taskbar_layout_and_metrics_cycle_interval_validate() {
         panic!("expected taskbar layout");
     };
     assert_eq!(islands.len(), 1);
+    assert!(
+        !islands[0]
+            .blocks
+            .iter()
+            .any(|b| matches!(b.unit, Unit::Metrics | Unit::Timer))
+    );
     assert!(
         islands[0]
             .blocks
@@ -594,14 +620,41 @@ fn unified_taskbar_layout_and_metrics_cycle_interval_validate() {
     // Metrics cycle interval bounds: 2..=30
     for bad in [0, 1, 31, 60] {
         let mut s = Settings::default();
-        s.components.media_bar.metrics_cycle_interval_secs = bad;
+        s.metrics.cycle_interval_secs = bad;
         assert_eq!(s.normalize(), Err("Invalid metrics cycle interval"));
     }
     for ok in [2, 8, 15, 30] {
         let mut s = Settings::default();
-        s.components.media_bar.metrics_cycle_interval_secs = ok;
+        s.metrics.cycle_interval_secs = ok;
         s.normalize().unwrap();
     }
+
+    // PreferenceChanges & Scope::Metrics round-trip
+    let mut customized = Settings::default();
+    customized.metrics.enabled = true;
+    customized.metrics.mode = MetricsLayoutMode::Split;
+    customized.metrics.style = MetricsVisualStyle::Ring;
+    customized.metrics.enabled_metrics = vec![MetricKind::Gpu, MetricKind::Gpu, MetricKind::Cpu];
+    customized.normalize().unwrap();
+    assert_eq!(
+        customized.metrics.enabled_metrics,
+        vec![MetricKind::Gpu, MetricKind::Cpu]
+    );
+
+    let diff = PreferenceChanges::between(&settings, &customized).expect("metrics diff");
+    assert!(diff.metrics.is_some());
+    assert!(diff.media_bar.is_none());
+
+    let mut applied = settings.clone();
+    Mutation::SetPreferences {
+        changes: Box::new(diff),
+    }
+    .preview(&mut applied)
+    .unwrap();
+    assert_eq!(applied.metrics, customized.metrics);
+
+    applied.reset(Scope::Metrics, Settings::default());
+    assert_eq!(applied.metrics, Settings::default().metrics);
 }
 
 #[test]

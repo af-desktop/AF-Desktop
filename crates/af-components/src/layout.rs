@@ -149,12 +149,11 @@ impl PresetId {
     }
 }
 
-const TASKBAR_MEDIA_BAR: [Unit; 6] = [
+const TASKBAR_MEDIA_BAR: [Unit; 5] = [
     Unit::Cover,
     Unit::TrackText,
     Unit::Lyrics,
     Unit::Spectrum,
-    Unit::Metrics,
     Unit::QuickLaunch,
 ];
 const FLOATING_MEDIA_BAR: [Unit; 4] =
@@ -394,19 +393,19 @@ mod tests {
         let Surface::Taskbar { islands } = &mut layout.surface else {
             unreachable!()
         };
-        assert_eq!(islands[0].width_dip(), 400);
+        assert_eq!(islands[0].width_dip(), 320);
         let mut detached = islands[0].clone();
-        detached.id = "metrics".into();
-        // 移除 Metrics（默认 2 挡）独立成岛，主岛 8 挡，副岛 2 挡。
-        let metrics_idx = islands[0]
+        detached.id = "spectrum".into();
+        // 移除 Spectrum（默认 2 挡）独立成岛，主岛 6 挡，副岛 2 挡。
+        let spectrum_idx = islands[0]
             .blocks
             .iter()
-            .position(|b| b.unit == Unit::Metrics)
+            .position(|b| b.unit == Unit::Spectrum)
             .unwrap();
-        detached.blocks = vec![islands[0].blocks.remove(metrics_idx)];
+        detached.blocks = vec![islands[0].blocks.remove(spectrum_idx)];
         islands.push(detached);
-        assert_eq!(layout.validate(Some(8)), Ok(()));
-        assert_eq!(layout.validate(Some(7)), Err(LayoutError::Capacity));
+        assert_eq!(layout.validate(Some(6)), Ok(()));
+        assert_eq!(layout.validate(Some(5)), Err(LayoutError::Capacity));
         let Surface::Taskbar { islands } = &mut layout.surface else {
             unreachable!()
         };

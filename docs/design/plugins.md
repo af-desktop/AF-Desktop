@@ -24,24 +24,27 @@
 
 ## 3. 内置功能模块目录现状（`builtin_catalog()`）
 
-代码真实注册目录共 8 项，仅 `media_bar` 与 `media_card` 默认启用（`builtin_default: true`）：
+代码真实注册目录共 9 项，仅 `media_bar` 与 `media_card` 默认启用（`builtin_default: true`）：
 
 | `id` | 名称 | 分类 (`PluginCategory`) | 默认态 | 承载方式与当前阶段 |
 | --- | --- | --- | --- | --- |
 | `media_bar` | 任务栏媒体栏 | `Media` | `BuiltinEnabled` | `af-host` 内建表面（M2 已落地） |
 | `media_card` | 桌面媒体卡片 | `Media` | `BuiltinEnabled` | `af-host` 内建表面（M2 已落地） |
 | `timer` | 计时器与番茄钟 | `Productivity` | `NotInstalled` | `af-runtime` 状态机 + `af-host` 任务栏独立岛/桌面卡（M2 已落地，安装/启停联动 `timer.enabled`） |
+| `metrics` | 性能监控 | `Productivity` | `NotInstalled` | `af-runtime` 按需采样 + `af-host` 任务栏独立岛（M2 已落地，安装/启停联动 `metrics.enabled`，未启用 0 占位与 0 采样） |
 | `floating_bar` | 桌面悬浮媒体条 | `Media` | `NotInstalled` | `af-host` 预留表面契约（贴边吸附与横竖排切换，按需后置） |
 | `desktop_icons` | 桌面图标收纳盒 | `Desktop` | `NotInstalled` | M3 独立按需插件进程（目录映射与分区折叠） |
 | `window_manager` | 轻分屏窗口管理 | `Desktop` | `NotInstalled` | M3 独立按需插件进程（快捷键分屏与窗口停靠 + CLI） |
 | `desktop_pet` | 桌面宠物 | `Entertainment` | `NotInstalled` | M4 独立按需插件进程（点击穿透、联动媒体/番茄钟） |
 | `idle_farm` | 挂机农场 | `Entertainment` | `NotInstalled` | M4 Bevy/ECS 独立按需插件进程（订阅事件总线、轻量挂机种植） |
 
-## 4. 控制中心挂载约定与 3 项强制 UI 契约
+## 4. 控制中心挂载约定与强制 UI / 编辑隔离契约
 
+- **独立插件四件套铁律**：**独立插件必须拥有独立任务栏岛、右键菜单、内联编辑栏（`edit_toolbar/` 强类型 `EditTarget` 专属编辑壳层）与独立设置页，严禁杂糅进媒体栏**（即便用户手动将插件合并进同一任务栏区域，右键命中该对象仍直达对应插件菜单与专属编辑态，互不串扰）。
 - **双层侧边栏与 `PLUGIN_CONFIG_MOUNTS`**：`apps/af-settings` 第一层固定为全局核心页 `CORE_PAGES`（通用 / 外观 / 快捷键 / 插件管理）；第二层由 `PLUGIN_CONFIG_MOUNTS`（`PluginConfigMount { plugin_id, page, label, icon, is_available }`）动态挂载专属配置页：
   - `media_control` → `PageId::MediaControl`：当 `media_bar` 或 `media_card` 至少一项未被禁用时显示，并在「插件管理」页对应行提供「配置」跳转按钮。
   - `timer` → `PageId::Timer`：当全局 `application.plugins_enabled` 开启时显示，并在「插件管理」页 `timer` 非 `Quarantined` 态提供「配置」跳转按钮。
+  - `metrics` → `PageId::Metrics`：当全局 `application.plugins_enabled` 开启时显示，并在「插件管理」页 `metrics` 非 `Quarantined` 态提供「配置」跳转按钮。
 - **插件 UI 3 项强制契约**（所有带自绘界面的内置或外部插件必须遵守，详见 [ui-and-skins.md](ui-and-skins.md) 第 9 节）：
   1. **唯一 Token 与 6 态色阶**：100% 消费 `af-skin` 语义 Token（订阅 `Topic::Settings` 实时响应换肤）与 `ControlState` 6 态色阶，严禁硬编码色值、字号、字重或单键高饱和蓝底。
   2. **`ActionControl` 与两级提示**：所有业务交互按钮统一接入 `af_widgets::ActionControl`，编译期强制提供 `HoverTip`（动态 `info_tip` + 可总开关控制的 `action_tip`）与 `GestureBinding`。

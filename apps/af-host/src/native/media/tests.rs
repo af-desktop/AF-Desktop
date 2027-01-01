@@ -121,7 +121,7 @@ fn windows_composes_transparent_and_frosted_media() {
                 &[visible.frame.body],
                 None,
                 None,
-                false,
+                crate::native::host::TaskbarEditScope::MediaBar,
                 fonts,
             )
         };

@@ -1,13 +1,11 @@
 //! 任务栏多岛求解、避让、挤压防抖、双态折叠、多屏与高 DPI 切换的端到端自动化测试套件。
 
-use af_components::{Block, Island as ComponentIsland, PresetId, Surface, Unit};
+use af_components::{Block, PresetId, Surface, Unit};
 use af_contract::{
     media::{MediaAction, MediaSession, Playback, Track},
     settings::TaskbarPlacementMode,
 };
-use af_taskbar::{
-    Acceptance, Alignment, Anchor, EdgeAlign, Identity, Layout, Probe, Span, Width, solve,
-};
+use af_taskbar::{Acceptance, Alignment, Anchor, EdgeAlign, Identity, Layout, Probe, Span, solve};
 
 use super::{
     controls::{Composition, Frame, FrameOptions, Icon},
@@ -232,27 +230,10 @@ fn timer_enabled_prefs() -> Preferences {
 }
 
 fn multi_island_prefs() -> Preferences {
-    let prefs = timer_enabled_prefs();
-    let mut layout = PresetId::MediaBar.materialize();
-    let Surface::Taskbar { islands } = &mut layout.surface else {
-        unreachable!()
-    };
-    let metrics_idx = islands[0]
-        .blocks
-        .iter()
-        .position(|b| b.unit == Unit::Metrics)
-        .expect("default MediaBar contains Metrics");
-    let metrics_block = islands[0].blocks.remove(metrics_idx);
-    islands.push(ComponentIsland {
-        id: "metrics".into(),
-        anchor: Anchor::Tray,
-        offset_dip: -160,
-        priority: 0,
-        width: Width::Fixed,
-        blocks: vec![metrics_block],
-    });
-    assert_eq!(layout.validate(None), Ok(()));
-    prefs.with_taskbar_layout("primary", Some(layout))
+    let mut prefs = timer_enabled_prefs();
+    prefs.metrics.enabled = true;
+    prefs.metrics.show_in_taskbar = true;
+    prefs
 }
 
 fn island_blocks(prefs: &Preferences, display: &str, id: &str) -> Vec<Block> {
@@ -365,34 +346,34 @@ fn host_left_right_squeeze_yield_and_debounce_recovery() {
         layout
     };
 
-    // 初始宽安全段 [160, 1720] -> 完整 preferred_dip = 400。
+    // 初始宽安全段 [160, 1720] -> 完整 preferred_dip = 320。
     let initial = step(&mut gate, &mut side, 0, 160, 1720);
     assert!(initial.hidden.is_empty());
-    assert_eq!(initial.islands[0].span, span(160, 560));
+    assert_eq!(initial.islands[0].span, span(160, 480));
 
     // 左右挤压至 [320, 900] -> 让位平移但不越界、无重叠。
     let squeeze_1 = step(&mut gate, &mut side, 10, 320, 900);
     assert!(squeeze_1.hidden.is_empty());
-    assert_eq!(squeeze_1.islands[0].span, span(320, 720));
+    assert_eq!(squeeze_1.islands[0].span, span(320, 640));
 
-    // 进一步挤压至 [420, 740]（宽 320 < 400）-> 收缩至安全段内。
-    let squeeze_2 = step(&mut gate, &mut side, 20, 420, 740);
+    // 进一步挤压至 [420, 660]（宽 240 < 320）-> 收缩至安全段内。
+    let squeeze_2 = step(&mut gate, &mut side, 20, 420, 660);
     assert!(squeeze_2.hidden.is_empty());
-    assert_eq!(squeeze_2.islands[0].span, span(420, 740));
+    assert_eq!(squeeze_2.islands[0].span, span(420, 660));
 
-    // 撤压恢复至 [160, 1720]：t=50ms 与 t=199ms 处于 200ms 防抖钳制期，仍维持 320px 旧宽。
+    // 撤压恢复至 [160, 1720]：t=50ms 与 t=199ms 处于 200ms 防抖钳制期，仍维持 240px 旧宽。
     let hold_50 = step(&mut gate, &mut side, 50, 160, 1720);
     assert!(hold_50.hidden.is_empty());
-    assert_eq!(hold_50.islands[0].span.len(), 320);
+    assert_eq!(hold_50.islands[0].span.len(), 240);
 
     let hold_199 = step(&mut gate, &mut side, 199, 160, 1720);
     assert!(hold_199.hidden.is_empty());
-    assert_eq!(hold_199.islands[0].span.len(), 320);
+    assert_eq!(hold_199.islands[0].span.len(), 240);
 
-    // t=250ms（距 t=50ms 已满 200ms）：放行恢复完整 preferred_dip = 400。
+    // t=250ms（距 t=50ms 已满 200ms）：放行恢复完整 preferred_dip = 320。
     let recovered = step(&mut gate, &mut side, 250, 160, 1720);
     assert!(recovered.hidden.is_empty());
-    assert_eq!(recovered.islands[0].span, span(160, 560));
+    assert_eq!(recovered.islands[0].span, span(160, 480));
 }
 
 #[test]
@@ -759,9 +740,9 @@ fn host_multi_monitor_and_high_dpi_switching() {
     let mut d2_side = None;
     let d2_islands =
         prefs.taskbar_islands_with_probe_stateful(DISPLAY_2, Some(&d2_probe), &mut d2_side);
-    assert_eq!(d2_islands[0].preferred_dip, 400.0);
+    assert_eq!(d2_islands[0].preferred_dip, 320.0);
     assert!(d2_islands[0].members.contains(&"lyrics".to_owned()));
-    assert!(d2_islands[0].members.contains(&"metrics".to_owned()));
+    assert!(!d2_islands[0].members.contains(&"metrics".to_owned()));
     let d2_solved = solve(&d2_probe, &d2_islands).expect("solve DISPLAY2");
     assert!(d2_solved.hidden.is_empty());
     assert_layout_invariants(&d2_solved, &d2_probe.occupied);
@@ -775,7 +756,7 @@ fn host_multi_monitor_and_high_dpi_switching() {
         .iter()
         .find(|p| p.id == "timer")
         .expect("d2 timer");
-    assert_eq!(d2_main.span.len(), 600);
+    assert_eq!(d2_main.span.len(), 480);
     assert_eq!(d2_timer.span.len(), 180);
     assert!(d2_main.span.start >= 240 && d2_main.span.end <= 1080);
     assert!(d2_timer.span.start >= 1480 && d2_timer.span.end <= 2260);
@@ -825,7 +806,7 @@ fn host_multi_monitor_and_high_dpi_switching() {
             .iter()
             .find(|p| p.id == "timer")
             .expect("timer");
-        assert_eq!(main_p.span.len(), scaled(400.0));
+        assert_eq!(main_p.span.len(), scaled(320.0));
         assert_eq!(timer_p.span.len(), scaled(120.0));
 
         let slot_h = (40.0 * dpi as f32 / 96.0).round() as i32;

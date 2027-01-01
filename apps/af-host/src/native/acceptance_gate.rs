@@ -386,8 +386,8 @@ impl GateCtx<'_> {
             .collect();
         let composition = Composition::new(&blocks, spec.has_media);
         let active_metrics: Vec<MetricSample> = prefs
-            .media_bar
-            .metrics_enabled
+            .metrics
+            .enabled_metrics
             .iter()
             .filter_map(|&kind| {
                 let item_kind = map_metric_kind(kind);
@@ -1461,9 +1461,10 @@ fn run_metrics_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     ];
     let spec = BarSpec::metrics();
     let base = dark_prefs_with(|p| {
-        p.media_bar.metrics_mode = MetricsLayoutMode::Split;
-        p.media_bar.metrics_style = MetricsVisualStyle::Compact;
-        p.media_bar.metrics_enabled = three_metrics.clone();
+        p.metrics.enabled = true;
+        p.metrics.mode = MetricsLayoutMode::Split;
+        p.metrics.style = MetricsVisualStyle::Compact;
+        p.metrics.enabled_metrics = three_metrics.clone();
     });
     let base_img = ctx.render_bar(&base, &spec)?;
 
@@ -1476,26 +1477,29 @@ fn run_metrics_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     ];
     for (name, style) in variants {
         let alt = dark_prefs_with(|p| {
-            p.media_bar.metrics_mode = MetricsLayoutMode::Split;
-            p.media_bar.metrics_style = style;
-            p.media_bar.metrics_enabled = three_metrics.clone();
+            p.metrics.enabled = true;
+            p.metrics.mode = MetricsLayoutMode::Split;
+            p.metrics.style = style;
+            p.metrics.enabled_metrics = three_metrics.clone();
         });
         let alt_img = ctx.render_bar(&alt, &spec)?;
         ctx.check_toggle(name, &base_img, &alt_img, 64);
     }
 
     let cycle = dark_prefs_with(|p| {
-        p.media_bar.metrics_mode = MetricsLayoutMode::Cycle;
-        p.media_bar.metrics_style = MetricsVisualStyle::Compact;
-        p.media_bar.metrics_enabled = three_metrics;
+        p.metrics.enabled = true;
+        p.metrics.mode = MetricsLayoutMode::Cycle;
+        p.metrics.style = MetricsVisualStyle::Compact;
+        p.metrics.enabled_metrics = three_metrics;
     });
     let cycle_img = ctx.render_bar(&cycle, &spec)?;
     ctx.check_toggle("metrics_mode_split", &cycle_img, &base_img, 64);
 
     let split_five = dark_prefs_with(|p| {
-        p.media_bar.metrics_mode = MetricsLayoutMode::Split;
-        p.media_bar.metrics_style = MetricsVisualStyle::Compact;
-        p.media_bar.metrics_enabled = five_metrics;
+        p.metrics.enabled = true;
+        p.metrics.mode = MetricsLayoutMode::Split;
+        p.metrics.style = MetricsVisualStyle::Compact;
+        p.metrics.enabled_metrics = five_metrics;
     });
     let split_five_img = ctx.render_bar(&split_five, &spec)?;
     let drawn_three = non_transparent_px(&base_img);
@@ -1938,6 +1942,56 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     let hud_img = ctx.render_toolbar(&skin, &hud_state)?;
     ctx.check_toggle("toolbar_drag_hud", &base_img, &hud_img, 128);
 
+    // 插件专属编辑目标：Timer 与 Metrics 各自独立渲染，互不杂糅。
+    use crate::native::overlays::edit_toolbar::EditTarget;
+    let timer_state = base_state.clone().with_target(EditTarget::Timer);
+    let timer_img = ctx.render_toolbar(&skin, &timer_state)?;
+    ctx.check_toggle("toolbar_target_timer", &base_img, &timer_img, 128);
+
+    let metrics_base = af_contract::settings::MetricsSettings {
+        enabled: true,
+        show_in_taskbar: true,
+        mode: MetricsLayoutMode::Cycle,
+        style: MetricsVisualStyle::Compact,
+        cycle_interval_secs: 8,
+        enabled_metrics: vec![MetricKind::Cpu, MetricKind::Memory],
+    };
+    let metrics_state = base_state
+        .clone()
+        .with_metrics(&metrics_base)
+        .with_target(EditTarget::Metrics);
+    let metrics_img = ctx.render_toolbar(&skin, &metrics_state)?;
+    ctx.check_toggle("toolbar_target_metrics", &base_img, &metrics_img, 128);
+
+    let metrics_split_state = base_state
+        .clone()
+        .with_metrics(&af_contract::settings::MetricsSettings {
+            mode: MetricsLayoutMode::Split,
+            ..metrics_base.clone()
+        })
+        .with_target(EditTarget::Metrics);
+    let metrics_split_img = ctx.render_toolbar(&skin, &metrics_split_state)?;
+    ctx.check_toggle(
+        "toolbar_metrics_mode_split",
+        &metrics_img,
+        &metrics_split_img,
+        32,
+    );
+
+    let metrics_gpu_state = base_state
+        .with_metrics(&af_contract::settings::MetricsSettings {
+            enabled_metrics: vec![MetricKind::Cpu, MetricKind::Memory, MetricKind::Gpu],
+            ..metrics_base
+        })
+        .with_target(EditTarget::Metrics);
+    let metrics_gpu_img = ctx.render_toolbar(&skin, &metrics_gpu_state)?;
+    ctx.check_toggle(
+        "toolbar_metrics_toggle_gpu",
+        &metrics_img,
+        &metrics_gpu_img,
+        32,
+    );
+
     Ok(())
 }
 
@@ -1976,15 +2030,17 @@ fn run_timer_and_accent_gates(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     let metric_custom_prefs = dark_prefs_with(|p| {
         p.appearance.accent_source = AccentSource::Custom;
         p.appearance.custom_accent_hex = Some(CUSTOM_ACCENT_HEX.into());
-        p.media_bar.metrics_style = MetricsVisualStyle::Bar;
-        p.media_bar.metrics_mode = MetricsLayoutMode::Cycle;
-        p.media_bar.metrics_enabled = vec![MetricKind::Cpu];
+        p.metrics.enabled = true;
+        p.metrics.style = MetricsVisualStyle::Bar;
+        p.metrics.mode = MetricsLayoutMode::Cycle;
+        p.metrics.enabled_metrics = vec![MetricKind::Cpu];
     });
     let metric_sys_prefs = dark_prefs_with(|p| {
         p.appearance.accent_source = AccentSource::System;
-        p.media_bar.metrics_style = MetricsVisualStyle::Bar;
-        p.media_bar.metrics_mode = MetricsLayoutMode::Cycle;
-        p.media_bar.metrics_enabled = vec![MetricKind::Cpu];
+        p.metrics.enabled = true;
+        p.metrics.style = MetricsVisualStyle::Bar;
+        p.metrics.mode = MetricsLayoutMode::Cycle;
+        p.metrics.enabled_metrics = vec![MetricKind::Cpu];
     });
     let metric_custom = ctx.render_bar(&metric_custom_prefs, &BarSpec::metrics())?;
     let metric_sys = ctx.render_bar(&metric_sys_prefs, &BarSpec::metrics())?;

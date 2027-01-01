@@ -271,8 +271,8 @@ impl FrameOptions {
             super::preferences::effective_hover_controls_mode(prefs.media_bar.hover_controls_mode);
         let (metrics_pref_dip, metrics_min_dip) = af_widgets::MetricsView::preferred_width_dip(
             metrics_count.max(1),
-            super::render::map_metrics_layout(prefs.media_bar.metrics_mode),
-            super::render::map_metrics_style(prefs.media_bar.metrics_style),
+            super::render::map_metrics_layout(prefs.metrics.mode),
+            super::render::map_metrics_style(prefs.metrics.style),
             skin,
         );
         let (timer_pref_dip, timer_min_dip) =
@@ -2008,7 +2008,7 @@ mod tests {
         assert!(!idle.inline_controls);
 
         // Metrics Split 多项时最小宽保持单槽宽，避免挤没频谱或整块消失。
-        prefs.media_bar.metrics_mode = af_contract::settings::MetricsLayoutMode::Split;
+        prefs.metrics.mode = af_contract::settings::MetricsLayoutMode::Split;
         let split_many = FrameOptions::from_prefs(&prefs, &skin, true, false, None, 5);
         let split_one = FrameOptions::from_prefs(&prefs, &skin, true, false, None, 1);
         assert_eq!(split_many.metrics_min_dip, split_one.metrics_min_dip);

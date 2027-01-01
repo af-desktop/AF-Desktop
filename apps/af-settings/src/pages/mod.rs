@@ -1,6 +1,7 @@
 pub(crate) mod appearance;
 pub(crate) mod general;
 pub(crate) mod media_control;
+pub(crate) mod metrics;
 pub(crate) mod plugins;
 pub(crate) mod shortcuts;
 pub(crate) mod timer;
@@ -28,6 +29,7 @@ pub(crate) enum PageId {
     Plugins,
     MediaControl,
     Timer,
+    Metrics,
 }
 
 impl PageId {
@@ -39,6 +41,7 @@ impl PageId {
             Self::Plugins => text::PAGE_PLUGINS,
             Self::MediaControl => text::PAGE_MEDIA_CONTROL,
             Self::Timer => text::PAGE_TIMER,
+            Self::Metrics => text::PAGE_METRICS,
         }
     }
 
@@ -50,6 +53,7 @@ impl PageId {
             Self::Plugins => IconName::LayoutDashboard,
             Self::MediaControl => IconName::PanelBottom,
             Self::Timer => IconName::Bell,
+            Self::Metrics => IconName::Settings2,
         }
     }
 }
@@ -81,6 +85,10 @@ fn is_timer_available(settings: &settings::Settings) -> bool {
     settings.application.plugins_enabled
 }
 
+fn is_metrics_available(settings: &settings::Settings) -> bool {
+    settings.application.plugins_enabled
+}
+
 pub(crate) const PLUGIN_CONFIG_MOUNTS: &[PluginConfigMount] = &[
     PluginConfigMount {
         plugin_id: "media_control",
@@ -96,6 +104,13 @@ pub(crate) const PLUGIN_CONFIG_MOUNTS: &[PluginConfigMount] = &[
         icon: IconName::Bell,
         is_available: is_timer_available,
     },
+    PluginConfigMount {
+        plugin_id: "metrics",
+        page: PageId::Metrics,
+        label: text::PAGE_METRICS,
+        icon: IconName::Settings2,
+        is_available: is_metrics_available,
+    },
 ];
 
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
@@ -104,7 +119,7 @@ pub(crate) enum MediaSubTab {
     Taskbar,
     DesktopCard,
     LyricsAndSources,
-    SpectrumAndMetrics,
+    Spectrum,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -220,6 +235,7 @@ pub(crate) fn render_active_page(
         PageId::Plugins => plugins::render(&pctx, cx),
         PageId::MediaControl => media_control::render(&pctx, cx),
         PageId::Timer => timer::render(&pctx, cx),
+        PageId::Metrics => metrics::render(&pctx, cx),
     }
 }
 
@@ -270,6 +286,7 @@ pub(crate) fn reset_button_id(scope: Scope) -> &'static str {
         Scope::MediaAndNotifications => "reset-media",
         Scope::Application => "reset-application",
         Scope::Timer => "reset-timer",
+        Scope::Metrics => "reset-metrics",
         Scope::All => "reset-all-scope",
     }
 }
@@ -335,10 +352,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plugin_config_mounts_include_media_control_and_timer() {
+    fn plugin_config_mounts_include_media_control_timer_and_metrics() {
         let ids: Vec<&str> = PLUGIN_CONFIG_MOUNTS.iter().map(|m| m.plugin_id).collect();
         assert!(ids.contains(&"media_control"));
         assert!(ids.contains(&"timer"));
+        assert!(ids.contains(&"metrics"));
 
         let media = PLUGIN_CONFIG_MOUNTS
             .iter()
@@ -348,10 +366,15 @@ mod tests {
             .iter()
             .find(|m| m.plugin_id == "timer")
             .expect("timer mount");
+        let metrics = PLUGIN_CONFIG_MOUNTS
+            .iter()
+            .find(|m| m.plugin_id == "metrics")
+            .expect("metrics mount");
 
         let mut settings = settings::Settings::default();
         assert!((media.is_available)(&settings));
         assert!((timer.is_available)(&settings));
+        assert!((metrics.is_available)(&settings));
 
         settings
             .plugins
@@ -367,5 +390,6 @@ mod tests {
 
         settings.application.plugins_enabled = false;
         assert!(!(timer.is_available)(&settings));
+        assert!(!(metrics.is_available)(&settings));
     }
 }

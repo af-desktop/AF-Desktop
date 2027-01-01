@@ -50,12 +50,14 @@ pub(super) enum Panel {
     Applications,
     QuickLaunch,
     Timer,
+    Metrics,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum EditTarget {
     Taskbar,
     TaskbarTimer,
+    TaskbarMetrics,
     DesktopCard(String),
 }
 
@@ -129,8 +131,13 @@ pub(super) enum Choice {
     TimerAction(af_contract::timer::Action),
     ToggleTimerDesktopCard,
     OpenTimerSettings,
+    SetMetricsMode(af_contract::settings::MetricsLayoutMode),
+    SetMetricsStyle(af_contract::settings::MetricsVisualStyle),
+    ToggleMetricKind(af_contract::settings::MetricKind),
+    OpenMetricsSettings,
     ToggleTaskbarEdit,
     ToggleTaskbarTimerEdit,
+    ToggleTaskbarMetricsEdit,
     ToggleCardEdit(String),
     Settings,
     Reload,
@@ -285,6 +292,14 @@ pub(super) async fn work(
                         .await;
                         let _ = output.try_send(Result::Show(request, entries));
                     }
+                    Panel::Metrics => {
+                        let entries = metrics_items(
+                            request.edit_target == EditTarget::TaskbarMetrics,
+                            request.edit_mode,
+                        )
+                        .await;
+                        let _ = output.try_send(Result::Show(request, entries));
+                    }
                     Panel::Tray => unreachable!(),
                 }
             }
@@ -386,11 +401,28 @@ pub(super) async fn work(
             Job::Execute(Choice::ToggleTimerDesktopCard) => {
                 toggle_timer_desktop_card_from_menu().await;
             }
-            Job::Execute(Choice::OpenTimerSettings) => {
+            Job::Execute(Choice::OpenTimerSettings)
+            | Job::Execute(Choice::OpenMetricsSettings)
+            | Job::Execute(Choice::Settings) => {
                 settings_window = launch_settings(settings_window).await;
             }
-            Job::Execute(Choice::Settings) => {
-                settings_window = launch_settings(settings_window).await
+            Job::Execute(Choice::SetMetricsMode(mode)) => {
+                update_metrics_from_menu(move |m| m.mode = mode).await;
+            }
+            Job::Execute(Choice::SetMetricsStyle(style)) => {
+                update_metrics_from_menu(move |m| m.style = style).await;
+            }
+            Job::Execute(Choice::ToggleMetricKind(kind)) => {
+                update_metrics_from_menu(move |m| {
+                    if let Some(pos) = m.enabled_metrics.iter().position(|&k| k == kind) {
+                        if m.enabled_metrics.len() > 1 {
+                            m.enabled_metrics.remove(pos);
+                        }
+                    } else {
+                        m.enabled_metrics.push(kind);
+                    }
+                })
+                .await;
             }
             Job::Execute(Choice::Launch(launch)) => launch.execute().await,
             Job::Execute(Choice::OpenLogs) => {
@@ -449,6 +481,7 @@ pub(super) async fn work(
             Job::Execute(Choice::Reload)
             | Job::Execute(Choice::ToggleTaskbarEdit)
             | Job::Execute(Choice::ToggleTaskbarTimerEdit)
+            | Job::Execute(Choice::ToggleTaskbarMetricsEdit)
             | Job::Execute(Choice::ToggleCardEdit(_)) => unreachable!(),
         }
     }
@@ -489,6 +522,123 @@ async fn toggle_timer_desktop_card_from_menu() {
         })
         .await;
     }
+}
+
+async fn update_metrics_from_menu(
+    mutate: impl FnOnce(&mut af_contract::settings::MetricsSettings),
+) {
+    if let Ok(Ok(Reply::SettingsSnapshot {
+        instance_id,
+        snapshot,
+    })) = query_async(Command::SettingsGet).await
+    {
+        let mut metrics = snapshot.current.metrics.clone();
+        mutate(&mut metrics);
+        if metrics != snapshot.current.metrics {
+            let _ = query_async(Command::SettingsApply {
+                instance_id,
+                revision: snapshot.revision,
+                mutation: Mutation::SetPreferences {
+                    changes: Box::new(PreferenceChanges {
+                        metrics: Some(metrics),
+                        ..Default::default()
+                    }),
+                },
+            })
+            .await;
+        }
+    }
+}
+
+async fn metrics_items(is_taskbar_metrics: bool, edit_mode: bool) -> Vec<Entry> {
+    let metrics_cfg = match query_async(Command::SettingsGet).await {
+        Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) => snapshot.current.metrics,
+        _ => af_contract::settings::MetricsSettings::default(),
+    };
+    build_metrics_entries(&metrics_cfg, is_taskbar_metrics, edit_mode)
+}
+
+fn build_metrics_entries(
+    metrics_cfg: &af_contract::settings::MetricsSettings,
+    is_taskbar_metrics: bool,
+    edit_mode: bool,
+) -> Vec<Entry> {
+    use af_contract::settings::{MetricKind, MetricsLayoutMode, MetricsVisualStyle};
+
+    let metric_items = [
+        (MetricKind::Cpu, "CPU"),
+        (MetricKind::Memory, "内存"),
+        (MetricKind::Gpu, "GPU"),
+        (MetricKind::ProcessMemory, "进程内存"),
+        (MetricKind::Network, "网络"),
+    ]
+    .into_iter()
+    .map(|(kind, label)| {
+        let checked = metrics_cfg.enabled_metrics.contains(&kind);
+        Entry::command(label.into(), None, Choice::ToggleMetricKind(kind), checked)
+    })
+    .collect();
+
+    let mode_items = [
+        (MetricsLayoutMode::Cycle, "轮播"),
+        (MetricsLayoutMode::Split, "分栏"),
+    ]
+    .into_iter()
+    .map(|(mode, label)| {
+        Entry::command(
+            label.into(),
+            None,
+            Choice::SetMetricsMode(mode),
+            metrics_cfg.mode == mode,
+        )
+    })
+    .collect();
+
+    let style_items = [
+        (MetricsVisualStyle::Compact, "紧凑"),
+        (MetricsVisualStyle::Full, "完整"),
+        (MetricsVisualStyle::Bar, "条形"),
+        (MetricsVisualStyle::Ring, "环形"),
+        (MetricsVisualStyle::Line, "折线"),
+        (MetricsVisualStyle::Area, "面积"),
+    ]
+    .into_iter()
+    .map(|(style, label)| {
+        Entry::command(
+            label.into(),
+            None,
+            Choice::SetMetricsStyle(style),
+            metrics_cfg.style == style,
+        )
+    })
+    .collect();
+
+    let mut items = vec![
+        Entry::submenu("显示指标".into(), Some(IconId::Layers), metric_items),
+        Entry::submenu("布局模式".into(), Some(IconId::FullPanel), mode_items),
+        Entry::submenu("外观样式".into(), Some(IconId::Palette), style_items),
+        Entry::Separator,
+        Entry::command(
+            "性能监控设置".into(),
+            Some(IconId::Settings),
+            Choice::OpenMetricsSettings,
+            false,
+        ),
+    ];
+    if is_taskbar_metrics {
+        items.push(Entry::Separator);
+        items.push(Entry::command(
+            if edit_mode {
+                "退出性能监控编辑".into()
+            } else {
+                "编辑性能监控".into()
+            },
+            Some(IconId::Settings),
+            Choice::ToggleTaskbarMetricsEdit,
+            edit_mode,
+        ));
+    }
+    items
 }
 
 async fn timer_items(is_taskbar_timer: bool, edit_mode: bool) -> Vec<Entry> {
@@ -811,6 +961,14 @@ fn build_context_entries(
                 "编辑计时器位置".to_owned()
             },
             Choice::ToggleTaskbarTimerEdit,
+        ),
+        EditTarget::TaskbarMetrics => (
+            if edit_mode {
+                "退出性能监控编辑".to_owned()
+            } else {
+                "编辑性能监控".to_owned()
+            },
+            Choice::ToggleTaskbarMetricsEdit,
         ),
         EditTarget::DesktopCard(card_id) => (
             if edit_mode {

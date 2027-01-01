@@ -1393,6 +1393,10 @@ pub(super) fn desktop_loop(
                         .iter()
                         .filter_map(Host::screen_timer_rect)
                         .any(|r| point_in_rect(cursor, r))
+                    || hosts
+                        .iter()
+                        .filter_map(Host::screen_metrics_rect)
+                        .any(|r| point_in_rect(cursor, r))
                     || wave3
                         .edit_toolbar_rect()
                         .is_some_and(|r| point_in_rect(cursor, r)));
@@ -1730,23 +1734,129 @@ pub(super) fn desktop_loop(
                             media_client.save_media_bar_quick_patch(patch);
                         }
                     }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ResetDefault => {
+                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleMetricKind(kind) => {
+                        let mut next_enabled = live_preferences.metrics.enabled_metrics.clone();
+                        if let Some(pos) = next_enabled.iter().position(|&k| k == kind) {
+                            if next_enabled.len() <= 1 {
+                                continue;
+                            }
+                            next_enabled.remove(pos);
+                        } else {
+                            next_enabled.push(kind);
+                        }
+                        let patch = preferences::MetricsQuickPatch {
+                            enabled_metrics: Some(next_enabled),
+                            ..Default::default()
+                        };
                         live_preferences =
-                            Arc::new(live_preferences.with_taskbar_layout(&display_id, None));
+                            Arc::new(live_preferences.with_metrics_quick_patch(&patch));
                         skin_cache = None;
                         prefs_updated = true;
-                        for h in hosts.iter_mut().filter(|h| h.display == display_id) {
-                            h.gate.reset_for_explicit_change();
-                            h.edit_entry_width_dip = None;
-                            h.drag = None;
-                            h.preview = None;
-                            h.insertion_px = None;
-                            h.hover_edit_edge = None;
-                            h.dirty_persisted = false;
-                            h.restore_islands_from_prefs(live_preferences.as_ref());
+                        for h in &mut hosts {
                             h.dirty = true;
                         }
-                        media_client.reset_taskbar_layout(display_id.clone());
+                        media_client.save_metrics_quick_patch(patch);
+                    }
+                    wave3_overlays::edit_toolbar::EditToolbarAction::SetMetricsMode(mode) => {
+                        if live_preferences.metrics.mode != mode {
+                            let patch = preferences::MetricsQuickPatch {
+                                mode: Some(mode),
+                                ..Default::default()
+                            };
+                            live_preferences =
+                                Arc::new(live_preferences.with_metrics_quick_patch(&patch));
+                            skin_cache = None;
+                            prefs_updated = true;
+                            for h in &mut hosts {
+                                h.dirty = true;
+                            }
+                            media_client.save_metrics_quick_patch(patch);
+                        }
+                    }
+                    wave3_overlays::edit_toolbar::EditToolbarAction::ResetDefault => {
+                        match hosts[idx].edit_scope {
+                            TaskbarEditScope::MediaBar => {
+                                live_preferences = Arc::new(
+                                    live_preferences.with_taskbar_layout(&display_id, None),
+                                );
+                                skin_cache = None;
+                                prefs_updated = true;
+                                for h in hosts.iter_mut().filter(|h| h.display == display_id) {
+                                    h.gate.reset_for_explicit_change();
+                                    h.edit_entry_width_dip = None;
+                                    h.drag = None;
+                                    h.preview = None;
+                                    h.insertion_px = None;
+                                    h.hover_edit_edge = None;
+                                    h.dirty_persisted = false;
+                                    h.restore_islands_from_prefs(live_preferences.as_ref());
+                                    h.dirty = true;
+                                }
+                                media_client.reset_taskbar_layout(display_id.clone());
+                            }
+                            TaskbarEditScope::Timer => {
+                                let mut next_layout =
+                                    live_preferences.effective_taskbar_layout(&display_id);
+                                reset_plugin_island_to_default(
+                                    &mut next_layout,
+                                    Unit::Timer,
+                                    "timer",
+                                    "detached-timer",
+                                    -16,
+                                    1,
+                                );
+                                live_preferences =
+                                    Arc::new(live_preferences.with_taskbar_layout(
+                                        &display_id,
+                                        Some(next_layout.clone()),
+                                    ));
+                                skin_cache = None;
+                                prefs_updated = true;
+                                for h in hosts.iter_mut().filter(|h| h.display == display_id) {
+                                    h.gate.reset_for_explicit_change();
+                                    h.drag = None;
+                                    h.preview = None;
+                                    h.dirty_persisted = false;
+                                    h.restore_islands_from_prefs(live_preferences.as_ref());
+                                    h.dirty = true;
+                                }
+                                media_client.save_taskbar_layout(display_id.clone(), next_layout);
+                            }
+                            TaskbarEditScope::Metrics => {
+                                let mut next_layout =
+                                    live_preferences.effective_taskbar_layout(&display_id);
+                                reset_plugin_island_to_default(
+                                    &mut next_layout,
+                                    Unit::Metrics,
+                                    "metrics",
+                                    "detached-metrics",
+                                    -160,
+                                    0,
+                                );
+                                let reset_metrics = af_contract::settings::MetricsSettings {
+                                    enabled: live_preferences.metrics.enabled,
+                                    show_in_taskbar: live_preferences.metrics.show_in_taskbar,
+                                    ..Default::default()
+                                };
+                                live_preferences = Arc::new(
+                                    live_preferences
+                                        .with_taskbar_layout(&display_id, Some(next_layout.clone()))
+                                        .with_metrics_settings(reset_metrics.clone()),
+                                );
+                                skin_cache = None;
+                                prefs_updated = true;
+                                for h in hosts.iter_mut().filter(|h| h.display == display_id) {
+                                    h.gate.reset_for_explicit_change();
+                                    h.drag = None;
+                                    h.preview = None;
+                                    h.dirty_persisted = false;
+                                    h.restore_islands_from_prefs(live_preferences.as_ref());
+                                    h.dirty = true;
+                                }
+                                media_client.save_taskbar_layout(display_id.clone(), next_layout);
+                                media_client.save_metrics_settings(reset_metrics);
+                            }
+                        }
                     }
                     wave3_overlays::edit_toolbar::EditToolbarAction::Done => {
                         edit_sessions.set_taskbar_scope(None);
@@ -1887,14 +1997,28 @@ pub(super) fn desktop_loop(
                         {
                             active_edit_host_hwnd = Some(host.identity.hwnd);
                             tray.set_edit_mode(true);
-                            let is_timer_edit = host.edit_scope == TaskbarEditScope::Timer
-                                || host
-                                    .screen_timer_rect()
-                                    .is_some_and(|r| point_in_rect(pt, r));
-                            let (panel, target) = if is_timer_edit {
+                            let hit_timer = host
+                                .screen_timer_rect()
+                                .is_some_and(|r| point_in_rect(pt, r));
+                            let hit_metrics = host
+                                .screen_metrics_rect()
+                                .is_some_and(|r| point_in_rect(pt, r));
+                            let (panel, target) = if hit_timer {
                                 (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
+                            } else if hit_metrics {
+                                (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
                             } else {
-                                (menu::Panel::Context, menu::EditTarget::Taskbar)
+                                match host.edit_scope {
+                                    TaskbarEditScope::Timer => {
+                                        (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
+                                    }
+                                    TaskbarEditScope::Metrics => {
+                                        (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
+                                    }
+                                    TaskbarEditScope::MediaBar => {
+                                        (menu::Panel::Context, menu::EditTarget::Taskbar)
+                                    }
+                                }
                             };
                             tray.request_anchored_for_target(
                                 media_client,
@@ -2246,8 +2370,7 @@ pub(super) fn desktop_loop(
                         host.enabled
                             && !host.moving
                             && !host.fullscreen_occluded
-                            && live_preferences
-                                .effective_taskbar_wants_metrics(&host.display, song.is_some())
+                            && live_preferences.effective_taskbar_wants_metrics(&host.display)
                     });
                 let card_enabled = !exiting && live_preferences.desktop_card_enabled();
                 let timer_card_enabled = !exiting && live_preferences.timer_desktop_card_enabled();
@@ -2264,8 +2387,8 @@ pub(super) fn desktop_loop(
                     live_preferences.media_bar.spectrum_fps,
                 );
                 let wants_gpu = live_preferences
-                    .media_bar
-                    .metrics_enabled
+                    .metrics
+                    .enabled_metrics
                     .contains(&MetricKind::Gpu);
                 media_client.set_metrics_lease(!exiting && taskbar_wants_metrics, wants_gpu);
 
@@ -3352,9 +3475,13 @@ pub(super) fn desktop_loop(
                                 choice,
                                 menu::Choice::ToggleTaskbarEdit
                                     | menu::Choice::ToggleTaskbarTimerEdit
+                                    | menu::Choice::ToggleTaskbarMetricsEdit
                             ) {
                                 let requested_scope = match choice {
                                     menu::Choice::ToggleTaskbarTimerEdit => TaskbarEditScope::Timer,
+                                    menu::Choice::ToggleTaskbarMetricsEdit => {
+                                        TaskbarEditScope::Metrics
+                                    }
                                     _ => TaskbarEditScope::MediaBar,
                                 };
                                 let next_scope =
@@ -3534,6 +3661,15 @@ pub(super) fn desktop_loop(
                         monitor_bounds(host.parent).unwrap_or((host.screen, host.screen));
                     let edge = taskbar_edge(&host.identity, host.screen, mon_rect);
                     let current_layout = live_preferences.effective_taskbar_layout(&host.display);
+                    let target = match host.edit_scope {
+                        TaskbarEditScope::MediaBar => {
+                            wave3_overlays::edit_toolbar::EditTarget::MediaBar
+                        }
+                        TaskbarEditScope::Timer => wave3_overlays::edit_toolbar::EditTarget::Timer,
+                        TaskbarEditScope::Metrics => {
+                            wave3_overlays::edit_toolbar::EditTarget::Metrics
+                        }
+                    };
                     let tb_state =
                         wave3_overlays::edit_toolbar::EditToolbarState::from_layout_and_prefs(
                             &current_layout,
@@ -3551,7 +3687,8 @@ pub(super) fn desktop_loop(
                             live_preferences.media_bar.tooltip_enabled,
                         )
                         .with_no_media_units(&live_preferences.media_bar.no_media_main_units)
-                        .with_timer_only(host.edit_scope == TaskbarEditScope::Timer);
+                        .with_metrics(&live_preferences.metrics)
+                        .with_target(target);
                     let tb_skin = resolve_skin_cached(
                         &mut skin_cache,
                         &live_preferences,
@@ -3934,9 +4071,97 @@ fn taskbar_edge(identity: &Identity, screen: RECT, monitor: RECT) -> hover_bar::
     }
 }
 
+/// 将指定独立插件岛重置回默认 `Tray` 位置；若此前被手动合并进 `"main"` 且 `"main"` 仍有其他可见块，则干净拆出。
+fn reset_plugin_island_to_default(
+    layout: &mut af_components::Layout,
+    unit: Unit,
+    default_id: &str,
+    fallback_id: &str,
+    default_offset_dip: i32,
+    default_priority: i32,
+) {
+    let af_components::Surface::Taskbar { islands } = &mut layout.surface else {
+        return;
+    };
+    let mut extracted_block = None;
+    if let Some(main) = islands.iter_mut().find(|i| i.id == "main") {
+        let other_visible = main.blocks.iter().any(|b| b.visible && b.unit != unit);
+        if other_visible && let Some(pos) = main.blocks.iter().position(|b| b.unit == unit) {
+            let mut block = main.blocks.remove(pos);
+            block.visible = true;
+            extracted_block = Some(block);
+        }
+    }
+    let mut found_standalone = false;
+    for island in islands.iter_mut() {
+        if island.id == default_id
+            || island.id == fallback_id
+            || (island.id != "main" && island.blocks.iter().any(|b| b.unit == unit))
+        {
+            island.anchor = Anchor::Tray;
+            island.offset_dip = default_offset_dip;
+            island.priority = default_priority;
+            for block in &mut island.blocks {
+                if block.unit == unit {
+                    block.visible = true;
+                }
+            }
+            found_standalone = true;
+        }
+    }
+    if !found_standalone && let Some(block) = extracted_block {
+        let island_id = if islands.iter().any(|i| i.id == default_id) {
+            fallback_id
+        } else {
+            default_id
+        };
+        islands.push(af_components::Island {
+            id: island_id.into(),
+            anchor: Anchor::Tray,
+            offset_dip: default_offset_dip,
+            priority: default_priority,
+            width: af_taskbar::Width::Fixed,
+            blocks: vec![block],
+        });
+    }
+    layout.edited = true;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_plugin_island_splits_merged_block_back_to_default_tray_island() {
+        let mut layout = af_components::PresetId::MediaBar.materialize();
+        if let af_components::Surface::Taskbar { islands } = &mut layout.surface {
+            islands[0].blocks.push(af_components::Block {
+                unit: Unit::Metrics,
+                visible: true,
+                steps: 2,
+            });
+        }
+        reset_plugin_island_to_default(
+            &mut layout,
+            Unit::Metrics,
+            "metrics",
+            "detached-metrics",
+            -160,
+            0,
+        );
+        assert_eq!(layout.validate(None), Ok(()));
+        let af_components::Surface::Taskbar { islands } = &layout.surface else {
+            unreachable!()
+        };
+        assert_eq!(islands.len(), 2);
+        assert!(islands[0].blocks.iter().all(|b| b.unit != Unit::Metrics));
+        assert_eq!(islands[1].id, "metrics");
+        assert_eq!(islands[1].anchor, Anchor::Tray);
+        assert_eq!(islands[1].offset_dip, -160);
+        assert_eq!(islands[1].priority, 0);
+        assert_eq!(islands[1].blocks[0].unit, Unit::Metrics);
+        assert!(islands[1].blocks[0].visible);
+    }
 
     #[test]
     fn frame_pacer_limits_rapid_wakeup_bursts_to_60hz() {

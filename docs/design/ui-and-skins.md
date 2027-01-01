@@ -14,7 +14,7 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
 | 顶层独立玻璃（6） | 即时提示气泡 ToolTip | `hover_bar.rs`（tooltip） | 同上 | 同上 |
 | 顶层独立玻璃（7） | 封面大图预览卡 | `hover_bar.rs`（cover_preview） | 同上 | 同上 |
 | 顶层独立玻璃（8） | 桌面卡片（媒体卡 / 计时器卡） | `desktop_card/` · `timer_card/` | `backdrop.rs` + `DesktopCardShell` + `draw_overlay_surface_padded` | 同上 |
-| 顶层独立玻璃（9） | 任务栏编辑态跟随微工具条 | `overlays/edit_toolbar.rs` | `backdrop.rs` + `OverlayWindow` + `draw_overlay_surface_padded` | 同上 |
+| 顶层独立玻璃（9） | 任务栏编辑态跟随微工具条 | `overlays/edit_toolbar/` | `backdrop.rs` + `OverlayWindow` + `draw_overlay_surface_padded` | 同上 |
 | 非玻璃透明表面 | 嵌入式任务栏条（媒体岛 / 计时器岛） | `host.rs` / `render/` | 嵌入任务栏，无顶层玻璃边框 | 跟随系统时叠加局部 `bg_sampler` 亮度采样 |
 | 非玻璃透明表面 | 栏外悬停控制条（`External`） | `hover_bar.rs`（`TransparentHoverWindow`） | `WS_EX_NOREDIRECTIONBITMAP` 无系统边框/无 DWM 阴影/透明无壳 + 柔和 8 向对比度护边投影 | 实时区域亮度采样自适应深浅前景（不污染独立玻璃表面） |
 
@@ -74,7 +74,7 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
 
 - **唯一写入者**：所有修改经 `af-runtime` 校验、修订号防冲突并原子写盘（[ADR-0011](../decisions/0011-prerelease-settings-reset.md)）。
 - **`af-settings`（GPUI）**：即时生效 + 单飞提交 + 连续输入防抖，冲突最多重放一次，失败回退提示。
-- **`af-host` 对象级编辑会话**：入口涵盖任务栏/托盘右键菜单与 `af-settings` 布局编辑按钮，经 `af-runtime`（`LayoutEditGet`/`LayoutEditSet`）与 `{pipe}-bus`（`Topic::LayoutEdit`）双向同步唤醒/退出（单次仅锁定一个表面对象如媒体栏或独立计时器岛，不拉长原宽，禁用正常点击与悬停层）。进入编辑态自动浮出贴合任务栏顶边的跟随微工具条（`overlays/edit_toolbar.rs`，不入外点关闭矩形），支持分组切换单元显隐（保护至少保留 1 个可见单元）、恢复默认布局、「完成编辑」或 `Esc` 退出落盘，与鼠标拖拽换序、拆岛/合并协同；`Esc` / 失去捕获安全回滚不卡死。
+- **`af-host` 对象级编辑会话**：入口涵盖任务栏/托盘右键菜单与 `af-settings` 布局编辑按钮，经 `af-runtime`（`LayoutEditGet`/`LayoutEditSet`）与 `{pipe}-bus`（`Topic::LayoutEdit`）双向同步唤醒/退出（单次仅锁定一个表面对象如媒体栏或独立计时器岛，不拉长原宽，禁用正常点击与悬停层）。进入编辑态自动浮出贴合任务栏顶边的跟随微工具条（`overlays/edit_toolbar/`，`EditTarget::{MediaBar, Timer, Metrics}` 专属编辑壳层，不入外点关闭矩形），支持分组切换单元显隐（保护至少保留 1 个可见单元）、恢复默认布局、「完成编辑」或 `Esc` 退出落盘，与鼠标拖拽换序、拆岛/合并协同；`Esc` / 失去捕获安全回滚不卡死。
 - **原型期文案**：统一走资源 key，当前仅维护简中；四语言同步延至 [release-checklist.md](../release-checklist.md)。
 
 ## 8. 验收与离屏导出素材规范

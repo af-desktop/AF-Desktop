@@ -208,7 +208,7 @@ impl TaskbarRenderer {
         hit_rects: &[Rect],
         hovered_island_id: Option<&str>,
         active_edit_island: Option<&str>,
-        edit_scope_timer: bool,
+        edit_scope: super::host::TaskbarEditScope,
         fonts: &mut glyphon::FontSystem,
     ) -> Result<PresentOutcome, String> {
         self.draw_media_with_offsets(
@@ -220,7 +220,7 @@ impl TaskbarRenderer {
             hit_rects,
             hovered_island_id,
             active_edit_island,
-            edit_scope_timer,
+            edit_scope,
             fonts,
         )
     }
@@ -236,7 +236,7 @@ impl TaskbarRenderer {
         hit_rects: &[Rect],
         hovered_island_id: Option<&str>,
         active_edit_island: Option<&str>,
-        edit_scope_timer: bool,
+        edit_scope: super::host::TaskbarEditScope,
         fonts: &mut glyphon::FontSystem,
     ) -> Result<PresentOutcome, String> {
         let TaskbarContent::Media(draw) = &mut self.content else {
@@ -252,7 +252,7 @@ impl TaskbarRenderer {
             hit_rects,
             hovered_island_id,
             active_edit_island,
-            edit_scope_timer,
+            edit_scope,
             fonts,
         )?;
         if outcome == PresentOutcome::Presented {

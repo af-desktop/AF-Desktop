@@ -965,18 +965,8 @@ impl Host {
                         && let Some(tray) = tray.as_deref_mut()
                         && (live.visible.is_some() || !live.detached_visibles.is_empty())
                     {
-                        let is_timer = zone == controls::HitZone::Timer
-                            || island_id.as_deref() == Some("timer");
-                        let panel = if is_timer {
-                            menu::Panel::Timer
-                        } else {
-                            menu::Panel::Context
-                        };
-                        let edit_target = if is_timer {
-                            menu::EditTarget::TaskbarTimer
-                        } else {
-                            menu::EditTarget::Taskbar
-                        };
+                        let (panel, edit_target) =
+                            resolve_taskbar_context_target(island_id.as_deref(), zone);
                         tray.request_anchored_for_target(
                             client,
                             panel,
@@ -1242,18 +1232,12 @@ impl Host {
                             hit_island(live, local_pt)
                                 .map_or((None, controls::HitZone::None), |(id, z)| (Some(id), z))
                         };
-                        let is_timer = hit_z == controls::HitZone::Timer
-                            || hit_id.as_deref() == Some("timer")
-                            || (from_keyboard && live.visible.is_none());
-                        let panel = if is_timer {
-                            menu::Panel::Timer
+                        let (panel, edit_target) = if from_keyboard && live.visible.is_none() {
+                            let first_id =
+                                live.detached_visibles.first().map(|(id, _)| id.as_str());
+                            resolve_taskbar_context_target(first_id, controls::HitZone::None)
                         } else {
-                            menu::Panel::Context
-                        };
-                        let edit_target = if is_timer {
-                            menu::EditTarget::TaskbarTimer
-                        } else {
-                            menu::EditTarget::Taskbar
+                            resolve_taskbar_context_target(hit_id.as_deref(), hit_z)
                         };
                         live.pending_note = None;
                         tray.request_anchored_for_target(
@@ -1294,13 +1278,29 @@ impl Host {
     }
 
     fn is_island_editable_in_scope(&self, island_id: &str) -> bool {
-        if self.edit_scope != TaskbarEditScope::Timer {
-            return true;
+        match self.edit_scope {
+            TaskbarEditScope::MediaBar => true,
+            TaskbarEditScope::Timer => {
+                island_id == "timer"
+                    || island_id == "detached-timer"
+                    || self.islands.iter().any(|i| {
+                        i.id == island_id
+                            && (i.id == "timer"
+                                || i.id == "detached-timer"
+                                || i.members.iter().any(|m| m == "timer"))
+                    })
+            }
+            TaskbarEditScope::Metrics => {
+                island_id == "metrics"
+                    || island_id == "detached-metrics"
+                    || self.islands.iter().any(|i| {
+                        i.id == island_id
+                            && (i.id == "metrics"
+                                || i.id == "detached-metrics"
+                                || i.members.iter().any(|m| m == "metrics"))
+                    })
+            }
         }
-        island_id == "timer"
-            || self.islands.iter().any(|i| {
-                i.id == island_id && (i.id == "timer" || i.members.iter().any(|m| m == "timer"))
-            })
     }
 
     fn update_hover(&mut self, point: POINT) {
@@ -1467,19 +1467,19 @@ impl Host {
                     let Some(island) = self.islands.iter().find(|i| i.id == hit.id) else {
                         continue;
                     };
-                    let member = if split
-                        && self.edit_scope == TaskbarEditScope::MediaBar
-                        && island.main
-                        && island.members.len() > 1
-                    {
-                        hit_real_main_member(self.live.as_ref(), point, &island.members).or_else(
-                            || {
+                    let member = if split && island.main && island.members.len() > 1 {
+                        let hit = hit_real_main_member(self.live.as_ref(), point, &island.members)
+                            .or_else(|| {
                                 view.components
                                     .iter()
                                     .find(|c| c.rect.contains(point.x, point.y))
                                     .map(|c| c.member.clone())
-                            },
-                        )
+                            });
+                        match self.edit_scope {
+                            TaskbarEditScope::MediaBar => hit,
+                            TaskbarEditScope::Timer => hit.filter(|m| m == "timer"),
+                            TaskbarEditScope::Metrics => hit.filter(|m| m == "metrics"),
+                        }
                     } else {
                         None
                     };
@@ -2474,6 +2474,26 @@ fn member_to_unit(member: &str) -> Option<Unit> {
     }
 }
 
+/// 按命中区域优先、岛 ID 兜底，将任务栏右键路由至插件专属菜单与 `EditTarget`。
+pub(super) fn resolve_taskbar_context_target(
+    island_id: Option<&str>,
+    zone: controls::HitZone,
+) -> (menu::Panel, menu::EditTarget) {
+    match zone {
+        controls::HitZone::Timer => (menu::Panel::Timer, menu::EditTarget::TaskbarTimer),
+        controls::HitZone::Metrics => (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics),
+        _ => match island_id {
+            Some("timer" | "detached-timer") => {
+                (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
+            }
+            Some("metrics" | "detached-metrics") => {
+                (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
+            }
+            _ => (menu::Panel::Context, menu::EditTarget::Taskbar),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2642,7 +2662,7 @@ mod tests {
     fn resize_commit_updates_block_steps_within_taskbar_bounds() {
         let prefs = preferences::Preferences::default();
         let mut main = prefs.main_island("primary");
-        assert_eq!(main.preferred_dip, 400.0);
+        assert_eq!(main.preferred_dip, 320.0);
 
         // 拖宽至 520 DIP（13 挡）：回写块 steps 后总宽保持 520 DIP 且通过校验。
         main.preferred_dip = 520.0;
@@ -3527,6 +3547,13 @@ mod tests {
     #[test]
     fn detach_round_trip_persists_independent_island_without_snapping_back() {
         let mut prefs = preferences::Preferences::default();
+        prefs.metrics.enabled = true;
+        prefs.metrics.show_in_taskbar = true;
+        let mut merged = prefs.taskbar_layout("primary");
+        if let LayoutSurface::Taskbar { islands } = &mut merged.surface {
+            islands[0].blocks.push(test_block(Unit::Metrics));
+        }
+        prefs = prefs.with_taskbar_layout("primary", Some(merged));
         let probe = af_taskbar::Probe {
             identity: af_taskbar::Identity {
                 hwnd: 1,
@@ -4148,8 +4175,10 @@ mod tests {
                 },
             };
             assert_eq!(layout.validate(None), Ok(()));
-            let prefs =
+            let mut prefs =
                 preferences::Preferences::default().with_taskbar_layout("primary", Some(layout));
+            prefs.metrics.enabled = true;
+            prefs.metrics.show_in_taskbar = true;
             let probe = af_taskbar::Probe {
                 identity: af_taskbar::Identity {
                     hwnd: 1,
@@ -4273,5 +4302,39 @@ mod tests {
                 "expected metrics < cover < track_text < spectrum (vertical={vertical}): m={m}, c={c}, t={t}, s={s}"
             );
         }
+    }
+
+    #[test]
+    fn right_click_routes_merged_and_detached_islands_to_plugin_specific_menus() {
+        // 即使手动合并入 "main" 岛，命中区域仍优先直达对应插件菜单与编辑目标。
+        assert_eq!(
+            resolve_taskbar_context_target(Some("main"), controls::HitZone::Metrics),
+            (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("main"), controls::HitZone::Timer),
+            (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("main"), controls::HitZone::Text),
+            (menu::Panel::Context, menu::EditTarget::Taskbar)
+        );
+        // 独立岛上命中空白区时按岛 ID 路由。
+        assert_eq!(
+            resolve_taskbar_context_target(Some("metrics"), controls::HitZone::Body),
+            (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("detached-metrics"), controls::HitZone::None),
+            (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("timer"), controls::HitZone::Body),
+            (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("detached-timer"), controls::HitZone::None),
+            (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
+        );
     }
 }

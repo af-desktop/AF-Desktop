@@ -303,7 +303,7 @@ impl Draw {
             hit_rects,
             Some("main"),
             None,
-            false,
+            crate::native::host::TaskbarEditScope::MediaBar,
             fonts,
         )
     }
@@ -319,7 +319,7 @@ impl Draw {
         hit_rects: &[Rect],
         hovered_island_id: Option<&str>,
         active_edit_island: Option<&str>,
-        edit_scope_timer: bool,
+        edit_scope: crate::native::host::TaskbarEditScope,
         fonts: &mut FontSystem,
     ) -> Result<PresentOutcome, String> {
         self.present_multi_with_offsets(
@@ -332,7 +332,7 @@ impl Draw {
             hit_rects,
             hovered_island_id,
             active_edit_island,
-            edit_scope_timer,
+            edit_scope,
             fonts,
         )
     }
@@ -349,7 +349,7 @@ impl Draw {
         hit_rects: &[Rect],
         hovered_island_id: Option<&str>,
         active_edit_island: Option<&str>,
-        edit_scope_timer: bool,
+        edit_scope: crate::native::host::TaskbarEditScope,
         fonts: &mut FontSystem,
     ) -> Result<PresentOutcome, String> {
         if main.is_none() && detached.is_empty() {
@@ -447,25 +447,51 @@ impl Draw {
         let mut canvas = Frame::new(dpi, Duration::from_secs_f32(phase_secs));
 
         let edit_opts_for = |island_id: &str, visible: &Visible| {
+            use crate::native::host::TaskbarEditScope;
             if !state.edit_mode {
                 (false, None)
-            } else if edit_scope_timer {
-                let is_timer = island_id == "timer" || visible.frame.timer.is_some();
-                if is_timer {
-                    let visual =
-                        if active_edit_island.is_none() || active_edit_island == Some(island_id) {
-                            state.edit_visual
-                        } else {
-                            None
-                        };
-                    (true, visual)
-                } else {
-                    (false, None)
-                }
             } else {
-                let is_active = active_edit_island == Some(island_id)
-                    || (active_edit_island.is_none() && island_id == "main");
-                (true, is_active.then_some(state.edit_visual).flatten())
+                match edit_scope {
+                    TaskbarEditScope::Timer => {
+                        let is_timer = island_id == "timer"
+                            || island_id == "detached-timer"
+                            || visible.frame.timer.is_some();
+                        if is_timer {
+                            let visual = if active_edit_island.is_none()
+                                || active_edit_island == Some(island_id)
+                            {
+                                state.edit_visual
+                            } else {
+                                None
+                            };
+                            (true, visual)
+                        } else {
+                            (false, None)
+                        }
+                    }
+                    TaskbarEditScope::Metrics => {
+                        let is_metrics = island_id == "metrics"
+                            || island_id == "detached-metrics"
+                            || visible.frame.metrics.is_some();
+                        if is_metrics {
+                            let visual = if active_edit_island.is_none()
+                                || active_edit_island == Some(island_id)
+                            {
+                                state.edit_visual
+                            } else {
+                                None
+                            };
+                            (true, visual)
+                        } else {
+                            (false, None)
+                        }
+                    }
+                    TaskbarEditScope::MediaBar => {
+                        let is_active = active_edit_island == Some(island_id)
+                            || (active_edit_island.is_none() && island_id == "main");
+                        (true, is_active.then_some(state.edit_visual).flatten())
+                    }
+                }
             }
         };
 
@@ -1129,8 +1155,8 @@ fn draw_island_into_frame<'a>(
                 draw_hover_block_plate(fg, rect, skin.radius.md_dip, hover_t, false, skin);
             }
             MetricsView::new(rect, state.metrics)
-                .layout_mode(map_metrics_layout(prefs.media_bar.metrics_mode))
-                .style(map_metrics_style(prefs.media_bar.metrics_style))
+                .layout_mode(map_metrics_layout(prefs.metrics.mode))
+                .style(map_metrics_style(prefs.metrics.style))
                 .active_index(state.metric_cycle_index)
                 .draw(fg, skin);
             fg.clip(Some(body));
@@ -2201,7 +2227,7 @@ fn draw_edit_indicator(
         canvas.quad(rect, pill_radius, Paint::Solid(color));
     }
 
-    // 组件重排插入指示线与两端端帽（HUD 文案由 edit_toolbar.rs 承担，此处不画气泡）。
+    // 组件重排插入指示线与两端端帽（HUD 文案由 edit_toolbar/ 承担，此处不画气泡）。
     if let Some(pos_px) = edit_visual.and_then(|v| v.insertion_px) {
         let safe_scale = if scale.is_finite() && scale > 0.0 {
             scale

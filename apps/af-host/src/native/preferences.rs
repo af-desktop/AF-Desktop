@@ -13,8 +13,9 @@ use af_contract::{
     settings::{
         AccentSource, AppearanceSettings, BackdropPreference, CoverHoverMode, DesktopCardPlacement,
         DisplaySettings, FloatingBarSettings, FrostTint, HoverControlsMode, InteractionSettings,
-        MediaBarVisualSettings, NotificationSettings, QuickLaunchMode, QuickLaunchSettings,
-        SurfaceMode, TaskbarPlacementMode, TimerSettings,
+        MediaBarVisualSettings, MetricKind, MetricsLayoutMode, MetricsSettings, MetricsVisualStyle,
+        NotificationSettings, QuickLaunchMode, QuickLaunchSettings, SurfaceMode,
+        TaskbarPlacementMode, TimerSettings,
     },
 };
 use af_skin::{
@@ -170,6 +171,7 @@ pub(super) struct Preferences {
     pub notifications: NotificationSettings,
     pub plugins: PluginSettings,
     pub timer: TimerSettings,
+    pub metrics: MetricsSettings,
     pub plugins_enabled: bool,
     pub desktop_cards: Vec<DesktopCardPlacement>,
     pub floating_bar: FloatingBarSettings,
@@ -196,6 +198,7 @@ impl Default for Preferences {
             notifications: NotificationSettings::default(),
             plugins: PluginSettings::default(),
             timer: TimerSettings::default(),
+            metrics: MetricsSettings::default(),
             plugins_enabled: true,
             desktop_cards,
             floating_bar,
@@ -409,6 +412,7 @@ impl Preferences {
             notifications: self.notifications.clone(),
             plugins: self.plugins.clone(),
             timer: self.timer.clone(),
+            metrics: self.metrics.clone(),
             plugins_enabled: self.plugins_enabled,
             desktop_cards: self.desktop_cards.clone(),
             floating_bar: self.floating_bar.clone(),
@@ -446,6 +450,20 @@ impl Preferences {
         self.timer_plugin_enabled() && self.timer.show_desktop_card
     }
 
+    pub fn metrics_plugin_enabled(&self) -> bool {
+        self.plugins_enabled
+            && (self.metrics.enabled
+                || self.plugin_state("metrics") == Some(PluginInstallState::Enabled))
+            && !matches!(
+                self.plugin_state("metrics"),
+                Some(PluginInstallState::InstalledDisabled | PluginInstallState::Quarantined)
+            )
+    }
+
+    pub fn metrics_taskbar_enabled(&self) -> bool {
+        self.metrics_plugin_enabled() && self.metrics.show_in_taskbar
+    }
+
     pub const fn timer_pomodoro_config(&self) -> af_contract::timer::PomodoroConfig {
         self.timer.pomodoro_config()
     }
@@ -459,7 +477,9 @@ impl Preferences {
     }
 
     pub fn taskbar_enabled(&self) -> bool {
-        self.media_taskbar_enabled() || self.timer_taskbar_enabled()
+        self.media_taskbar_enabled()
+            || self.timer_taskbar_enabled()
+            || self.metrics_taskbar_enabled()
     }
 
     pub fn desktop_card_enabled(&self) -> bool {
@@ -748,37 +768,48 @@ impl Preferences {
             .unwrap_or_else(|| PresetId::MediaBar.materialize())
     }
 
-    /// 返回单套统一的任务栏有效布局：计时器等独立插件开启即默认独立成岛，与媒体状态彻底解耦。
+    /// 返回单套统一的任务栏有效布局：计时器/性能监控等独立插件开启即默认独立成岛，与媒体状态彻底解耦。
     pub fn effective_taskbar_layout(&self, display_id: &str) -> Layout {
         let mut layout = self.taskbar_layout(display_id);
         if let Surface::Taskbar { islands } = &mut layout.surface {
             let show_timer = self.timer_taskbar_enabled();
+            let show_metrics = self.metrics_taskbar_enabled();
             let has_timer = islands
                 .iter()
                 .flat_map(|i| i.blocks.iter())
                 .any(|b| b.unit == af_components::Unit::Timer);
-            if show_timer && !has_timer {
-                let timer_id = if islands.iter().any(|i| i.id == "timer") {
-                    "detached-timer".into()
+            if show_timer {
+                if !has_timer {
+                    let timer_id = if islands.iter().any(|i| i.id == "timer") {
+                        "detached-timer".into()
+                    } else {
+                        "timer".into()
+                    };
+                    islands.push(af_components::Island {
+                        id: timer_id,
+                        anchor: Anchor::Tray,
+                        offset_dip: -16,
+                        priority: 1,
+                        width: af_taskbar::Width::Fixed,
+                        blocks: vec![Block {
+                            unit: af_components::Unit::Timer,
+                            visible: true,
+                            steps: af_components::Unit::Timer
+                                .spec()
+                                .bounds(Mode::Taskbar)
+                                .map_or(3, |b| b.default.max(3).min(b.max)),
+                        }],
+                    });
                 } else {
-                    "timer".into()
-                };
-                islands.push(af_components::Island {
-                    id: timer_id,
-                    anchor: Anchor::Tray,
-                    offset_dip: -16,
-                    priority: 1,
-                    width: af_taskbar::Width::Fixed,
-                    blocks: vec![Block {
-                        unit: af_components::Unit::Timer,
-                        visible: true,
-                        steps: af_components::Unit::Timer
-                            .spec()
-                            .bounds(Mode::Taskbar)
-                            .map_or(3, |b| b.default.max(3).min(b.max)),
-                    }],
-                });
-            } else if !show_timer && has_timer {
+                    for island in islands.iter_mut() {
+                        for block in island.blocks.iter_mut() {
+                            if block.unit == af_components::Unit::Timer {
+                                block.visible = true;
+                            }
+                        }
+                    }
+                }
+            } else if has_timer {
                 islands.retain(|island| {
                     island.id == "main"
                         || island
@@ -794,10 +825,66 @@ impl Preferences {
                     }
                 }
             }
-            if !self.media_taskbar_enabled() && show_timer {
+
+            let has_metrics = islands
+                .iter()
+                .flat_map(|i| i.blocks.iter())
+                .any(|b| b.unit == af_components::Unit::Metrics);
+            if show_metrics {
+                if !has_metrics {
+                    let metrics_id = if islands.iter().any(|i| i.id == "metrics") {
+                        "detached-metrics".into()
+                    } else {
+                        "metrics".into()
+                    };
+                    islands.push(af_components::Island {
+                        id: metrics_id,
+                        anchor: Anchor::Tray,
+                        offset_dip: -160,
+                        priority: 0,
+                        width: af_taskbar::Width::Fixed,
+                        blocks: vec![Block {
+                            unit: af_components::Unit::Metrics,
+                            visible: true,
+                            steps: af_components::Unit::Metrics
+                                .spec()
+                                .bounds(Mode::Taskbar)
+                                .map_or(2, |b| b.default),
+                        }],
+                    });
+                } else {
+                    for island in islands.iter_mut() {
+                        for block in island.blocks.iter_mut() {
+                            if block.unit == af_components::Unit::Metrics {
+                                block.visible = true;
+                            }
+                        }
+                    }
+                }
+            } else if has_metrics {
+                islands.retain(|island| {
+                    island.id == "main"
+                        || island
+                            .blocks
+                            .iter()
+                            .any(|block| block.unit != af_components::Unit::Metrics)
+                });
                 for island in islands.iter_mut() {
                     for block in island.blocks.iter_mut() {
-                        if block.unit != af_components::Unit::Timer {
+                        if block.unit == af_components::Unit::Metrics {
+                            block.visible = false;
+                        }
+                    }
+                }
+            }
+
+            if !self.media_taskbar_enabled() {
+                for island in islands.iter_mut() {
+                    for block in island.blocks.iter_mut() {
+                        let keep_timer = block.unit == af_components::Unit::Timer && show_timer;
+                        let keep_metrics =
+                            block.unit == af_components::Unit::Metrics && show_metrics;
+                        if !keep_timer && !keep_metrics {
                             block.visible = false;
                         }
                     }
@@ -820,6 +907,7 @@ impl Preferences {
             notifications: self.notifications.clone(),
             plugins: self.plugins.clone(),
             timer: self.timer.clone(),
+            metrics: self.metrics.clone(),
             plugins_enabled: self.plugins_enabled,
             desktop_cards: self.desktop_cards.clone(),
             floating_bar: self.floating_bar.clone(),
@@ -857,7 +945,85 @@ impl MediaBarQuickPatch {
     }
 }
 
+/// 性能监控编辑微工具条一键快捷补丁。
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::native) struct MetricsQuickPatch {
+    pub mode: Option<MetricsLayoutMode>,
+    pub style: Option<MetricsVisualStyle>,
+    pub enabled_metrics: Option<Vec<MetricKind>>,
+}
+
+impl MetricsQuickPatch {
+    pub(in crate::native) fn is_empty(&self) -> bool {
+        self.mode.is_none() && self.style.is_none() && self.enabled_metrics.is_none()
+    }
+}
+
 impl Preferences {
+    /// 应用性能监控快捷补丁（供实时预览与持久化闭环共享）。
+    pub(in crate::native) fn with_metrics_quick_patch(&self, patch: &MetricsQuickPatch) -> Self {
+        let mut next_metrics = self.metrics.clone();
+        if let Some(mode) = patch.mode {
+            next_metrics.mode = mode;
+        }
+        if let Some(style) = patch.style {
+            next_metrics.style = style;
+        }
+        if let Some(enabled) = &patch.enabled_metrics {
+            let mut dedup = Vec::with_capacity(enabled.len());
+            for &kind in enabled {
+                if !dedup.contains(&kind) {
+                    dedup.push(kind);
+                }
+            }
+            if !dedup.is_empty() {
+                next_metrics.enabled_metrics = dedup;
+            }
+        }
+        Self {
+            display: self.display.clone(),
+            palette: self.palette,
+            quick_launch: self.quick_launch.clone(),
+            appearance: self.appearance.clone(),
+            media_bar: self.media_bar.clone(),
+            interaction: self.interaction.clone(),
+            notifications: self.notifications.clone(),
+            plugins: self.plugins.clone(),
+            timer: self.timer.clone(),
+            metrics: next_metrics,
+            plugins_enabled: self.plugins_enabled,
+            desktop_cards: self.desktop_cards.clone(),
+            floating_bar: self.floating_bar.clone(),
+            system_light: self.system_light,
+            system_transparency: self.system_transparency,
+            system_contrast: self.system_contrast,
+            system_accent: self.system_accent,
+        }
+    }
+
+    /// 替换当前性能监控配置（用于重置或单次更新）。
+    pub(in crate::native) fn with_metrics_settings(&self, metrics: MetricsSettings) -> Self {
+        Self {
+            display: self.display.clone(),
+            palette: self.palette,
+            quick_launch: self.quick_launch.clone(),
+            appearance: self.appearance.clone(),
+            media_bar: self.media_bar.clone(),
+            interaction: self.interaction.clone(),
+            notifications: self.notifications.clone(),
+            plugins: self.plugins.clone(),
+            timer: self.timer.clone(),
+            metrics,
+            plugins_enabled: self.plugins_enabled,
+            desktop_cards: self.desktop_cards.clone(),
+            floating_bar: self.floating_bar.clone(),
+            system_light: self.system_light,
+            system_transparency: self.system_transparency,
+            system_contrast: self.system_contrast,
+            system_accent: self.system_accent,
+        }
+    }
+
     /// 应用微工具条快捷补丁（供实时预览与持久化闭环共享）。
     pub(in crate::native) fn with_media_bar_quick_patch(&self, patch: &MediaBarQuickPatch) -> Self {
         let mut next_appearance = self.appearance.clone();
@@ -908,6 +1074,7 @@ impl Preferences {
             notifications: self.notifications.clone(),
             plugins: self.plugins.clone(),
             timer: self.timer.clone(),
+            metrics: self.metrics.clone(),
             plugins_enabled: self.plugins_enabled,
             desktop_cards: self.desktop_cards.clone(),
             floating_bar: self.floating_bar.clone(),
@@ -955,6 +1122,7 @@ impl Preferences {
             notifications: self.notifications.clone(),
             plugins: self.plugins.clone(),
             timer: self.timer.clone(),
+            metrics: self.metrics.clone(),
             plugins_enabled: self.plugins_enabled,
             desktop_cards: self.desktop_cards.clone(),
             floating_bar: self.floating_bar.clone(),
@@ -995,73 +1163,71 @@ impl Preferences {
     }
 
     /// 按媒体播放态返回媒体控制主岛的有效块列表：
-    /// - 有媒体态：直接使用主岛布局块显隐与顺序；
-    /// - 无媒体态：保持主岛块序，按 `media_bar.no_media_main_units` 独立过滤显隐（默认仅快启音符），
-    ///   且若白名单内模块不在主岛块列表中则自动补齐，确保独立插件岛（如计时器）与媒体态完全解耦。
+    /// - 有媒体态：直接使用有效布局中的 `"main"` 岛块显隐与顺序；
+    /// - 无媒体态：保持主岛块序，按 `media_bar.no_media_main_units` 独立过滤媒体栏模块显隐（默认仅快启音符），
+    ///   同时保留已手动合并入 `"main"` 岛且已启用的独立插件块（计时器 / 性能监控），确保独立插件与媒体播放状态彻底解耦。
     pub(super) fn main_blocks_for_media_state(&self, display: &str, has_media: bool) -> Vec<Block> {
-        let base = self.blocks(display);
+        let layout = self.effective_taskbar_layout(display);
+        let base: Vec<Block> = match layout.surface {
+            Surface::Taskbar { islands } => islands
+                .into_iter()
+                .find(|island| island.id == "main")
+                .map(|island| island.blocks)
+                .unwrap_or_default(),
+            _ => self.blocks(display).to_vec(),
+        };
         if has_media {
-            return base.to_vec();
+            return base;
         }
         let mut allowed = self.media_bar.no_media_main_units.clone();
         af_contract::settings::normalize_no_media_main_units(&mut allowed);
+        let timer_on = self.timer_taskbar_enabled();
+        let metrics_on = self.metrics_taskbar_enabled();
         let mut out: Vec<Block> = base
             .iter()
-            .map(|block| Block {
-                unit: block.unit,
-                visible: allowed.contains(&block.unit),
-                steps: block.steps,
+            .map(|block| {
+                let keep_plugin = (block.unit == af_components::Unit::Timer
+                    && block.visible
+                    && timer_on)
+                    || (block.unit == af_components::Unit::Metrics && block.visible && metrics_on);
+                let visible =
+                    (self.media_taskbar_enabled() && allowed.contains(&block.unit)) || keep_plugin;
+                Block {
+                    unit: block.unit,
+                    visible,
+                    steps: block.steps,
+                }
             })
             .collect();
-        for unit in allowed {
-            if !out.iter().any(|b| b.unit == unit)
-                && let Some(bounds) = unit.spec().bounds(Mode::Taskbar)
-            {
-                out.push(Block {
-                    unit,
-                    visible: true,
-                    steps: bounds.default,
-                });
+        if self.media_taskbar_enabled() {
+            for unit in allowed {
+                if !out.iter().any(|b| b.unit == unit)
+                    && let Some(bounds) = unit.spec().bounds(Mode::Taskbar)
+                {
+                    out.push(Block {
+                        unit,
+                        visible: true,
+                        steps: bounds.default,
+                    });
+                }
             }
         }
         out
     }
 
-    /// 精确判定指定显示器在当前媒体态下是否存在可见的 `Metrics` 模块（供后端指标真停采决策）。
-    pub(super) fn effective_taskbar_wants_metrics(&self, display: &str, has_media: bool) -> bool {
-        if !self.taskbar_enabled() {
+    /// 精确判定指定显示器是否存在可见的性能监控模块（完全解耦于媒体播放状态）。
+    pub(super) fn effective_taskbar_wants_metrics(&self, display: &str) -> bool {
+        if !self.metrics_taskbar_enabled() || self.metrics.enabled_metrics.is_empty() {
             return false;
         }
         let layout = self.effective_taskbar_layout(display);
         let Surface::Taskbar { islands } = layout.surface else {
             return false;
         };
-        for island in &islands {
-            if island.id == "main" {
-                if has_media {
-                    if island
-                        .blocks
-                        .iter()
-                        .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
-                    {
-                        return true;
-                    }
-                } else {
-                    let mut allowed = self.media_bar.no_media_main_units.clone();
-                    af_contract::settings::normalize_no_media_main_units(&mut allowed);
-                    if allowed.contains(&af_components::Unit::Metrics) {
-                        return true;
-                    }
-                }
-            } else if island
-                .blocks
-                .iter()
-                .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
-            {
-                return true;
-            }
-        }
-        false
+        islands
+            .iter()
+            .flat_map(|island| island.blocks.iter())
+            .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
     }
 
     fn resolve_main_placement(
@@ -1126,15 +1292,17 @@ impl Preferences {
                     index == 0
                 };
                 let is_real_main = is_main && position.id == "main";
-                let visible_only_timer = position
-                    .blocks
-                    .iter()
-                    .filter(|block| block.visible)
-                    .all(|block| block.unit == af_components::Unit::Timer);
+                let visible_only_plugin_widget =
+                    position.blocks.iter().filter(|b| b.visible).all(|block| {
+                        matches!(
+                            block.unit,
+                            af_components::Unit::Timer | af_components::Unit::Metrics
+                        )
+                    });
                 let preferred = f64::from(position.width_dip().max(u32::from(STEP_DIP)));
-                let min_dip = if is_real_main && !visible_only_timer {
+                let min_dip = if is_real_main && !visible_only_plugin_widget {
                     104.0_f64.min(preferred)
-                } else if visible_only_timer {
+                } else if visible_only_plugin_widget {
                     40.0_f64.min(preferred)
                 } else {
                     f64::from(STEP_DIP).min(preferred)
@@ -1280,6 +1448,7 @@ struct Synced {
     notifications: NotificationSettings,
     plugins: PluginSettings,
     timer: TimerSettings,
+    metrics: MetricsSettings,
     plugins_enabled: bool,
     system: SystemAppearance,
 }
@@ -1298,6 +1467,7 @@ fn publish(output: &watch::Sender<Arc<Preferences>>, synced: &Synced) {
             && previous.notifications == synced.notifications
             && previous.plugins == synced.plugins
             && previous.timer == synced.timer
+            && previous.metrics == synced.metrics
             && previous.plugins_enabled == synced.plugins_enabled
             && previous.desktop_cards == *desktop_cards
             && previous.floating_bar == *floating_bar
@@ -1318,6 +1488,7 @@ fn publish(output: &watch::Sender<Arc<Preferences>>, synced: &Synced) {
             notifications: synced.notifications.clone(),
             plugins: synced.plugins.clone(),
             timer: synced.timer.clone(),
+            metrics: synced.metrics.clone(),
             plugins_enabled: synced.plugins_enabled,
             desktop_cards: synced.display.desktop_cards.clone(),
             floating_bar: synced.display.floating_bar.clone(),
@@ -1342,6 +1513,7 @@ async fn refresh_snapshot(synced: &mut Synced) -> bool {
         synced.notifications = snapshot.current.media_and_notifications.notifications;
         synced.plugins = snapshot.current.plugins;
         synced.timer = snapshot.current.timer;
+        synced.metrics = snapshot.current.metrics;
         synced.plugins_enabled = snapshot.current.application.plugins_enabled;
         true
     } else {
@@ -1436,7 +1608,7 @@ mod tests {
             .display
             .set_layout("display-1".into(), Mode::Taskbar, Some(layout))
             .unwrap();
-        assert_eq!(prefs.main_island("display-2").preferred_dip, 400.);
+        assert_eq!(prefs.main_island("display-2").preferred_dip, 320.);
 
         for vertical in [false, true] {
             let probe = Probe {
@@ -1533,19 +1705,19 @@ mod tests {
         {
             lyrics.visible = false;
         }
-        let metrics_idx = islands[0]
+        let spectrum_idx = islands[0]
             .blocks
             .iter()
-            .position(|b| b.unit == af_components::Unit::Metrics)
+            .position(|b| b.unit == af_components::Unit::Spectrum)
             .unwrap();
-        let metrics_block = islands[0].blocks.remove(metrics_idx);
+        let spectrum_block = islands[0].blocks.remove(spectrum_idx);
         islands.push(af_components::Island {
-            id: "metrics".into(),
+            id: "spectrum".into(),
             anchor: Anchor::Tray,
             offset_dip: -16,
             priority: 1,
             width: Width::Fixed,
-            blocks: vec![metrics_block],
+            blocks: vec![spectrum_block],
         });
         prefs
             .display
@@ -1557,10 +1729,10 @@ mod tests {
         assert!(resolved[0].main);
         assert!(resolved[0].members.contains(&"cover".to_owned()));
         assert!(!resolved[0].members.contains(&"lyrics".to_owned()));
-        assert!(!resolved[0].members.contains(&"metrics".to_owned()));
+        assert!(!resolved[0].members.contains(&"spectrum".to_owned()));
         assert!(!resolved[1].main);
-        assert_eq!(resolved[1].id, "metrics");
-        assert_eq!(resolved[1].members, vec!["metrics".to_owned()]);
+        assert_eq!(resolved[1].id, "spectrum");
+        assert_eq!(resolved[1].members, vec!["spectrum".to_owned()]);
     }
 
     #[test]
@@ -2445,19 +2617,19 @@ mod tests {
         let Surface::Taskbar { islands } = &mut custom.surface else {
             unreachable!()
         };
-        if let Some(metrics) = islands[0]
+        if let Some(spectrum) = islands[0]
             .blocks
             .iter_mut()
-            .find(|b| b.unit == af_components::Unit::Metrics)
+            .find(|b| b.unit == af_components::Unit::Spectrum)
         {
-            metrics.visible = false;
+            spectrum.visible = false;
         }
         let updated = base.with_taskbar_layout("primary", Some(custom));
         assert!(
             !updated
                 .blocks("primary")
                 .iter()
-                .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
+                .any(|b| b.visible && b.unit == af_components::Unit::Spectrum)
         );
 
         let reset = updated.with_taskbar_layout("primary", None);
@@ -2465,7 +2637,7 @@ mod tests {
             reset
                 .blocks("primary")
                 .iter()
-                .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
+                .any(|b| b.visible && b.unit == af_components::Unit::Spectrum)
         );
 
         let quick = base.with_media_bar_quick(
@@ -2774,31 +2946,10 @@ mod tests {
 
     #[test]
     fn no_media_main_visibility_is_independent_and_stops_metrics_lease_when_hidden() {
-        let mut prefs = Preferences::default();
-        // 在有媒体态开启主岛 Metrics。
-        let mut layout = prefs.effective_taskbar_layout("primary");
-        if let Surface::Taskbar { islands } = &mut layout.surface {
-            let main = &mut islands[0];
-            if let Some(block) = main
-                .blocks
-                .iter_mut()
-                .find(|b| b.unit == af_components::Unit::Metrics)
-            {
-                block.visible = true;
-            } else {
-                main.blocks.push(Block {
-                    unit: af_components::Unit::Metrics,
-                    visible: true,
-                    steps: 3,
-                });
-            }
-        }
-        prefs = prefs.with_taskbar_layout("primary", Some(layout));
-
-        // 有媒体态可见 Metrics -> 后端应订阅 metrics。
-        assert!(prefs.effective_taskbar_wants_metrics("primary", true));
-        // 无媒体态默认仅展示 QuickLaunch，隐藏 Metrics -> 后端应立即真停采。
-        assert!(!prefs.effective_taskbar_wants_metrics("primary", false));
+        let prefs = Preferences::default();
+        // 默认未安装 metrics 插件：有媒体/无媒体均零占位、零采样。
+        assert!(!prefs.metrics_plugin_enabled());
+        assert!(!prefs.effective_taskbar_wants_metrics("primary"));
         let idle_blocks = prefs.main_blocks_for_media_state("primary", false);
         let idle_visible: Vec<af_components::Unit> = idle_blocks
             .iter()
@@ -2807,19 +2958,125 @@ mod tests {
             .collect();
         assert_eq!(idle_visible, vec![af_components::Unit::QuickLaunch]);
 
-        // 用户在无媒体态显式勾选 Metrics 后 -> 立即恢复显示与后端订阅。
-        let with_idle_metrics = prefs.with_media_bar_quick_patch(&MediaBarQuickPatch {
+        // 无媒体态显式勾选 AppVolume（纯媒体栏辅助按钮）正常生效。
+        let with_idle_vol = prefs.with_media_bar_quick_patch(&MediaBarQuickPatch {
             no_media_main_units: Some(vec![
                 af_components::Unit::QuickLaunch,
-                af_components::Unit::Metrics,
+                af_components::Unit::AppVolume,
             ]),
             ..Default::default()
         });
-        assert!(with_idle_metrics.effective_taskbar_wants_metrics("primary", false));
-        let idle_blocks_with_metrics =
-            with_idle_metrics.main_blocks_for_media_state("primary", false);
+        let idle_blocks_with_vol = with_idle_vol.main_blocks_for_media_state("primary", false);
         assert!(
-            idle_blocks_with_metrics
+            idle_blocks_with_vol
+                .iter()
+                .any(|b| b.visible && b.unit == af_components::Unit::AppVolume)
+        );
+        assert!(!with_idle_vol.effective_taskbar_wants_metrics("primary"));
+    }
+
+    #[test]
+    fn metrics_defaults_to_not_installed_zero_footprint_and_independent_island_when_enabled() {
+        let probe = test_probe(
+            96,
+            1920,
+            vec![
+                Span { start: 0, end: 160 },
+                Span {
+                    start: 800,
+                    end: 1120,
+                },
+                Span {
+                    start: 1700,
+                    end: 1920,
+                },
+            ],
+            vec![
+                (Anchor::Start, 0),
+                (Anchor::Widgets, 160),
+                (Anchor::Buttons, 960),
+                (Anchor::Tray, 1700),
+            ],
+            vec![(
+                Anchor::Buttons,
+                Span {
+                    start: 800,
+                    end: 1120,
+                },
+            )],
+            Some(Alignment::Centered),
+        );
+
+        // 1) 默认未安装：无 metrics 岛且零采样。
+        let mut prefs = Preferences::default();
+        assert!(!prefs.metrics_plugin_enabled());
+        assert!(!prefs.effective_taskbar_wants_metrics("primary"));
+        assert!(
+            !prefs
+                .all_visible_units("primary")
+                .contains(&af_components::Unit::Metrics)
+        );
+
+        // 2) 开启 metrics 插件：默认独立生成 "metrics" 岛，与媒体栏彻底解耦。
+        prefs.metrics.enabled = true;
+        prefs.metrics.show_in_taskbar = true;
+        assert!(prefs.metrics_plugin_enabled());
+        assert!(prefs.effective_taskbar_wants_metrics("primary"));
+        let layout = prefs.effective_taskbar_layout("primary");
+        let Surface::Taskbar { islands } = &layout.surface else {
+            unreachable!()
+        };
+        assert_eq!(islands.len(), 2);
+        assert_eq!(islands[0].id, "main");
+        assert!(
+            !islands[0]
+                .blocks
+                .iter()
+                .any(|b| b.unit == af_components::Unit::Metrics)
+        );
+        assert_eq!(islands[1].id, "metrics");
+        assert_eq!(islands[1].blocks[0].unit, af_components::Unit::Metrics);
+        assert!(islands[1].blocks[0].visible);
+
+        // 3) 禁用 media_bar 后："metrics" 独立岛存活并保持采样。
+        prefs.plugins.disabled_builtins.insert("media_bar".into());
+        assert!(!prefs.media_taskbar_enabled());
+        assert!(prefs.taskbar_enabled());
+        assert!(prefs.effective_taskbar_wants_metrics("primary"));
+        let mut side = None;
+        let only_metrics =
+            prefs.taskbar_islands_with_probe_stateful("primary", Some(&probe), &mut side);
+        assert_eq!(only_metrics.len(), 1);
+        assert_eq!(only_metrics[0].id, "metrics");
+        assert_eq!(only_metrics[0].anchor, Anchor::Tray);
+        assert_eq!(only_metrics[0].min_dip, 40.0);
+
+        // 4) 手动合并进 main 后：无媒体态下仍保持可见与采样；禁用插件后立即零占位且停采。
+        prefs.plugins.disabled_builtins.remove("media_bar");
+        let mut merged = prefs.taskbar_layout("primary");
+        if let Surface::Taskbar { islands } = &mut merged.surface {
+            islands[0].blocks.push(Block {
+                unit: af_components::Unit::Metrics,
+                visible: true,
+                steps: 2,
+            });
+        }
+        let merged_prefs = prefs.with_taskbar_layout("primary", Some(merged));
+        assert!(
+            merged_prefs
+                .main_blocks_for_media_state("primary", false)
+                .iter()
+                .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
+        );
+        assert!(merged_prefs.effective_taskbar_wants_metrics("primary"));
+
+        let mut disabled_prefs = merged_prefs;
+        disabled_prefs.metrics.enabled = false;
+        assert!(!disabled_prefs.metrics_plugin_enabled());
+        assert!(!disabled_prefs.effective_taskbar_wants_metrics("primary"));
+        assert!(
+            !disabled_prefs
+                .main_blocks_for_media_state("primary", false)
                 .iter()
                 .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
         );

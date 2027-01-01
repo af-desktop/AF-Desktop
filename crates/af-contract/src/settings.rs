@@ -34,6 +34,32 @@ pub struct Settings {
     pub plugins: crate::plugins::PluginSettings,
     #[serde(default)]
     pub timer: TimerSettings,
+    #[serde(default)]
+    pub metrics: MetricsSettings,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetricsSettings {
+    pub enabled: bool,
+    pub show_in_taskbar: bool,
+    pub mode: MetricsLayoutMode,
+    pub style: MetricsVisualStyle,
+    pub cycle_interval_secs: u8,
+    pub enabled_metrics: Vec<MetricKind>,
+}
+
+impl Default for MetricsSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            show_in_taskbar: true,
+            mode: MetricsLayoutMode::Cycle,
+            style: MetricsVisualStyle::Compact,
+            cycle_interval_secs: default_metrics_cycle_interval_secs(),
+            enabled_metrics: default_metrics_enabled(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -595,14 +621,6 @@ pub struct MediaBarVisualSettings {
     #[serde(default)]
     pub spectrum_ignore_endpoint_mute: bool,
     #[serde(default)]
-    pub metrics_mode: MetricsLayoutMode,
-    #[serde(default)]
-    pub metrics_style: MetricsVisualStyle,
-    #[serde(default = "default_metrics_cycle_interval_secs")]
-    pub metrics_cycle_interval_secs: u8,
-    #[serde(default = "default_metrics_enabled")]
-    pub metrics_enabled: Vec<MetricKind>,
-    #[serde(default)]
     pub hover_controls_mode: HoverControlsMode,
     #[serde(default = "default_quick_control_buttons")]
     pub quick_control_buttons: Vec<QuickControlButton>,
@@ -663,10 +681,6 @@ impl Default for MediaBarVisualSettings {
             spectrum_sensitivity: default_spectrum_sensitivity(),
             spectrum_source: SpectrumSourceMode::FollowMedia,
             spectrum_ignore_endpoint_mute: false,
-            metrics_mode: MetricsLayoutMode::Cycle,
-            metrics_style: MetricsVisualStyle::Compact,
-            metrics_cycle_interval_secs: default_metrics_cycle_interval_secs(),
-            metrics_enabled: default_metrics_enabled(),
             hover_controls_mode: HoverControlsMode::External,
             quick_control_buttons: default_quick_control_buttons(),
             full_panel_trigger: FullPanelTrigger::Click,
@@ -1074,13 +1088,11 @@ fn default_auto_width_max_dip() -> u16 {
 }
 
 /// 无媒体态下媒体控制主岛允许勾选显示的模块集合。
-pub const NO_MEDIA_ALLOWED_MAIN_UNITS: [Unit; 6] = [
+pub const NO_MEDIA_ALLOWED_MAIN_UNITS: [Unit; 4] = [
     Unit::QuickLaunch,
-    Unit::Metrics,
     Unit::AppVolume,
     Unit::InputDevice,
     Unit::OutputDevice,
-    Unit::Timer,
 ];
 
 /// 无媒体态默认主岛可见模块：仅展示快速启动小音符。
@@ -1116,6 +1128,7 @@ pub enum Scope {
     MediaAndNotifications,
     Application,
     Timer,
+    Metrics,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -1194,6 +1207,7 @@ pub struct PreferenceChanges {
     pub audio_devices: Option<crate::audio::DeviceSettings>,
     pub plugins: Option<crate::plugins::PluginSettings>,
     pub timer: Option<TimerSettings>,
+    pub metrics: Option<MetricsSettings>,
     pub desktop_cards: Option<Vec<DesktopCardPlacement>>,
     pub floating_bar: Option<FloatingBarSettings>,
 }
@@ -1213,6 +1227,7 @@ impl PreferenceChanges {
         self.audio_devices = next.audio_devices.or(self.audio_devices.take());
         self.plugins = next.plugins.or(self.plugins.take());
         self.timer = next.timer.or(self.timer.take());
+        self.metrics = next.metrics.or(self.metrics.take());
         self.desktop_cards = next.desktop_cards.or(self.desktop_cards.take());
         self.floating_bar = next.floating_bar.or(self.floating_bar.take());
     }
@@ -1239,6 +1254,7 @@ impl PreferenceChanges {
                 .then(|| after.audio_devices.clone()),
             plugins: (before.plugins != after.plugins).then(|| after.plugins.clone()),
             timer: (before.timer != after.timer).then(|| after.timer.clone()),
+            metrics: (before.metrics != after.metrics).then(|| after.metrics.clone()),
             desktop_cards: (before.display.desktop_cards != after.display.desktop_cards)
                 .then(|| after.display.desktop_cards.clone()),
             floating_bar: (before.display.floating_bar != after.display.floating_bar)
@@ -1255,6 +1271,7 @@ impl PreferenceChanges {
             || changes.audio_devices.is_some()
             || changes.plugins.is_some()
             || changes.timer.is_some()
+            || changes.metrics.is_some()
             || changes.desktop_cards.is_some()
             || changes.floating_bar.is_some())
         .then_some(changes)
@@ -1293,6 +1310,9 @@ impl PreferenceChanges {
         }
         if let Some(value) = self.timer {
             settings.timer = value;
+        }
+        if let Some(value) = self.metrics {
+            settings.metrics = value;
         }
         if let Some(value) = self.desktop_cards {
             settings.display.desktop_cards = value;
@@ -1484,13 +1504,12 @@ impl Settings {
         if !(120..=1600).contains(&min) || !(120..=1600).contains(&max) || min > max {
             return Err("Invalid auto width bounds");
         }
-        if !(2..=30).contains(&self.components.media_bar.metrics_cycle_interval_secs) {
+        if !(2..=30).contains(&self.metrics.cycle_interval_secs) {
             return Err("Invalid metrics cycle interval");
         }
         let mut seen_metrics = HashSet::new();
-        self.components
-            .media_bar
-            .metrics_enabled
+        self.metrics
+            .enabled_metrics
             .retain(|kind| seen_metrics.insert(*kind));
         let mut seen_quick_buttons = HashSet::new();
         self.components
@@ -1583,6 +1602,9 @@ impl Settings {
             }
             Scope::Timer => {
                 self.timer = defaults.timer;
+            }
+            Scope::Metrics => {
+                self.metrics = defaults.metrics;
             }
         }
     }

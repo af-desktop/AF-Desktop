@@ -130,6 +130,17 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             permissions: Vec::new(),
         },
         PluginManifest {
+            id: "metrics".into(),
+            name_zh: "性能监控".into(),
+            description_zh: "在任务栏独立展示 CPU、内存、GPU、进程内存与网络实时状态。".into(),
+            version: "2.0.0".into(),
+            protocol_version: 1,
+            category: PluginCategory::Productivity,
+            builtin_default: false,
+            entry: None,
+            permissions: Vec::new(),
+        },
+        PluginManifest {
             id: "floating_bar".into(),
             name_zh: "桌面悬浮媒体条".into(),
             description_zh: "支持贴边吸附与横竖排切换的独立悬浮媒体条。".into(),
@@ -195,7 +206,7 @@ mod tests {
     fn default_catalog_resolves_builtin_media_enabled_and_others_not_installed() {
         let settings = PluginSettings::default();
         let catalog = builtin_catalog();
-        assert_eq!(catalog.len(), 8);
+        assert_eq!(catalog.len(), 9);
 
         for manifest in &catalog {
             assert_eq!(manifest.protocol_version, 1);
@@ -300,5 +311,29 @@ mod tests {
         assert_eq!(decoded, entry);
 
         assert!(serde_json::from_str::<PluginSettings>(r#"{"extra":true}"#).is_err());
+
+        let metrics = catalog
+            .iter()
+            .find(|item| item.id == "metrics")
+            .expect("metrics manifest");
+        assert!(!metrics.builtin_default);
+        assert_eq!(metrics.category, PluginCategory::Productivity);
+        assert_eq!(metrics.entry, None);
+        assert_eq!(
+            settings.resolve_state(metrics),
+            PluginInstallState::NotInstalled
+        );
+        settings.set_state(metrics, true, true);
+        assert_eq!(settings.resolve_state(metrics), PluginInstallState::Enabled);
+        settings.set_state(metrics, true, false);
+        assert_eq!(
+            settings.resolve_state(metrics),
+            PluginInstallState::InstalledDisabled
+        );
+        settings.set_state(metrics, false, false);
+        assert_eq!(
+            settings.resolve_state(metrics),
+            PluginInstallState::NotInstalled
+        );
     }
 }

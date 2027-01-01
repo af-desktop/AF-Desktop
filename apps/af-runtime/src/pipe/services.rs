@@ -144,6 +144,23 @@ impl Services {
         settings.application.plugins_enabled && !self.force_plugins_disabled
     }
 
+    pub(super) fn metrics_plugin_enabled(&self, settings: &Settings) -> bool {
+        let state = af_contract::plugins::builtin_catalog()
+            .into_iter()
+            .find(|manifest| manifest.id == "metrics")
+            .map(|manifest| settings.plugins.resolve_state(&manifest));
+        self.effective_plugins_enabled(settings)
+            && (settings.metrics.enabled
+                || state == Some(af_contract::plugins::PluginInstallState::Enabled))
+            && !matches!(
+                state,
+                Some(
+                    af_contract::plugins::PluginInstallState::InstalledDisabled
+                        | af_contract::plugins::PluginInstallState::Quarantined
+                )
+            )
+    }
+
     pub(super) fn timer_now(&self) -> (u64, i64) {
         let mono_ms = u64::try_from(self.timer_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
         let unix_ms = SystemTime::now()
@@ -273,11 +290,13 @@ impl Services {
                 }),
             );
 
-            // 2) 共享性能指标：0 订阅或非活跃生命周期自动停采并释放 PDH GPU 查询。
+            // 2) 共享性能指标：插件未启用、0 订阅或非活跃生命周期自动停采并释放 PDH GPU 查询。
+            let settings = self.settings_changes.borrow().clone();
+            let metrics_allowed = self.metrics_plugin_enabled(&settings);
             let hub_for_metrics = hub.clone();
             let instance_owned = instance_id.to_owned();
             self.metrics.reconcile_stream(
-                active && demand.metrics_count > 0,
+                active && metrics_allowed && demand.metrics_count > 0,
                 demand.metrics_gpu,
                 Arc::new(move |snapshot| {
                     hub_for_metrics
@@ -756,6 +775,65 @@ mod tests {
             resolve_spectrum_configs(false, &endpoint_and_media, Some("cloudmusic"), true, true)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn metrics_plugin_enabled_gates_zero_sampling_states() {
+        use af_contract::{identity, plugins::builtin_catalog, settings::Settings};
+        use af_diagnostics::Log;
+
+        use super::Services;
+        use crate::{
+            diagnostics::home::service::Service as Home,
+            lyrics::{OnlineSources, service::Service as LyricsService},
+            settings::store::Store as SettingsStore,
+            update::service::Service as Update,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings_store = SettingsStore::open(dir.path().to_path_buf()).unwrap();
+        let log = Log::new(dir.path().join(identity::LOGS_SUBDIR));
+        let lyrics = LyricsService::new(Vec::new(), OnlineSources::default()).unwrap();
+        let mut services = Services::new(
+            lyrics,
+            (false, false, false),
+            settings_store,
+            log,
+            Home::load(dir.path()),
+            Update::new(dir.path(), None),
+        );
+        let manifest = builtin_catalog()
+            .into_iter()
+            .find(|m| m.id == "metrics")
+            .expect("metrics manifest");
+
+        // 默认 NotInstalled：零指标采样。
+        let mut settings = Settings::default();
+        assert!(!services.metrics_plugin_enabled(&settings));
+
+        // 安装并启用：放行采样。
+        settings.plugins.set_state(&manifest, true, true);
+        settings.metrics.enabled = true;
+        assert!(services.metrics_plugin_enabled(&settings));
+
+        // 禁用插件：立即停采。
+        settings.plugins.set_state(&manifest, true, false);
+        settings.metrics.enabled = false;
+        assert!(!services.metrics_plugin_enabled(&settings));
+
+        // 即使 metrics.enabled 为 true，若 plugins 状态为 InstalledDisabled 仍禁止采样。
+        settings.metrics.enabled = true;
+        assert!(!services.metrics_plugin_enabled(&settings));
+
+        // 恢复启用后关闭全局插件总开关：禁止采样。
+        settings.plugins.set_state(&manifest, true, true);
+        settings.application.plugins_enabled = false;
+        assert!(!services.metrics_plugin_enabled(&settings));
+
+        // 安全模式强制禁用插件：禁止采样。
+        settings.application.plugins_enabled = true;
+        services.force_plugins_disabled = true;
+        assert!(!services.metrics_plugin_enabled(&settings));
     }
 
     #[tokio::test]
