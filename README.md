@@ -6,7 +6,9 @@
 
 # AF-Desktop
 
-实用主义的 Windows 11 桌面工具（原 AF Media Bar），专注真正用得上的桌面组件。
+轻量、有创意的 Windows 原生任务栏与桌面组件（原 AF Media Bar）
+
+零注入 · 注重实用，按需安装媒体歌词、计时器、系统监控等扩展。
 
 <p>
   <a href="https://github.com/af-desktop/AF-Desktop/releases"><img src="https://img.shields.io/badge/v2.0.0-%E5%8D%B3%E5%B0%86%E5%8F%91%E5%B8%83-f59e0b?style=flat-square" alt="v2.0.0 即将发布"></a>
@@ -16,7 +18,7 @@
   <a href="https://github.com/af-desktop/AF-Desktop/stargazers"><img src="https://img.shields.io/github/stars/af-desktop/AF-Desktop?style=flat-square&amp;label=Stars&amp;color=gold" alt="Stars"></a>
   <a href="https://github.com/af-desktop/AF-Desktop/forks"><img src="https://img.shields.io/github/forks/af-desktop/AF-Desktop?style=flat-square&amp;label=Forks" alt="Forks"></a>
   <a href="https://github.com/af-desktop/AF-Desktop/graphs/contributors"><img src="https://img.shields.io/github/contributors/af-desktop/AF-Desktop?style=flat-square&amp;label=%E8%B4%A1%E7%8C%AE%E8%80%85" alt="贡献者"></a>
-  <img src="https://img.shields.io/badge/Windows%2011-x64-0078d4?style=flat-square" alt="Windows 11 x64">
+  <img src="https://img.shields.io/badge/Windows%2011%20%7C%20Win10%20%E9%80%82%E9%85%8D%E4%B8%AD-x64-0078d4?style=flat-square" alt="Windows 11 | Win10 适配中 x64">
 </p>
 
 简体中文 · [English](README.en-US.md)
@@ -32,10 +34,10 @@
 
 ## 核心能力
 
-- **任务栏媒体控制与歌词**：在任务栏或桌面直接听歌、切歌、控音，支持逐字歌词、音频频谱与系统性能监控。
+- **任务栏媒体控制与歌词**：在任务栏或桌面直接听歌、切歌、控音，支持逐字歌词与音频频谱。
 - **独立双形态计时器**：支持倒计时、番茄钟与正计时，可单独常驻任务栏或以桌面卡片形态独立运行。
-- **零注入单文件轻巧运行**：单文件运行，不注入也不替换原生任务栏，静止与完全遮挡时零额外绘制。
-- **原生 Win11 质感**：自动贴合系统深浅色与磨砂材质，支持任务栏多岛自由拆合、多屏与高分屏自适应。
+- **按需扩展与系统监控**：支持独立系统性能监控等按需插件，未启用零后台占用，任务栏多岛自由拆合。
+- **零注入单文件原生体验**：单文件运行，不注入也不替换原生任务栏，自动贴合系统深浅色与磨砂材质，静止与完全遮挡时零额外绘制。
 
 ## 运行演示
 

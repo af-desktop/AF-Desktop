@@ -6,7 +6,9 @@
 
 # AF-Desktop
 
-A pragmatic Windows 11 desktop utility (formerly AF Media Bar), focused on truly useful desktop components.
+Lightweight, expressive native taskbar & desktop widgets for Windows *(formerly AF Media Bar)*
+
+Zero-injection · Practical at the core — install media & lyrics, timers, system monitors, and more on demand.
 
 <p>
   <a href="https://github.com/af-desktop/AF-Desktop/releases"><img src="https://img.shields.io/badge/v2.0.0-Coming%20Soon-f59e0b?style=flat-square" alt="v2.0.0 Coming Soon"></a>
@@ -16,7 +18,7 @@ A pragmatic Windows 11 desktop utility (formerly AF Media Bar), focused on truly
   <a href="https://github.com/af-desktop/AF-Desktop/stargazers"><img src="https://img.shields.io/github/stars/af-desktop/AF-Desktop?style=flat-square&amp;label=Stars&amp;color=gold" alt="Stars"></a>
   <a href="https://github.com/af-desktop/AF-Desktop/forks"><img src="https://img.shields.io/github/forks/af-desktop/AF-Desktop?style=flat-square&amp;label=Forks" alt="Forks"></a>
   <a href="https://github.com/af-desktop/AF-Desktop/graphs/contributors"><img src="https://img.shields.io/github/contributors/af-desktop/AF-Desktop?style=flat-square&amp;label=Contributors" alt="Contributors"></a>
-  <img src="https://img.shields.io/badge/Windows%2011-x64-0078d4?style=flat-square" alt="Windows 11 x64">
+  <img src="https://img.shields.io/badge/Windows%2011%20%7C%20Win10%20Planned-x64-0078d4?style=flat-square" alt="Windows 11 | Win10 Planned x64">
 </p>
 
 [简体中文](README.md) · English
@@ -32,10 +34,10 @@ A pragmatic Windows 11 desktop utility (formerly AF Media Bar), focused on truly
 
 ## Features
 
-- **Taskbar Media Controls & Lyrics**: Play, control volume, follow word-by-word lyrics, view audio spectrums, and monitor system stats right from your taskbar or desktop.
+- **Taskbar Media Controls & Lyrics**: Play, control volume, follow word-by-word lyrics, and view audio spectrums right from your taskbar or desktop.
 - **Standalone Dual-Form Timer**: Countdown, Pomodoro, and stopwatch modes that live independently on the taskbar or as a desktop card.
-- **Zero-Injection Single-File Footprint**: Runs as a single executable without replacing or injecting into the native taskbar, doing zero extra drawing when idle or fully occluded.
-- **Native Windows 11 Craft**: Automatically follows system light/dark themes and frosted materials, with detachable multi-island taskbar layouts and multi-monitor support.
+- **On-Demand Extensions & System Monitor**: Install modular plugins like the standalone system monitor only when needed—zero background overhead when disabled, with detachable multi-island taskbar layouts.
+- **Zero-Injection Single-File Native Craft**: Runs as a single executable without replacing or injecting into the native taskbar, automatically following system themes and frosted materials with zero extra drawing when idle or fully occluded.
 
 ## Demo
 
