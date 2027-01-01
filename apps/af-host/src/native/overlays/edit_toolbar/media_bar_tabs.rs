@@ -1,24 +1,24 @@
-//! 媒体栏内联编辑条 6 个标签页渲染与预设枚举表（严格每页 ≤ 2 行，宽度 ≤ 640 DIP）。
+//! 媒体栏内联编辑浮卡前 3 个标签页（`模块 / 布局 / 外观`）与共享整齐表单控件构建器（零缩写完整中文）。
 
 use std::time::Instant;
 
 use af_contract::notifications::Anchor as NotifyAnchor;
 use af_contract::settings::{
-    AccentSource, BlurredCoverStyle, CoverHoverMode, CoverProgressMode, FrostTint,
-    HoverControlsMode, LyricFillStyle, LyricHighlightGranularity, LyricMotionStyle,
-    LyricWordEffect, QuickControlButton, SpectrumColorMode, SpectrumSourceMode, SpectrumStyle,
+    BlurredCoverStyle, CoverHoverMode, CoverProgressMode, FrostTint, HoverControlsMode,
+    LyricFillStyle, LyricHighlightGranularity, LyricMotionStyle, LyricWordEffect,
+    PluginAccentOverride, QuickControlButton, SpectrumColorMode, SpectrumSourceMode, SpectrumStyle,
     SurfaceMode, TaskbarPlacementMode, TextAlignMode, TextLayoutMode,
 };
 use af_skin::{
     ACCENT_SWATCH_HEXES, BuiltinSkinId, FOLLOW_SYSTEM_ID, FontWeight, LEGACY_DARK_ID,
-    LEGACY_LIGHT_ID, Skin,
+    LEGACY_LIGHT_ID, Skin, TextSize,
 };
 use af_widgets::ui::{
     ColorSwatchRow, CompactSlider, CyclePart, CycleSelector, Element, SegmentedGroup, ToggleChip,
-    ValuePulse, div, subtle_button, toolbar_v_divider,
+    ValuePulse, div, form_row, form_sub_panel, form_sub_row, ghost_action_button, h_divider, text,
 };
 
-use super::{EditModulesScope, EditToolbarHit, EditToolbarState, EditUnitToggle};
+use super::{EditModulesScope, EditToolbarHit, EditToolbarState, EditUnitToggle, PluginAccentMode};
 
 #[derive(Clone, Copy)]
 pub(super) struct ToolbarPulses<'a> {
@@ -46,9 +46,6 @@ pub(super) fn cycle_part_for(
 ) -> Option<CyclePart> {
     hit.filter(|&h| matches_fn(h)).and_then(|h| h.cycle_part())
 }
-
-pub(super) const COMPACT_ROW_GAP_DIP: f32 = 3.0;
-pub(super) const TIGHT_ROW_GAP_DIP: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(in crate::native) enum EditThemePreset {
@@ -106,75 +103,81 @@ impl EditIconPack {
 }
 
 const THEME_PRESETS: [(EditThemePreset, &str); 4] = [
-    (EditThemePreset::FollowSystem, "跟随"),
-    (EditThemePreset::Dark, "深"),
-    (EditThemePreset::Light, "浅"),
-    (EditThemePreset::HighContrast, "高对"),
+    (EditThemePreset::FollowSystem, "跟随系统"),
+    (EditThemePreset::Dark, "深色"),
+    (EditThemePreset::Light, "浅色"),
+    (EditThemePreset::HighContrast, "高对比"),
 ];
 const ICON_PACK_PRESETS: [(EditIconPack, &str); 3] = [
-    (EditIconPack::FluentRegular, "线"),
-    (EditIconPack::FluentFilled, "面"),
+    (EditIconPack::FluentRegular, "线框"),
+    (EditIconPack::FluentFilled, "实心"),
     (EditIconPack::Lucide, "Lucide"),
 ];
-pub(super) const FONT_PRESETS: [(Option<&'static str>, &str); 5] = [
-    (None, "默认"),
-    (Some("Microsoft YaHei UI"), "雅黑"),
-    (Some("Segoe UI Variable"), "Segoe"),
-    (Some("Sarasa UI SC"), "更纱"),
-    (Some("LXGW WenKai"), "霞鹜"),
+pub(super) const PLUGIN_ACCENT_OPTIONS: [(PluginAccentMode, &str); 4] = [
+    (PluginAccentMode::FollowGlobal, "跟随全局"),
+    (PluginAccentMode::System, "系统色"),
+    (PluginAccentMode::FromCover, "封面取色"),
+    (PluginAccentMode::Custom, "自定义"),
 ];
-pub(super) const FONT_WEIGHT_PRESETS: [u16; 4] = [
-    FontWeight::Regular.as_u16(),
-    FontWeight::Medium.as_u16(),
-    FontWeight::Semibold.as_u16(),
-    FontWeight::Bold.as_u16(),
+pub(super) const FONT_PRESETS: [(Option<&'static str>, &str); 5] = [
+    (None, "系统默认"),
+    (Some("Microsoft YaHei UI"), "微软雅黑 UI"),
+    (Some("Segoe UI Variable"), "Segoe UI"),
+    (Some("Sarasa UI SC"), "更纱黑体"),
+    (Some("LXGW WenKai"), "霞鹜文楷"),
+];
+pub(super) const FONT_WEIGHT_PRESETS: [(u16, &str); 4] = [
+    (FontWeight::Regular.as_u16(), "400 常规"),
+    (FontWeight::Medium.as_u16(), "500 中等"),
+    (FontWeight::Semibold.as_u16(), "600 半粗"),
+    (FontWeight::Bold.as_u16(), "700 粗体"),
 ];
 pub(super) const LYRIC_PRESETS: [(LyricWordEffect, &str); 5] = [
-    (LyricWordEffect::Sweep, "扫字"),
-    (LyricWordEffect::Feather, "羽化"),
-    (LyricWordEffect::SpringLift, "轻浮"),
-    (LyricWordEffect::LuminousGlow, "辉光"),
-    (LyricWordEffect::FocusDepth, "景深"),
+    (LyricWordEffect::Sweep, "经典扫光"),
+    (LyricWordEffect::Feather, "柔和羽化"),
+    (LyricWordEffect::SpringLift, "弹簧上浮"),
+    (LyricWordEffect::LuminousGlow, "星芒流光"),
+    (LyricWordEffect::FocusDepth, "景深柔焦"),
 ];
 pub(super) const SPECTRUM_STYLE_PRESETS: [(SpectrumStyle, &str); 9] = [
-    (SpectrumStyle::Bars, "柱状"),
-    (SpectrumStyle::Area, "面积"),
-    (SpectrumStyle::Waveform, "波形"),
-    (SpectrumStyle::MirroredBars, "镜像"),
-    (SpectrumStyle::Dots, "点阵"),
-    (SpectrumStyle::SiriWave, "Siri波"),
-    (SpectrumStyle::SegmentShadow, "段影"),
-    (SpectrumStyle::MatrixLed, "LED阵"),
-    (SpectrumStyle::VfdMeter, "VFD表"),
+    (SpectrumStyle::Bars, "经典柱状"),
+    (SpectrumStyle::Area, "面积填充"),
+    (SpectrumStyle::Waveform, "示波波形"),
+    (SpectrumStyle::MirroredBars, "对称镜像"),
+    (SpectrumStyle::Dots, "律动圆点"),
+    (SpectrumStyle::SiriWave, "流光波浪 (SiriWave)"),
+    (SpectrumStyle::SegmentShadow, "分段残影"),
+    (SpectrumStyle::MatrixLed, "点阵 LED"),
+    (SpectrumStyle::VfdMeter, "复古 VFD"),
 ];
 pub(super) const ANCHOR_PRESETS: [(NotifyAnchor, &str); 6] = [
-    (NotifyAnchor::BottomLeft, "左下"),
-    (NotifyAnchor::TopLeft, "左上"),
-    (NotifyAnchor::TopCenter, "顶中"),
-    (NotifyAnchor::TopRight, "右上"),
-    (NotifyAnchor::BottomCenter, "底中"),
-    (NotifyAnchor::BottomRight, "右下"),
+    (NotifyAnchor::TopCenter, "顶部居中"),
+    (NotifyAnchor::TopLeft, "顶部靠左"),
+    (NotifyAnchor::TopRight, "顶部靠右"),
+    (NotifyAnchor::BottomCenter, "底部居中"),
+    (NotifyAnchor::BottomLeft, "底部靠左"),
+    (NotifyAnchor::BottomRight, "底部靠右"),
 ];
 const PLACEMENT_OPTIONS: [(TaskbarPlacementMode, &str); 4] = [
-    (TaskbarPlacementMode::Auto, "自动"),
-    (TaskbarPlacementMode::Left, "左"),
-    (TaskbarPlacementMode::CenterAdjacent, "中"),
-    (TaskbarPlacementMode::Right, "右"),
+    (TaskbarPlacementMode::Auto, "自动避让"),
+    (TaskbarPlacementMode::Left, "靠左"),
+    (TaskbarPlacementMode::CenterAdjacent, "居中旁"),
+    (TaskbarPlacementMode::Right, "靠右"),
 ];
 const TEXT_LAYOUT_OPTIONS: [(TextLayoutMode, &str); 3] = [
-    (TextLayoutMode::TwoLineAdaptive, "自适应"),
-    (TextLayoutMode::SingleLine, "单行"),
-    (TextLayoutMode::TwoLineCenter, "居中"),
+    (TextLayoutMode::TwoLineAdaptive, "双行自适应"),
+    (TextLayoutMode::SingleLine, "单行紧凑"),
+    (TextLayoutMode::TwoLineCenter, "双行居中"),
 ];
 const TEXT_ALIGN_OPTIONS: [(TextAlignMode, &str); 3] = [
-    (TextAlignMode::Left, "左"),
-    (TextAlignMode::Center, "中"),
-    (TextAlignMode::Right, "右"),
+    (TextAlignMode::Left, "左对齐"),
+    (TextAlignMode::Center, "居中"),
+    (TextAlignMode::Right, "右对齐"),
 ];
 const COVER_PROGRESS_OPTIONS: [(CoverProgressMode, &str); 3] = [
-    (CoverProgressMode::None, "无"),
-    (CoverProgressMode::Line, "线"),
-    (CoverProgressMode::Fill, "填"),
+    (CoverProgressMode::None, "关闭"),
+    (CoverProgressMode::Line, "底部细线"),
+    (CoverProgressMode::Fill, "柔和填充"),
 ];
 const SURFACE_MODE_OPTIONS: [(SurfaceMode, &str); 2] = [
     (SurfaceMode::Transparent, "透明"),
@@ -182,51 +185,46 @@ const SURFACE_MODE_OPTIONS: [(SurfaceMode, &str); 2] = [
 ];
 const FROST_TINT_OPTIONS: [(FrostTint, &str); 3] = [
     (FrostTint::Neutral, "中性"),
-    (FrostTint::Cool, "冷"),
-    (FrostTint::Warm, "暖"),
+    (FrostTint::Cool, "冷调"),
+    (FrostTint::Warm, "暖调"),
 ];
 const COVER_STYLE_OPTIONS: [(BlurredCoverStyle, &str); 2] = [
-    (BlurredCoverStyle::AmbientMesh, "流光"),
-    (BlurredCoverStyle::CrispEdge, "清晰"),
-];
-const ACCENT_SOURCE_OPTIONS: [(AccentSource, &str); 3] = [
-    (AccentSource::System, "系统"),
-    (AccentSource::FromCover, "封面"),
-    (AccentSource::Custom, "自定"),
+    (BlurredCoverStyle::AmbientMesh, "环境流光"),
+    (BlurredCoverStyle::CrispEdge, "清晰边缘"),
 ];
 pub(super) const LYRIC_GRANULARITY_OPTIONS: [(LyricHighlightGranularity, &str); 3] = [
-    (LyricHighlightGranularity::Char, "字"),
-    (LyricHighlightGranularity::Word, "词"),
-    (LyricHighlightGranularity::Line, "行"),
+    (LyricHighlightGranularity::Char, "逐字"),
+    (LyricHighlightGranularity::Word, "逐词"),
+    (LyricHighlightGranularity::Line, "整行"),
 ];
 pub(super) const LYRIC_FILL_OPTIONS: [(LyricFillStyle, &str); 3] = [
-    (LyricFillStyle::SharpSweep, "锐"),
-    (LyricFillStyle::SoftFeather, "羽"),
-    (LyricFillStyle::WordFade, "淡"),
+    (LyricFillStyle::SharpSweep, "锐利扫光"),
+    (LyricFillStyle::SoftFeather, "柔和羽化"),
+    (LyricFillStyle::WordFade, "逐词淡入"),
 ];
 pub(super) const LYRIC_MOTION_OPTIONS: [(LyricMotionStyle, &str); 3] = [
-    (LyricMotionStyle::None, "无"),
-    (LyricMotionStyle::SpringLift, "浮"),
-    (LyricMotionStyle::GentleScale, "放"),
+    (LyricMotionStyle::None, "关闭"),
+    (LyricMotionStyle::SpringLift, "弹簧上浮"),
+    (LyricMotionStyle::GentleScale, "轻微缩放"),
 ];
 pub(super) const SPECTRUM_COLOR_OPTIONS: [(SpectrumColorMode, &str); 2] = [
-    (SpectrumColorMode::Accent, "强调"),
-    (SpectrumColorMode::Monochrome, "单色"),
+    (SpectrumColorMode::Accent, "跟随强调色"),
+    (SpectrumColorMode::Monochrome, "极简单色"),
 ];
 pub(super) const SPECTRUM_SOURCE_OPTIONS: [(SpectrumSourceMode, &str); 3] = [
-    (SpectrumSourceMode::FollowMedia, "跟随"),
-    (SpectrumSourceMode::MediaApplication, "应用"),
-    (SpectrumSourceMode::AllApplications, "全局"),
+    (SpectrumSourceMode::FollowMedia, "跟随媒体"),
+    (SpectrumSourceMode::MediaApplication, "媒体进程"),
+    (SpectrumSourceMode::AllApplications, "全部声音"),
 ];
 pub(super) const HOVER_MODE_OPTIONS: [(HoverControlsMode, &str); 3] = [
-    (HoverControlsMode::External, "栏外"),
-    (HoverControlsMode::InlineBlur, "栏内"),
-    (HoverControlsMode::Off, "关"),
+    (HoverControlsMode::External, "栏外悬浮条"),
+    (HoverControlsMode::InlineBlur, "栏内虚化"),
+    (HoverControlsMode::Off, "关闭"),
 ];
 pub(super) const COVER_HOVER_OPTIONS: [(CoverHoverMode, &str); 3] = [
-    (CoverHoverMode::Zoom, "放大"),
-    (CoverHoverMode::Preview, "预览"),
-    (CoverHoverMode::None, "无"),
+    (CoverHoverMode::Zoom, "缩放微动"),
+    (CoverHoverMode::Preview, "浮光预览"),
+    (CoverHoverMode::None, "关闭"),
 ];
 pub(super) const QUICK_CONTROL_OPTIONS: [(QuickControlButton, &str); 7] = [
     (QuickControlButton::Previous, "上一曲"),
@@ -252,7 +250,7 @@ pub(super) fn font_family_index(family: Option<&str>) -> usize {
 pub(super) fn font_weight_index(weight: u16) -> usize {
     FONT_WEIGHT_PRESETS
         .iter()
-        .position(|&w| w == weight)
+        .position(|&(w, _)| w == weight)
         .unwrap_or(1)
 }
 pub(super) fn lyric_preset_index(st: &EditToolbarState) -> Option<usize> {
@@ -290,13 +288,11 @@ pub(super) fn chip(
         .disabled(disabled)
         .hovered(hovered == Some(hit))
         .pressed(pressed == Some(hit))
-        .compact(true)
         .build(skin)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn seg<T: Copy + Eq>(
-    label: Option<&'static str>,
+/// 等宽铺满表单控件列的分段单选组（Win11 柔光高光胶囊）。
+pub(super) fn seg_full<T: Copy + Eq>(
     options: &[(T, &'static str)],
     current: T,
     make_hit: impl Fn(T) -> EditToolbarHit,
@@ -304,14 +300,11 @@ pub(super) fn seg<T: Copy + Eq>(
     pressed: Option<EditToolbarHit>,
     skin: &Skin,
 ) -> Element<EditToolbarHit> {
-    let mut g = SegmentedGroup::new();
-    if let Some(l) = label {
-        g = g.label(l);
-    }
-    for &(val, text) in options {
+    let mut g = SegmentedGroup::new().stretch(true);
+    for &(val, label) in options {
         let hit = make_hit(val);
         g = g.item(
-            text,
+            label,
             hit,
             current == val,
             hovered == Some(hit),
@@ -321,30 +314,28 @@ pub(super) fn seg<T: Copy + Eq>(
     g.build(skin)
 }
 
+/// 铺满表单控件列的独立舒展横轨滑块。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn slider(
+pub(super) fn slider_full(
     hit: EditToolbarHit,
-    label: &'static str,
     value_text: String,
     value: i32,
     range: (i32, i32),
-    width_dip: f32,
     hovered: Option<EditToolbarHit>,
     pressed: Option<EditToolbarHit>,
     pulses: Option<ToolbarPulses<'_>>,
     skin: &Skin,
 ) -> Element<EditToolbarHit> {
-    CompactSlider::new(hit, label, value_text, value, range.0, range.1)
-        .width_dip(width_dip)
+    CompactSlider::new(hit, "", value_text, value, range.0, range.1)
+        .full_width(true)
         .hovered(hovered == Some(hit))
         .dragging(pressed == Some(hit))
         .pulse(pulse_intensity(pulses, hit))
         .build(skin)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn cycle(
-    prefix: Option<&'static str>,
+/// 铺满表单控件列的纯单色矢量箭头循环选择器。
+pub(super) fn cycle_full(
     current: &str,
     make_hit: impl Fn(CyclePart) -> EditToolbarHit,
     hovered: Option<EditToolbarHit>,
@@ -354,19 +345,17 @@ pub(super) fn cycle(
 ) -> Element<EditToolbarHit> {
     let body = make_hit(CyclePart::Body);
     let matches = |h: EditToolbarHit| h.canonical_key() == body;
-    let mut c = CycleSelector::new(
+    CycleSelector::new(
         current,
         make_hit(CyclePart::Prev),
         body,
         make_hit(CyclePart::Next),
     )
+    .full_width(true)
     .hovered(cycle_part_for(hovered, matches))
     .pressed(cycle_part_for(pressed, matches))
-    .pulse(pulse_intensity(pulses, body));
-    if let Some(p) = prefix {
-        c = c.prefix(p);
-    }
-    c.build(skin)
+    .pulse(pulse_intensity(pulses, body))
+    .build(skin)
 }
 
 pub(super) fn swatch_row(
@@ -377,7 +366,7 @@ pub(super) fn swatch_row(
     skin: &Skin,
 ) -> Element<EditToolbarHit> {
     let mut row = ColorSwatchRow::new();
-    for (idx, hex) in hexes.iter().take(6).enumerate() {
+    for (idx, hex) in hexes.iter().enumerate() {
         let hit = make_hit(idx as u8);
         row = row.swatch_hex(
             hex,
@@ -390,37 +379,77 @@ pub(super) fn swatch_row(
     row.build(skin)
 }
 
-/// 1) `模块`：有媒体态 2 行（10 枚模块），无媒体态 1 行（4 枚模块）。
+/// 三插件共享的「独立配色」行 + 条件「预设色板」缩进子面板构建器。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn append_plugin_accent_rows(
+    rows: &mut Vec<Element<EditToolbarHit>>,
+    label: &str,
+    current: &PluginAccentOverride,
+    make_mode_hit: impl Fn(PluginAccentMode) -> EditToolbarHit,
+    make_swatch_hit: impl Fn(u8) -> EditToolbarHit,
+    hov: Option<EditToolbarHit>,
+    prs: Option<EditToolbarHit>,
+    skin: &Skin,
+) {
+    let mode = PluginAccentMode::from_override(current);
+    rows.push(form_row(
+        label,
+        seg_full(&PLUGIN_ACCENT_OPTIONS, mode, make_mode_hit, hov, prs, skin),
+        skin,
+    ));
+    if mode == PluginAccentMode::Custom {
+        let swatches = swatch_row(
+            &ACCENT_SWATCH_HEXES,
+            current.custom_hex(),
+            make_swatch_hit,
+            hov,
+            skin,
+        );
+        rows.push(form_sub_panel(
+            vec![form_sub_row("预设色板", swatches, skin)],
+            skin,
+        ));
+    }
+}
+
+pub(super) fn chips_wrap(items: Vec<Element<EditToolbarHit>>) -> Element<EditToolbarHit> {
+    div()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .gap(5.0)
+        .children(items)
+}
+
+/// 1) `模块`：生效状态 + 可换行完整中文模块芯片。
 pub(super) fn build_modules_rows(
     st: &EditToolbarState,
     hov: Option<EditToolbarHit>,
     prs: Option<EditToolbarHit>,
     skin: &Skin,
 ) -> Vec<Element<EditToolbarHit>> {
-    let gap = skin.spacing.xs_dip;
     let scope_opts = [
-        (EditModulesScope::HasMedia, "有媒体"),
-        (EditModulesScope::NoMedia, "无媒体"),
+        (EditModulesScope::HasMedia, "有媒体播放"),
+        (EditModulesScope::NoMedia, "无媒体待机"),
     ];
-    let scope = seg(
-        None,
-        &scope_opts,
-        st.modules_scope,
-        EditToolbarHit::ModulesScope,
-        hov,
-        prs,
+    let scope_row = form_row(
+        "生效状态",
+        seg_full(
+            &scope_opts,
+            st.modules_scope,
+            EditToolbarHit::ModulesScope,
+            hov,
+            prs,
+            skin,
+        ),
         skin,
     );
-    match st.modules_scope {
-        EditModulesScope::HasMedia => {
-            let mut r1 = div()
-                .flex_row()
-                .items_center()
-                .gap(gap)
-                .child(scope)
-                .child(toolbar_v_divider(skin));
-            for &t in &EditUnitToggle::ALL[..5] {
-                r1 = r1.child(chip(
+    let chips = match st.modules_scope {
+        EditModulesScope::HasMedia => EditUnitToggle::ALL
+            .iter()
+            .map(|&t| {
+                chip(
                     t.label_zh(),
                     EditToolbarHit::Toggle(t),
                     st.is_visible(t),
@@ -428,31 +457,13 @@ pub(super) fn build_modules_rows(
                     hov,
                     prs,
                     skin,
-                ));
-            }
-            let mut r2 = div().flex_row().items_center().gap(gap);
-            for &t in &EditUnitToggle::ALL[5..] {
-                r2 = r2.child(chip(
-                    t.label_zh(),
-                    EditToolbarHit::Toggle(t),
-                    st.is_visible(t),
-                    !st.can_toggle(t),
-                    hov,
-                    prs,
-                    skin,
-                ));
-            }
-            vec![r1, r2]
-        }
-        EditModulesScope::NoMedia => {
-            let mut r1 = div()
-                .flex_row()
-                .items_center()
-                .gap(gap)
-                .child(scope)
-                .child(toolbar_v_divider(skin));
-            for &t in &EditUnitToggle::NO_MEDIA_ALL {
-                r1 = r1.child(chip(
+                )
+            })
+            .collect(),
+        EditModulesScope::NoMedia => EditUnitToggle::NO_MEDIA_ALL
+            .iter()
+            .map(|&t| {
+                chip(
                     t.label_zh(),
                     EditToolbarHit::NoMediaToggle(t),
                     st.is_no_media_visible(t),
@@ -460,14 +471,14 @@ pub(super) fn build_modules_rows(
                     hov,
                     prs,
                     skin,
-                ));
-            }
-            vec![r1]
-        }
-    }
+                )
+            })
+            .collect(),
+    };
+    vec![scope_row, form_row("显示模块", chips_wrap(chips), skin)]
 }
 
-/// 2) `布局`（2 行）。
+/// 2) `布局`：位置对齐、宽度模式（含条件最小/最大宽子面板）、曲目排布、文字对齐、封面进度与恢复默认。
 pub(super) fn build_layout_rows(
     st: &EditToolbarState,
     hov: Option<EditToolbarHit>,
@@ -475,116 +486,141 @@ pub(super) fn build_layout_rows(
     pul: Option<ToolbarPulses<'_>>,
     skin: &Skin,
 ) -> Vec<Element<EditToolbarHit>> {
-    let gap = skin.spacing.xs_dip;
-    let mut r1 = div()
-        .flex_row()
-        .items_center()
-        .gap(gap)
-        .child(seg(
-            Some("对齐"),
-            &PLACEMENT_OPTIONS,
-            st.placement,
-            EditToolbarHit::Placement,
-            hov,
-            prs,
+    let mut rows = vec![
+        form_row(
+            "位置对齐",
+            seg_full(
+                &PLACEMENT_OPTIONS,
+                st.placement,
+                EditToolbarHit::Placement,
+                hov,
+                prs,
+                skin,
+            ),
             skin,
-        ))
-        .child(chip(
-            "自动宽",
-            EditToolbarHit::AutoWidth,
-            st.auto_width,
-            false,
-            hov,
-            prs,
+        ),
+        form_row(
+            "宽度模式",
+            chips_wrap(vec![
+                chip(
+                    "自动伸缩宽度",
+                    EditToolbarHit::AutoWidth,
+                    st.auto_width,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "跑马灯滚动",
+                    EditToolbarHit::MarqueeEnabled,
+                    st.marquee_enabled,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "紧凑封面",
+                    EditToolbarHit::CoverCompact,
+                    st.cover_compact,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+            ]),
+            skin,
+        ),
+    ];
+
+    if st.auto_width {
+        rows.push(form_sub_panel(
+            vec![
+                form_sub_row(
+                    "最小宽",
+                    slider_full(
+                        EditToolbarHit::AutoWidthMin,
+                        format!("{} DIP", st.auto_width_min_dip),
+                        i32::from(st.auto_width_min_dip),
+                        (120, 1600),
+                        hov,
+                        prs,
+                        pul,
+                        skin,
+                    ),
+                    skin,
+                ),
+                form_sub_row(
+                    "最大宽",
+                    slider_full(
+                        EditToolbarHit::AutoWidthMax,
+                        format!("{} DIP", st.auto_width_max_dip),
+                        i32::from(st.auto_width_max_dip),
+                        (120, 1600),
+                        hov,
+                        prs,
+                        pul,
+                        skin,
+                    ),
+                    skin,
+                ),
+            ],
             skin,
         ));
-    if st.auto_width {
-        r1 = r1
-            .child(slider(
-                EditToolbarHit::AutoWidthMin,
-                "最小",
-                format!("{}", st.auto_width_min_dip),
-                i32::from(st.auto_width_min_dip),
-                (120, 1600),
-                82.0,
-                hov,
-                prs,
-                pul,
-                skin,
-            ))
-            .child(slider(
-                EditToolbarHit::AutoWidthMax,
-                "最大",
-                format!("{}", st.auto_width_max_dip),
-                i32::from(st.auto_width_max_dip),
-                (120, 1600),
-                82.0,
-                hov,
-                prs,
-                pul,
-                skin,
-            ));
     }
-    r1 = r1.child(toolbar_v_divider(skin)).child(subtle_button(
-        "恢复默认",
-        EditToolbarHit::ResetDefault,
-        hov == Some(EditToolbarHit::ResetDefault),
-        prs == Some(EditToolbarHit::ResetDefault),
-        skin,
-    ));
-    let r2 = div()
-        .flex_row()
-        .items_center()
-        .gap(gap)
-        .child(seg(
-            Some("排布"),
+
+    rows.push(form_row(
+        "曲目排布",
+        seg_full(
             &TEXT_LAYOUT_OPTIONS,
             st.text_layout,
             EditToolbarHit::TextLayout,
             hov,
             prs,
             skin,
-        ))
-        .child(seg(
-            Some("对齐"),
+        ),
+        skin,
+    ));
+    rows.push(form_row(
+        "文字对齐",
+        seg_full(
             &TEXT_ALIGN_OPTIONS,
             st.text_align,
             EditToolbarHit::TextAlign,
             hov,
             prs,
             skin,
-        ))
-        .child(chip(
-            "跑马灯",
-            EditToolbarHit::MarqueeEnabled,
-            st.marquee_enabled,
-            false,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(seg(
-            Some("进度"),
+        ),
+        skin,
+    ));
+    rows.push(form_row(
+        "封面进度",
+        seg_full(
             &COVER_PROGRESS_OPTIONS,
             st.cover_progress,
             EditToolbarHit::CoverProgress,
             hov,
             prs,
             skin,
-        ))
-        .child(chip(
-            "紧凑封面",
-            EditToolbarHit::CoverCompact,
-            st.cover_compact,
-            false,
-            hov,
-            prs,
+        ),
+        skin,
+    ));
+    rows.push(form_row(
+        "布局操作",
+        ghost_action_button(
+            "恢复默认布局",
+            EditToolbarHit::ResetDefault,
+            hov == Some(EditToolbarHit::ResetDefault),
+            prs == Some(EditToolbarHit::ResetDefault),
             skin,
-        ));
-    vec![r1, r2]
+        ),
+        skin,
+    ));
+    rows
 }
 
-/// 3) `外观`（2 行，磨砂+封面底纹与自定义强调色全开时仍严格 ≤ 640 DIP）。
+/// 3) `外观`：主题、材质/装饰条件子面板、独立配色、图标与字体排版。
 pub(super) fn build_appearance_rows(
     st: &EditToolbarState,
     hov: Option<EditToolbarHit>,
@@ -592,140 +628,160 @@ pub(super) fn build_appearance_rows(
     pul: Option<ToolbarPulses<'_>>,
     skin: &Skin,
 ) -> Vec<Element<EditToolbarHit>> {
-    let mut r1 = div()
-        .flex_row()
-        .items_center()
-        .gap(COMPACT_ROW_GAP_DIP)
-        .child(seg(
-            None,
-            &THEME_PRESETS,
-            EditThemePreset::from_theme_id(&st.theme),
-            EditToolbarHit::ThemePreset,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(seg(
-            None,
-            &SURFACE_MODE_OPTIONS,
-            st.surface_mode,
-            EditToolbarHit::SurfaceMode,
-            hov,
-            prs,
-            skin,
-        ));
-    if st.surface_mode == SurfaceMode::Frosted {
-        r1 = r1
-            .child(seg(
-                None,
-                &FROST_TINT_OPTIONS,
-                st.frost_tint,
-                EditToolbarHit::FrostTint,
+    let mut rows = vec![
+        form_row(
+            "主题风格",
+            seg_full(
+                &THEME_PRESETS,
+                EditThemePreset::from_theme_id(&st.theme),
+                EditToolbarHit::ThemePreset,
                 hov,
                 prs,
                 skin,
-            ))
-            .child(slider(
-                EditToolbarHit::FrostStrength,
-                "浓度",
-                format!("{}%", st.frost_strength),
-                i32::from(st.frost_strength),
-                (0, 100),
-                72.0,
+            ),
+            skin,
+        ),
+        form_row(
+            "表面材质",
+            seg_full(
+                &SURFACE_MODE_OPTIONS,
+                st.surface_mode,
+                EditToolbarHit::SurfaceMode,
                 hov,
                 prs,
-                pul,
+                skin,
+            ),
+            skin,
+        ),
+        form_row(
+            "装饰开关",
+            chips_wrap(vec![
+                chip(
+                    "封面底纹",
+                    EditToolbarHit::BlurredCoverBackdrop,
+                    st.blurred_cover_backdrop,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "细边框",
+                    EditToolbarHit::TaskbarBorder,
+                    st.taskbar_border,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "底部进度条",
+                    EditToolbarHit::BottomProgressBar,
+                    st.bottom_progress_bar,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+            ]),
+            skin,
+        ),
+    ];
+
+    if st.surface_mode == SurfaceMode::Frosted || st.blurred_cover_backdrop {
+        let mut sub_rows = Vec::new();
+        if st.surface_mode == SurfaceMode::Frosted {
+            sub_rows.push(form_sub_row(
+                "磨砂色调",
+                seg_full(
+                    &FROST_TINT_OPTIONS,
+                    st.frost_tint,
+                    EditToolbarHit::FrostTint,
+                    hov,
+                    prs,
+                    skin,
+                ),
                 skin,
             ));
+            sub_rows.push(form_sub_row(
+                "磨砂浓度",
+                slider_full(
+                    EditToolbarHit::FrostStrength,
+                    format!("{}%", st.frost_strength),
+                    i32::from(st.frost_strength),
+                    (0, 100),
+                    hov,
+                    prs,
+                    pul,
+                    skin,
+                ),
+                skin,
+            ));
+        }
+        if st.blurred_cover_backdrop {
+            sub_rows.push(form_sub_row(
+                "底纹流派",
+                seg_full(
+                    &COVER_STYLE_OPTIONS,
+                    st.blurred_cover_style,
+                    EditToolbarHit::BlurredCoverStyle,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                skin,
+            ));
+        }
+        rows.push(form_sub_panel(sub_rows, skin));
     }
-    r1 = r1.child(chip(
-        "底纹",
-        EditToolbarHit::BlurredCoverBackdrop,
-        st.blurred_cover_backdrop,
-        false,
+
+    rows.push(h_divider(skin));
+    append_plugin_accent_rows(
+        &mut rows,
+        "独立配色",
+        &st.media_bar_accent,
+        EditToolbarHit::MediaBarAccentMode,
+        EditToolbarHit::AccentSwatch,
         hov,
         prs,
         skin,
-    ));
-    if st.blurred_cover_backdrop {
-        r1 = r1.child(seg(
-            None,
-            &COVER_STYLE_OPTIONS,
-            st.blurred_cover_style,
-            EditToolbarHit::BlurredCoverStyle,
-            hov,
-            prs,
-            skin,
-        ));
-    }
-    r1 = r1
-        .child(chip(
-            "边框",
-            EditToolbarHit::TaskbarBorder,
-            st.taskbar_border,
-            false,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(chip(
-            "底进度",
-            EditToolbarHit::BottomProgressBar,
-            st.bottom_progress_bar,
-            false,
-            hov,
-            prs,
-            skin,
-        ));
+    );
 
-    let mut r2 = div()
-        .flex_row()
-        .items_center()
-        .gap(COMPACT_ROW_GAP_DIP)
-        .child(seg(
-            None,
-            &ACCENT_SOURCE_OPTIONS,
-            st.accent_source,
-            EditToolbarHit::AccentSource,
-            hov,
-            prs,
-            skin,
-        ));
-    if st.accent_source == AccentSource::Custom {
-        r2 = r2.child(swatch_row(
-            &ACCENT_SWATCH_HEXES,
-            st.custom_accent_hex.as_deref(),
-            EditToolbarHit::AccentSwatch,
-            hov,
-            skin,
-        ));
-    }
-    let font_label = FONT_PRESETS[font_family_index(st.font_family.as_deref())].1;
-    let weight_text = format!("{}", FONT_WEIGHT_PRESETS[font_weight_index(st.font_weight)]);
-    r2 = r2
-        .child(seg(
-            None,
+    rows.push(form_row(
+        "图标风格",
+        seg_full(
             &ICON_PACK_PRESETS,
             EditIconPack::from_pack_id(&st.icon_pack),
             EditToolbarHit::IconPack,
             hov,
             prs,
             skin,
-        ))
-        .child(slider(
+        ),
+        skin,
+    ));
+    rows.push(form_row(
+        "图标大小",
+        slider_full(
             EditToolbarHit::ButtonIconSize,
-            "图标",
-            format!("{}", st.button_icon_size_dip),
+            format!("{} DIP", st.button_icon_size_dip),
             i32::from(st.button_icon_size_dip),
             (14, 26),
-            56.0,
             hov,
             prs,
             pul,
             skin,
-        ))
-        .child(cycle(
-            None,
+        ),
+        skin,
+    ));
+
+    let font_label = FONT_PRESETS[font_family_index(st.font_family.as_deref())].1;
+    let weight_label = FONT_WEIGHT_PRESETS[font_weight_index(st.font_weight)].1;
+    let font_pair = div()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .gap(8.0)
+        .child(cycle_full(
             font_label,
             EditToolbarHit::FontFamilyCycle,
             hov,
@@ -733,26 +789,37 @@ pub(super) fn build_appearance_rows(
             pul,
             skin,
         ))
-        .child(cycle(
-            None,
-            &weight_text,
+        .child(
+            text("字重")
+                .text_role(TextSize::PopoverCaption)
+                .weight(FontWeight::Medium)
+                .color(skin.colors.muted_foreground)
+                .shrink_0(),
+        )
+        .child(cycle_full(
+            weight_label,
             EditToolbarHit::FontWeightCycle,
             hov,
             prs,
             pul,
             skin,
-        ))
-        .child(slider(
+        ));
+    rows.push(form_row("字体排版", font_pair, skin));
+
+    rows.push(form_row(
+        "文字缩放",
+        slider_full(
             EditToolbarHit::TextScale,
-            "字",
             format!("{}%", st.text_scale_percent),
             i32::from(st.text_scale_percent),
             (80, 125),
-            62.0,
             hov,
             prs,
             pul,
             skin,
-        ));
-    vec![r1, r2]
+        ),
+        skin,
+    ));
+
+    rows
 }

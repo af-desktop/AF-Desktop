@@ -992,6 +992,9 @@ pub(super) fn compute_auto_width_dip(args: AutoWidthArgs<'_>) -> Option<f32> {
 #[derive(Clone, PartialEq, Eq)]
 struct SkinCacheKey {
     appearance: AppearanceSettings,
+    media_accent: af_contract::settings::PluginAccentOverride,
+    metrics_accent: af_contract::settings::PluginAccentOverride,
+    timer_accent: af_contract::settings::PluginAccentOverride,
     system_light: bool,
     bg_luminance_pct: Option<u8>,
     system_transparency: bool,
@@ -1000,9 +1003,13 @@ struct SkinCacheKey {
 }
 
 impl SkinCacheKey {
+    #[allow(clippy::too_many_arguments)]
     fn matches(
         &self,
         appearance: &AppearanceSettings,
+        media_accent: &af_contract::settings::PluginAccentOverride,
+        metrics_accent: &af_contract::settings::PluginAccentOverride,
+        timer_accent: &af_contract::settings::PluginAccentOverride,
         system_light: bool,
         bg_luminance_pct: Option<u8>,
         system_transparency: bool,
@@ -1014,6 +1021,9 @@ impl SkinCacheKey {
             && self.system_transparency == system_transparency
             && self.system_contrast == system_contrast
             && self.system_accent == system_accent
+            && self.media_accent == *media_accent
+            && self.metrics_accent == *metrics_accent
+            && self.timer_accent == *timer_accent
             && self.appearance == *appearance
     }
 }
@@ -1265,6 +1275,8 @@ pub(super) struct LiveHost {
     skin_cache_key: Option<SkinCacheKey>,
     cached_cover: Option<media::DecodedCover>,
     cached_skin: Option<Skin>,
+    cached_metrics_skin: Option<Skin>,
+    cached_timer_skin: Option<Skin>,
     title_width_key: Option<TitleWidthKey>,
     last_title_width_dip: f32,
     last_track_text_width_dip: f32,
@@ -1353,6 +1365,8 @@ impl Default for LiveHost {
             skin_cache_key: None,
             cached_cover: None,
             cached_skin: None,
+            cached_metrics_skin: None,
+            cached_timer_skin: None,
             title_width_key: None,
             last_title_width_dip: 0.0,
             last_track_text_width_dip: 0.0,
@@ -2795,6 +2809,9 @@ impl Host {
             let skin_key_matches = live.skin_cache_key.as_ref().is_some_and(|key| {
                 key.matches(
                     &input.prefs.appearance,
+                    &input.prefs.media_bar.accent_override,
+                    &input.prefs.metrics.accent_override,
+                    &input.prefs.timer.accent_override,
                     effective_light,
                     bg_luminance_pct,
                     input.prefs.system_transparency,
@@ -2804,15 +2821,36 @@ impl Host {
             });
             let mut skin_changed = false;
             if live.cached_skin.is_none() || !skin_key_matches || !cover_same {
-                let next_skin = input.prefs.resolve_skin_with_taskbar_sample(
-                    input.cover.as_ref().map(|c| c.pixels.as_ref()),
+                let cover_px = input.cover.as_ref().map(|c| c.pixels.as_ref());
+                let next_skin = input.prefs.resolve_plugin_skin_with_taskbar_sample(
+                    &input.prefs.media_bar.accent_override,
+                    cover_px,
                     self.sampled_is_light,
                     self.sampled_bg_luminance,
                 );
-                skin_changed = live.cached_skin.as_ref() != Some(&next_skin);
+                let next_metrics_skin = input.prefs.resolve_plugin_skin_with_taskbar_sample(
+                    &input.prefs.metrics.accent_override,
+                    cover_px,
+                    self.sampled_is_light,
+                    self.sampled_bg_luminance,
+                );
+                let next_timer_skin = input.prefs.resolve_plugin_skin_with_taskbar_sample(
+                    &input.prefs.timer.accent_override,
+                    cover_px,
+                    self.sampled_is_light,
+                    self.sampled_bg_luminance,
+                );
+                skin_changed = live.cached_skin.as_ref() != Some(&next_skin)
+                    || live.cached_metrics_skin.as_ref() != Some(&next_metrics_skin)
+                    || live.cached_timer_skin.as_ref() != Some(&next_timer_skin);
                 live.cached_skin = Some(next_skin);
+                live.cached_metrics_skin = Some(next_metrics_skin);
+                live.cached_timer_skin = Some(next_timer_skin);
                 live.skin_cache_key = Some(SkinCacheKey {
                     appearance: input.prefs.appearance.clone(),
+                    media_accent: input.prefs.media_bar.accent_override.clone(),
+                    metrics_accent: input.prefs.metrics.accent_override.clone(),
+                    timer_accent: input.prefs.timer.accent_override.clone(),
                     system_light: effective_light,
                     bg_luminance_pct,
                     system_transparency: input.prefs.system_transparency,
@@ -3926,6 +3964,8 @@ impl Host {
                     });
                 let state = render::MediaRenderState {
                     skin,
+                    metrics_skin: live.cached_metrics_skin.as_ref(),
+                    timer_skin: live.cached_timer_skin.as_ref(),
                     prefs: input.prefs,
                     lyric_view: live_has_lyrics.then_some(&live.lyric_view),
                     quick_launch,

@@ -94,34 +94,49 @@ impl<'a> MetricsView<'a> {
         self
     }
 
+    /// 物种 B 固定结构严丝合缝算宽（单位：DIP）：
+    /// 宽度严格由「6 款仪表样式单格宽 ×（轮播 = 1 格 / 并列 = 已勾指标数 + 槽间距）」精确计算。
+    pub fn exact_width_dip(
+        enabled_count: usize,
+        layout: MetricLayout,
+        style: MetricDisplayStyle,
+        skin: &Skin,
+    ) -> f32 {
+        let base_slot = match style {
+            MetricDisplayStyle::Compact => 56.0_f32,
+            MetricDisplayStyle::Full => 66.0,
+            MetricDisplayStyle::Bar => 74.0,
+            MetricDisplayStyle::Ring => 80.0,
+            MetricDisplayStyle::Line | MetricDisplayStyle::Area => 86.0,
+        };
+        let slot_w = base_slot * metric_font_scale(skin);
+        match layout {
+            MetricLayout::Cycle => slot_w.round(),
+            MetricLayout::Split => {
+                let n = enabled_count.max(1) as f32;
+                let gap = skin.spacing.xs_dip.max(0.0);
+                (slot_w * n + gap * (n - 1.0)).round()
+            }
+        }
+    }
+
     /// 计算性能指标槽位的舒适首选宽度与最小可用宽度（单位：DIP）。
-    /// `Split` 模式首选宽按 `enabled_count` 动态累加并封顶 `340.0` DIP，最小宽保持单槽最小宽（窄任务栏按可见槽数平滑降级）。
     pub fn preferred_width_dip(
         enabled_count: usize,
         layout: MetricLayout,
         style: MetricDisplayStyle,
         skin: &Skin,
     ) -> (f32, f32) {
-        let (base_pref, base_min) = match style {
-            MetricDisplayStyle::Compact => (56.0_f32, COMPACT_MIN_SLOT_WIDTH_DIP),
-            MetricDisplayStyle::Full => (64.0, 50.0),
-            MetricDisplayStyle::Bar => (72.0, 56.0),
-            MetricDisplayStyle::Ring => (78.0, 38.0),
-            MetricDisplayStyle::Line | MetricDisplayStyle::Area => (84.0, 62.0),
+        let base_min = match style {
+            MetricDisplayStyle::Compact => COMPACT_MIN_SLOT_WIDTH_DIP,
+            MetricDisplayStyle::Full => 50.0,
+            MetricDisplayStyle::Bar => 56.0,
+            MetricDisplayStyle::Ring => 38.0,
+            MetricDisplayStyle::Line | MetricDisplayStyle::Area => 62.0,
         };
-        let font_scale = metric_font_scale(skin);
-        let slot_pref = base_pref * font_scale;
-        let slot_min = base_min * font_scale;
-        match layout {
-            MetricLayout::Cycle => (slot_pref.round(), slot_min.round()),
-            MetricLayout::Split => {
-                let n = enabled_count.max(1) as f32;
-                let gap = skin.spacing.xs_dip.max(0.0);
-                let pref = (slot_pref * n + gap * (n - 1.0)).min(340.0).round();
-                let min = slot_min.min(pref).round();
-                (pref, min)
-            }
-        }
+        let slot_min = (base_min * metric_font_scale(skin)).round();
+        let pref = Self::exact_width_dip(enabled_count, layout, style, skin);
+        (pref, slot_min.min(pref))
     }
 
     /// 仅计算可见指标槽位及其命中矩形。
@@ -987,11 +1002,11 @@ mod tests {
         let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
         let expected_single = [
             (MetricDisplayStyle::Compact, (56.0, 48.0)),
-            (MetricDisplayStyle::Full, (64.0, 50.0)),
-            (MetricDisplayStyle::Bar, (72.0, 56.0)),
-            (MetricDisplayStyle::Ring, (78.0, 38.0)),
-            (MetricDisplayStyle::Line, (84.0, 62.0)),
-            (MetricDisplayStyle::Area, (84.0, 62.0)),
+            (MetricDisplayStyle::Full, (66.0, 50.0)),
+            (MetricDisplayStyle::Bar, (74.0, 56.0)),
+            (MetricDisplayStyle::Ring, (80.0, 38.0)),
+            (MetricDisplayStyle::Line, (86.0, 62.0)),
+            (MetricDisplayStyle::Area, (86.0, 62.0)),
         ];
 
         for (style, (exp_pref, exp_min)) in expected_single {
@@ -1012,26 +1027,14 @@ mod tests {
                 (exp_pref, exp_min)
             );
 
-            // Split 3/4/5 项：pref 动态累加封顶 340.0，min 始终保持单槽最小宽，避免窄任务栏整块消失。
+            // 物种 B 严丝合缝算宽：Split 3/4/5 项按「单格宽 × 指标数 + 间距」精确累加，不挤压裁切。
             for count in [3usize, 4, 5] {
                 let (pref, min) =
                     MetricsView::preferred_width_dip(count, MetricLayout::Split, style, &skin);
-                let raw_pref = (exp_pref * count as f32 + skin.spacing.xs_dip * (count - 1) as f32)
-                    .min(340.0)
-                    .round();
+                let raw_pref =
+                    (exp_pref * count as f32 + skin.spacing.xs_dip * (count - 1) as f32).round();
                 assert_eq!((pref, min), (raw_pref, exp_min));
-                assert!(pref <= 340.0);
                 assert!(min <= pref);
-            }
-            let (pref5, _) = MetricsView::preferred_width_dip(5, MetricLayout::Split, style, &skin);
-            if matches!(
-                style,
-                MetricDisplayStyle::Bar
-                    | MetricDisplayStyle::Ring
-                    | MetricDisplayStyle::Line
-                    | MetricDisplayStyle::Area
-            ) {
-                assert_eq!(pref5, 340.0);
             }
         }
 

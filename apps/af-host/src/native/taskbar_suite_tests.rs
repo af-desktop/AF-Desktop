@@ -757,7 +757,12 @@ fn host_multi_monitor_and_high_dpi_switching() {
         .find(|p| p.id == "timer")
         .expect("d2 timer");
     assert_eq!(d2_main.span.len(), 480);
-    assert_eq!(d2_timer.span.len(), 180);
+    let expected_d2_timer_px = (d2_islands[1].preferred_dip * 1.5).round() as i32;
+    assert_eq!(d2_timer.span.len(), expected_d2_timer_px);
+    assert!(
+        d2_timer.span.len() < 160,
+        "Species B timer should be snug without 40-DIP step bloat"
+    );
     assert!(d2_main.span.start >= 240 && d2_main.span.end <= 1080);
     assert!(d2_timer.span.start >= 1480 && d2_timer.span.end <= 2260);
 
@@ -806,8 +811,12 @@ fn host_multi_monitor_and_high_dpi_switching() {
             .iter()
             .find(|p| p.id == "timer")
             .expect("timer");
+        let timer_island = islands
+            .iter()
+            .find(|i| i.id == "timer")
+            .expect("timer island");
         assert_eq!(main_p.span.len(), scaled(320.0));
-        assert_eq!(timer_p.span.len(), scaled(120.0));
+        assert_eq!(timer_p.span.len(), scaled(timer_island.preferred_dip));
 
         let slot_h = (40.0 * dpi as f32 / 96.0).round() as i32;
         let main_frame = Frame::new_with_options(

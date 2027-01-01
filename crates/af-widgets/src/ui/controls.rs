@@ -8,9 +8,21 @@ use af_skin::{FontWeight, Skin, TextSize};
 use super::{Element, custom, div, text, v_divider};
 use crate::{blend_rgb, with_alpha};
 
-pub const TOOLBAR_CONTROL_HEIGHT_DIP: f32 = 24.0;
-pub const TOOLBAR_CHIP_PADDING_X_DIP: f32 = 7.0;
-pub const TOOLBAR_COMPACT_PADDING_X_DIP: f32 = 5.5;
+pub const TOOLBAR_CONTROL_HEIGHT_DIP: f32 = 26.0;
+pub const TOOLBAR_ROW_CONTROL_HEIGHT_DIP: f32 = 28.0;
+pub const TOOLBAR_CHIP_PADDING_X_DIP: f32 = 10.0;
+pub const TOOLBAR_COMPACT_PADDING_X_DIP: f32 = 8.0;
+pub const FORM_LABEL_WIDTH_DIP: f32 = 64.0;
+pub const FORM_SUB_LABEL_WIDTH_DIP: f32 = 54.0;
+pub const FORM_SUB_PANEL_INDENT_DIP: f32 = 74.0;
+const SLIDER_READOUT_MIN_WIDTH_DIP: f32 = 52.0;
+const SLIDER_READOUT_RESERVE_DIP: f32 = 64.0;
+const SLIDER_TRACK_LEFT_INSET_DIP: f32 = 8.0;
+const SLIDER_TRACK_HEIGHT_DIP: f32 = 4.0;
+const SLIDER_THUMB_REST_DIP: f32 = 12.0;
+const SLIDER_THUMB_ACTIVE_DIP: f32 = 13.5;
+const SLIDER_THUMB_RING_DIP: f32 = 2.0;
+const TAB_INDICATOR_HEIGHT_DIP: f32 = 2.0;
 
 /// 紧凑胶囊开关按钮（样式完全派生自 `Skin::toolbar_chip_colors`）。
 #[derive(Clone, Copy, Debug)]
@@ -94,7 +106,7 @@ impl<'a, Id> ToggleChip<'a, Id> {
             text(self.label)
                 .text_role(TextSize::PopoverCaption)
                 .weight(if self.active {
-                    FontWeight::Medium
+                    FontWeight::Semibold
                 } else {
                     FontWeight::Regular
                 })
@@ -103,12 +115,15 @@ impl<'a, Id> ToggleChip<'a, Id> {
     }
 }
 
-/// 分段单选组：用柔和容器将互斥单选项归组，选中段高亮突出。
+/// 分段单选组：中性淡玻璃容器将互斥单选项归组，选中段采用 Win11 柔光高光胶囊；
+/// 开启 `tab_indicator(true)` 时在激活项底部居中绘制 `2 DIP` 强调色极细指示线。
 pub struct SegmentedGroup<'a, Id> {
     label: Option<&'a str>,
     items: Vec<(&'a str, Id, bool, bool, bool)>,
     disabled: bool,
     height_dip: f32,
+    stretch: bool,
+    tab_indicator: bool,
 }
 
 impl<'a, Id> Default for SegmentedGroup<'a, Id> {
@@ -123,7 +138,9 @@ impl<'a, Id> SegmentedGroup<'a, Id> {
             label: None,
             items: Vec::new(),
             disabled: false,
-            height_dip: TOOLBAR_CONTROL_HEIGHT_DIP,
+            height_dip: TOOLBAR_ROW_CONTROL_HEIGHT_DIP,
+            stretch: false,
+            tab_indicator: false,
         }
     }
 
@@ -134,6 +151,23 @@ impl<'a, Id> SegmentedGroup<'a, Id> {
 
     pub const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub const fn height_dip(mut self, height_dip: f32) -> Self {
+        self.height_dip = height_dip;
+        self
+    }
+
+    /// 设为 `true` 时容器撑满父行宽度，各分段等宽平分（整齐表单风格）。
+    pub const fn stretch(mut self, stretch: bool) -> Self {
+        self.stretch = stretch;
+        self
+    }
+
+    /// 设为 `true` 时在激活分段底部居中绘制 `2 DIP` 强调色极细指示线（标签坞风格）。
+    pub const fn tab_indicator(mut self, show: bool) -> Self {
+        self.tab_indicator = show;
         self
     }
 
@@ -150,20 +184,33 @@ impl<'a, Id> SegmentedGroup<'a, Id> {
     }
 
     pub fn build(self, skin: &Skin) -> Element<Id> {
-        let inner_h = (self.height_dip - skin.spacing.xxs_dip * 2.0).max(16.0);
+        let well = skin.toolbar_well_colors(false, false);
+        let pad = skin.spacing.xxs_dip;
+        let inner_h = (self.height_dip - pad * 2.0).max(18.0);
         let mut tray = div()
             .flex_row()
             .items_center()
             .h(self.height_dip)
-            .p(skin.spacing.xxs_dip)
-            .gap(skin.spacing.xxs_dip)
+            .p(pad)
+            .gap(pad)
             .rounded(skin.radius.md_dip)
-            .bg(skin.card_surface_fill())
-            .border(skin.radius.border_width_dip, skin.subtle_border())
-            .shrink_0();
+            .bg(well.bg)
+            .border(skin.radius.border_width_dip, well.border);
+        if self.stretch {
+            tray = tray.w_full();
+        } else {
+            tray = tray.shrink_0();
+        }
 
+        let show_indicator = self.tab_indicator;
         for (label, id, active, hovered, pressed) in self.items {
-            let colors = skin.toolbar_chip_colors(active, self.disabled, hovered, pressed);
+            let colors = if self.disabled {
+                skin.toolbar_chip_colors(false, true, false, false)
+            } else if active {
+                skin.toolbar_fluent_active_colors(hovered, pressed)
+            } else {
+                skin.toolbar_well_colors(hovered, pressed)
+            };
             let bg = if active || hovered || pressed || skin.high_contrast {
                 Some(colors.bg)
             } else {
@@ -171,29 +218,58 @@ impl<'a, Id> SegmentedGroup<'a, Id> {
             };
             let border = (active || skin.high_contrast)
                 .then_some((skin.radius.border_width_dip, colors.border));
+            let indicator_color = skin.colors.primary;
             let mut seg = div()
-                .flex_row()
+                .flex_col()
                 .h(inner_h)
-                .px(TOOLBAR_COMPACT_PADDING_X_DIP)
+                .px(if show_indicator {
+                    TOOLBAR_COMPACT_PADDING_X_DIP + 1.0
+                } else {
+                    TOOLBAR_COMPACT_PADDING_X_DIP
+                })
                 .items_center()
                 .justify_center()
                 .rounded(skin.radius.sm_dip)
                 .when_some(bg, |el, c| el.bg(c))
-                .when_some(border, |el, (w, c)| el.border(w, c))
-                .shrink_0();
+                .when_some(border, |el, (w, c)| el.border(w, c));
+            if self.stretch {
+                seg = seg.flex_1();
+            } else {
+                seg = seg.shrink_0();
+            }
             if !self.disabled {
                 seg = seg.hit_id(id);
             }
-            seg = seg.child(
-                text(label)
-                    .text_role(TextSize::PopoverCaption)
-                    .weight(if active {
-                        FontWeight::Medium
-                    } else {
-                        FontWeight::Regular
-                    })
-                    .color(colors.fg),
-            );
+            let caption = text(label)
+                .text_role(TextSize::PopoverCaption)
+                .weight(if active {
+                    FontWeight::Semibold
+                } else {
+                    FontWeight::Medium
+                })
+                .color(colors.fg);
+            if show_indicator && active {
+                let bar = custom(move |rect: Rect, frame: &mut Frame<'_>, _skin: &Skin| {
+                    let line_w = (rect.w * 0.48).clamp(10.0, rect.w);
+                    let line_x = rect.x + (rect.w - line_w) * 0.5;
+                    let line_y = rect.y + rect.h - TAB_INDICATOR_HEIGHT_DIP;
+                    frame.quad(
+                        Rect::new(line_x, line_y, line_w, TAB_INDICATOR_HEIGHT_DIP),
+                        TAB_INDICATOR_HEIGHT_DIP * 0.5,
+                        Paint::Solid(indicator_color),
+                    );
+                })
+                .w_full()
+                .h(TAB_INDICATOR_HEIGHT_DIP)
+                .shrink_0();
+                seg = seg
+                    .justify_between()
+                    .child(div().h(TAB_INDICATOR_HEIGHT_DIP).shrink_0())
+                    .child(caption)
+                    .child(bar);
+            } else {
+                seg = seg.child(caption);
+            }
             tray = tray.child(seg);
         }
 
@@ -202,7 +278,8 @@ impl<'a, Id> SegmentedGroup<'a, Id> {
                 .flex_row()
                 .items_center()
                 .gap(skin.spacing.xs_dip)
-                .shrink_0()
+                .when(self.stretch, Element::w_full)
+                .when(!self.stretch, Element::shrink_0)
                 .child(group_label(prefix, skin))
                 .child(tray)
         } else {
@@ -211,7 +288,7 @@ impl<'a, Id> SegmentedGroup<'a, Id> {
     }
 }
 
-/// 紧凑滑块（整枚胶囊即滑动轨道：支持点击/拖动连续跟踪、悬停滚轮微调、改值瞬间强调色脉冲高亮）。
+/// 舒展横轨滑块（左轨 + 圆滑块 + 右侧等宽数值读数；支持拖动、滚轮与脉冲高亮）。
 #[derive(Clone, Debug)]
 pub struct CompactSlider<'a, Id> {
     id: Id,
@@ -220,6 +297,7 @@ pub struct CompactSlider<'a, Id> {
     ratio: f32,
     width_dip: f32,
     height_dip: f32,
+    full_width: bool,
     disabled: bool,
     hovered: bool,
     dragging: bool,
@@ -242,8 +320,9 @@ impl<'a, Id> CompactSlider<'a, Id> {
             label,
             value_text: value_text.into(),
             ratio,
-            width_dip: 86.0,
-            height_dip: TOOLBAR_CONTROL_HEIGHT_DIP,
+            width_dip: 140.0,
+            height_dip: TOOLBAR_ROW_CONTROL_HEIGHT_DIP,
+            full_width: false,
             disabled: false,
             hovered: false,
             dragging: false,
@@ -253,6 +332,12 @@ impl<'a, Id> CompactSlider<'a, Id> {
 
     pub const fn width_dip(mut self, width_dip: f32) -> Self {
         self.width_dip = width_dip;
+        self
+    }
+
+    /// 设为 `true` 时撑满表单右侧控件列宽度（配合 `form_row` 使用）。
+    pub const fn full_width(mut self, full: bool) -> Self {
+        self.full_width = full;
         self
     }
 
@@ -280,11 +365,19 @@ impl<'a, Id> CompactSlider<'a, Id> {
         self
     }
 
-    /// 将指针 X 坐标（DIP）映射为归一化比例 `0.0..=1.0`。
+    /// 将指针 X 坐标（DIP）映射为归一化比例 `0.0..=1.0`（扣减右侧等宽读数留白）。
     pub fn ratio_from_x(rect: Rect, x_dip: f32) -> f32 {
-        let inset = 4.0f32.min(rect.w * 0.2);
-        let len = (rect.w - inset * 2.0).max(1.0);
-        let r = (x_dip - (rect.x + inset)) / len;
+        let (left, right) = if rect.w > SLIDER_READOUT_RESERVE_DIP + 36.0 {
+            (
+                rect.x + SLIDER_TRACK_LEFT_INSET_DIP,
+                rect.x + rect.w - SLIDER_READOUT_RESERVE_DIP,
+            )
+        } else {
+            let inset = 4.0_f32.min(rect.w * 0.2);
+            (rect.x + inset, rect.x + rect.w - inset)
+        };
+        let len = (right - left).max(1.0);
+        let r = (x_dip - left) / len;
         if r.is_finite() {
             r.clamp(0.0, 1.0)
         } else {
@@ -310,163 +403,121 @@ impl<'a, Id> CompactSlider<'a, Id> {
 
     pub fn build(self, skin: &Skin) -> Element<Id> {
         let active = self.dragging || self.pulse > 0.02;
-        let chip_colors =
-            skin.toolbar_chip_colors(false, self.disabled, self.hovered, self.dragging);
-        let radius = skin.radius.md_dip;
+        let well = skin.toolbar_well_colors(false, false);
+        let slider_colors = skin.toolbar_slider_colors(self.disabled, self.hovered, self.dragging);
+        let show_shell = self.hovered || self.dragging || skin.high_contrast;
         let border_color = if self.dragging || self.pulse > 0.15 {
             skin.colors.ring
-        } else if self.hovered {
-            chip_colors.border
+        } else if show_shell {
+            well.border
         } else {
-            skin.subtle_border()
-        };
-
-        let fill_alpha = if skin.high_contrast {
-            if self.disabled { 80 } else { 150 }
-        } else if self.dragging {
-            if skin.is_dark { 96 } else { 72 }
-        } else if self.pulse > 0.02 {
-            let base = if skin.is_dark { 66.0 } else { 48.0 };
-            (base + self.pulse * 36.0).round().clamp(0.0, 255.0) as u8
-        } else if self.hovered {
-            if skin.is_dark { 78 } else { 56 }
-        } else if skin.is_dark {
-            58
-        } else {
-            42
-        };
-        let fill_color = with_alpha(skin.colors.primary, fill_alpha);
-        let bar_track_color = if skin.high_contrast {
-            skin.colors.progress_track
-        } else {
-            with_alpha(
-                skin.colors.progress_track,
-                if skin.is_dark { 96 } else { 72 },
-            )
-        };
-        let bar_fill_color = if self.disabled {
-            skin.colors.muted_foreground
-        } else {
-            skin.colors.primary
-        };
-        let thumb_color = if skin.high_contrast {
-            skin.colors.foreground
-        } else {
-            skin.colors.primary
-        };
-        let label_color = if self.disabled {
-            chip_colors.fg
-        } else {
-            skin.colors.muted_foreground
+            with_alpha(skin.colors.border, 0)
         };
         let value_color = if self.disabled {
-            chip_colors.fg
+            with_alpha(skin.colors.muted_foreground, 128)
         } else if self.dragging {
             skin.colors.primary
         } else if self.pulse > 0.01 {
-            blend_rgb(skin.colors.foreground, skin.colors.primary, self.pulse)
-        } else {
+            blend_rgb(
+                skin.colors.muted_foreground,
+                skin.colors.primary,
+                self.pulse,
+            )
+        } else if self.hovered {
             skin.colors.foreground
-        };
-        let bg_color = chip_colors.bg;
-        let bar_h = 2.0f32;
-        let thumb_d = if self.dragging || self.hovered {
-            6.0
         } else {
-            5.0
+            skin.colors.muted_foreground
         };
         let ratio = self.ratio;
-
-        let value_bg = (self.pulse > 0.08 && !self.disabled).then(|| {
-            let alpha = (self.pulse * if skin.is_dark { 84.0 } else { 64.0 })
-                .round()
-                .clamp(0.0, 255.0) as u8;
-            with_alpha(skin.colors.primary, alpha)
-        });
-
-        let track_h = 4.0f32;
-        let bar_visual = custom(move |rect: Rect, frame: &mut Frame<'_>, _skin: &Skin| {
-            let inset = 2.5f32;
+        let thumb_d = if self.dragging || self.hovered {
+            SLIDER_THUMB_ACTIVE_DIP
+        } else {
+            SLIDER_THUMB_REST_DIP
+        };
+        let track_visual = custom(move |rect: Rect, frame: &mut Frame<'_>, _skin: &Skin| {
+            let inset = (thumb_d * 0.5).min(rect.w * 0.25);
             let track_w = (rect.w - inset * 2.0).max(1.0);
-            let track_y = rect.y + (rect.h - bar_h) * 0.5;
+            let track_x = rect.x + inset;
+            let track_y = rect.y + (rect.h - SLIDER_TRACK_HEIGHT_DIP) * 0.5;
+            let track_r = SLIDER_TRACK_HEIGHT_DIP * 0.5;
             frame.quad(
-                Rect::new(rect.x + inset, track_y, track_w, bar_h),
-                bar_h * 0.5,
-                Paint::Solid(bar_track_color),
+                Rect::new(track_x, track_y, track_w, SLIDER_TRACK_HEIGHT_DIP),
+                track_r,
+                Paint::Solid(slider_colors.track),
             );
-            let active_w = track_w * ratio;
-            if active_w > 0.5 {
+            let fill_w = track_w * ratio;
+            if fill_w > 0.5 {
                 frame.quad(
-                    Rect::new(rect.x + inset, track_y, active_w, bar_h),
-                    bar_h * 0.5,
-                    Paint::Solid(bar_fill_color),
+                    Rect::new(track_x, track_y, fill_w, SLIDER_TRACK_HEIGHT_DIP),
+                    track_r,
+                    Paint::Solid(slider_colors.fill),
                 );
             }
-            let cx = rect.x + inset + active_w;
-            let cy = track_y + bar_h * 0.5;
+            let cx = track_x + fill_w;
+            let cy = rect.y + rect.h * 0.5;
+            let thumb_rect = Rect::new(cx - thumb_d * 0.5, cy - thumb_d * 0.5, thumb_d, thumb_d);
             frame.shape(
-                Rect::new(cx - thumb_d * 0.5, cy - thumb_d * 0.5, thumb_d, thumb_d),
+                thumb_rect,
                 Shape::Ellipse,
-                Paint::Solid(thumb_color),
+                Paint::Solid(slider_colors.thumb_bg),
+            );
+            frame.shape(
+                thumb_rect,
+                Shape::Ring {
+                    width_dip: SLIDER_THUMB_RING_DIP,
+                },
+                Paint::Solid(slider_colors.thumb_border),
             );
         })
-        .w_full()
-        .h(track_h)
-        .shrink_0();
-
-        let shell_bg = if self.dragging { fill_color } else { bg_color };
+        .flex_1()
+        .h(self.height_dip - 4.0);
 
         let mut root = div()
-            .flex_col()
-            .justify_between()
-            .w(self.width_dip)
+            .flex_row()
+            .items_center()
             .h(self.height_dip)
-            .px(TOOLBAR_COMPACT_PADDING_X_DIP)
-            .pt(1.0)
-            .pb(2.0)
-            .rounded(radius)
-            .bg(shell_bg)
-            .border(skin.radius.border_width_dip, border_color)
-            .shrink_0();
+            .pl(skin.spacing.xs_dip)
+            .pr(skin.spacing.sm_dip)
+            .gap(skin.spacing.sm_dip)
+            .rounded(skin.radius.md_dip)
+            .when(show_shell, |el| el.bg(well.bg))
+            .border(skin.radius.border_width_dip, border_color);
+        if self.full_width {
+            root = root.flex_1();
+        } else {
+            root = root.w(self.width_dip).shrink_0();
+        }
         if !self.disabled {
             root = root.hit_id(self.id);
         }
-        root.child(
+        if !self.label.is_empty() {
+            root = root.child(
+                text(self.label)
+                    .text_role(TextSize::PopoverCaption)
+                    .weight(FontWeight::Regular)
+                    .color(skin.colors.muted_foreground)
+                    .shrink_0(),
+            );
+        }
+        root.child(track_visual).child(
             div()
                 .flex_row()
                 .items_center()
-                .justify_between()
-                .w_full()
-                .gap(skin.spacing.xxs_dip)
+                .justify_end()
+                .min_w(SLIDER_READOUT_MIN_WIDTH_DIP)
+                .shrink_0()
                 .child(
-                    text(self.label)
+                    text(self.value_text)
                         .text_role(TextSize::PopoverCaption)
-                        .weight(FontWeight::Regular)
-                        .color(label_color)
-                        .shrink_0(),
-                )
-                .child(
-                    div()
-                        .flex_row()
-                        .items_center()
-                        .px(skin.spacing.xxs_dip)
-                        .rounded(skin.radius.sm_dip)
-                        .when_some(value_bg, |el, c| el.bg(c))
-                        .shrink_0()
-                        .child(
-                            text(self.value_text)
-                                .text_role(TextSize::PopoverCaption)
-                                .weight(if active {
-                                    FontWeight::Semibold
-                                } else {
-                                    FontWeight::Medium
-                                })
-                                .mono()
-                                .color(value_color),
-                        ),
+                        .weight(if active {
+                            FontWeight::Bold
+                        } else {
+                            FontWeight::Medium
+                        })
+                        .mono()
+                        .color(value_color),
                 ),
         )
-        .child(bar_visual)
     }
 }
 
@@ -475,11 +526,43 @@ pub fn group_label<Id>(label: &str, skin: &Skin) -> Element<Id> {
     text(label)
         .text_role(TextSize::PopoverCaption)
         .weight(FontWeight::Medium)
-        .color(skin.colors.foreground)
+        .color(skin.colors.muted_foreground)
         .shrink_0()
 }
 
-/// 次要文本动作按钮（如「恢复默认」「更多设置…」）。
+/// 浮卡幽灵动作按钮（常态透明，悬停现柔光中性槽；用于「更多…」「恢复默认」）。
+pub fn ghost_action_button<Id>(
+    label: &str,
+    id: Id,
+    hovered: bool,
+    pressed: bool,
+    skin: &Skin,
+) -> Element<Id> {
+    let colors = skin.toolbar_ghost_button_colors(hovered, pressed);
+    div()
+        .flex_row()
+        .h(TOOLBAR_CONTROL_HEIGHT_DIP)
+        .px(skin.spacing.sm_dip)
+        .items_center()
+        .justify_center()
+        .rounded(skin.radius.md_dip)
+        .when(hovered || pressed || skin.high_contrast, |el| {
+            el.bg(colors.bg)
+        })
+        .when(skin.high_contrast, |el| {
+            el.border(skin.radius.border_width_dip, colors.border)
+        })
+        .shrink_0()
+        .hit_id(id)
+        .child(
+            text(label)
+                .text_role(TextSize::PopoverCaption)
+                .weight(FontWeight::Medium)
+                .color(colors.fg),
+        )
+}
+
+/// 次要文本动作按钮（兼容旧调用，复用 `ghost_action_button`）。
 pub fn subtle_button<Id>(
     label: &str,
     id: Id,
@@ -487,13 +570,10 @@ pub fn subtle_button<Id>(
     pressed: bool,
     skin: &Skin,
 ) -> Element<Id> {
-    ToggleChip::new(label, id)
-        .hovered(hovered)
-        .pressed(pressed)
-        .build(skin)
+    ghost_action_button(label, id, hovered, pressed, skin)
 }
 
-/// 强调色主确认动作按钮（如「完成编辑」）。
+/// 强调色主确认动作按钮（如「完成」）。
 pub fn primary_action_button<Id>(
     label: &str,
     id: Id,
@@ -505,11 +585,13 @@ pub fn primary_action_button<Id>(
     div()
         .flex_row()
         .h(TOOLBAR_CONTROL_HEIGHT_DIP)
-        .px(TOOLBAR_CHIP_PADDING_X_DIP + 2.0)
+        .px(TOOLBAR_CHIP_PADDING_X_DIP + 1.0)
         .items_center()
         .justify_center()
         .rounded(skin.radius.md_dip)
-        .border(skin.radius.border_width_dip, colors.border)
+        .when(skin.high_contrast, |el| {
+            el.border(skin.radius.border_width_dip, colors.border)
+        })
         .bg(colors.bg)
         .shrink_0()
         .hit_id(id)
@@ -519,6 +601,72 @@ pub fn primary_action_button<Id>(
                 .weight(FontWeight::Semibold)
                 .color(colors.fg),
         )
+}
+
+/// 整齐表单主行：左侧固定宽（`64 DIP`）完整中文标签 + 右侧对齐控件容器。
+pub fn form_row<Id>(label: &str, control: Element<Id>, skin: &Skin) -> Element<Id> {
+    div()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .min_h(30.0)
+        .gap(10.0)
+        .child(
+            div()
+                .flex_row()
+                .items_center()
+                .w(FORM_LABEL_WIDTH_DIP)
+                .shrink_0()
+                .child(
+                    text(label)
+                        .text_role(TextSize::PopoverCaption)
+                        .weight(FontWeight::Medium)
+                        .color(skin.colors.muted_foreground),
+                ),
+        )
+        .child(div().flex_row().items_center().flex_1().child(control))
+}
+
+/// 条件子面板内部子行：左侧固定宽（`54 DIP`）标签 + 右侧对齐控件容器。
+pub fn form_sub_row<Id>(label: &str, control: Element<Id>, skin: &Skin) -> Element<Id> {
+    div()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .min_h(28.0)
+        .gap(8.0)
+        .child(
+            div()
+                .flex_row()
+                .items_center()
+                .w(FORM_SUB_LABEL_WIDTH_DIP)
+                .shrink_0()
+                .child(
+                    text(label)
+                        .text_role(TextSize::PopoverCaption)
+                        .weight(FontWeight::Medium)
+                        .color(skin.colors.muted_foreground),
+                ),
+        )
+        .child(div().flex_row().items_center().flex_1().child(control))
+}
+
+/// 条件子项缩进柔和子面板（左缩进 `74 DIP` 对齐父行控件列，融入毛玻璃）。
+pub fn form_sub_panel<Id>(rows: Vec<Element<Id>>, skin: &Skin) -> Element<Id> {
+    let (bg, border) = skin.toolbar_sub_panel_colors();
+    let mut panel = div()
+        .flex_col()
+        .ml(FORM_SUB_PANEL_INDENT_DIP)
+        .px(skin.spacing.sm_dip)
+        .py(6.0)
+        .gap(6.0)
+        .rounded(skin.radius.md_dip)
+        .bg(bg)
+        .border(skin.radius.border_width_dip, border);
+    for row in rows {
+        panel = panel.child(row);
+    }
+    panel
 }
 
 /// 工具条竖分隔线。
@@ -540,18 +688,28 @@ mod tests {
 
     #[test]
     fn compact_slider_math_maps_x_and_wheel_steps_cleanly() {
-        let rect = Rect::new(10.0, 0.0, 100.0, 24.0);
+        let narrow = Rect::new(10.0, 0.0, 80.0, 28.0);
         assert_eq!(
-            CompactSlider::<u8>::value_from_x(rect, 10.0, 10, 100, 5),
+            CompactSlider::<u8>::value_from_x(narrow, 10.0, 10, 100, 5),
             10
         );
         assert_eq!(
-            CompactSlider::<u8>::value_from_x(rect, 110.0, 10, 100, 5),
+            CompactSlider::<u8>::value_from_x(narrow, 90.0, 10, 100, 5),
             100
         );
         assert_eq!(
-            CompactSlider::<u8>::value_from_x(rect, 60.0, 10, 100, 5),
+            CompactSlider::<u8>::value_from_x(narrow, 50.0, 10, 100, 5),
             55
+        );
+        let wide = Rect::new(0.0, 0.0, 272.0, 28.0);
+        assert_eq!(CompactSlider::<u8>::value_from_x(wide, 8.0, 0, 100, 5), 0);
+        assert_eq!(
+            CompactSlider::<u8>::value_from_x(wide, 208.0, 0, 100, 5),
+            100
+        );
+        assert_eq!(
+            CompactSlider::<u8>::value_from_x(wide, 108.0, 0, 100, 5),
+            50
         );
         assert_eq!(CompactSlider::<u8>::step_value(50, 2, 10, 100, 5), 60);
         assert_eq!(CompactSlider::<u8>::step_value(12, -5, 10, 100, 5), 10);

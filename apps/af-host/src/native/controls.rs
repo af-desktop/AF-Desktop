@@ -276,7 +276,11 @@ impl FrameOptions {
             skin,
         );
         let (timer_pref_dip, timer_min_dip) =
-            af_widgets::TaskbarTimerView::preferred_width_dip(5, skin);
+            af_widgets::TaskbarTimerView::preferred_width_dip_for_tier(
+                prefs.timer.size_tier,
+                5,
+                skin,
+            );
         Self {
             // 100% 所见即所得：常驻播放控制块完全由布局中 `Unit::Playback` 的显隐开关决定，
             // 正常模式与编辑模式保持严格一致，绝不在编辑模式凭空冒出幽灵按钮。
@@ -312,8 +316,8 @@ impl Default for FrameOptions {
             spectrum_min_dip: ctrl.spectrum_min_width_dip,
             metrics_pref_dip: ctrl.metric_min_width_dip,
             metrics_min_dip: ctrl.metric_min_width_dip * 0.72,
-            timer_pref_dip: 92.0,
-            timer_min_dip: 80.0,
+            timer_pref_dip: 75.0,
+            timer_min_dip: 65.0,
             button_dip: ctrl.taskbar_button_dip,
             button_gap_dip: ctrl.taskbar_button_gap_dip,
             quick_control_buttons: QuickControlConfig::default(),

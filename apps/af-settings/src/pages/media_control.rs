@@ -297,6 +297,20 @@ fn render_taskbar_tab(ctx: &PageCtx<'_>, cx: &App) -> Vec<AnyElement> {
         ));
     }
 
+    let owner_accent = ctx.owner.clone();
+    primary_rows.extend(ui::plugin_accent_override_rows(
+        "media-bar-accent-override",
+        &mb.accent_override,
+        !editable,
+        ctx.locale,
+        move |next, _, cx| {
+            let _ = owner_accent.update(cx, |view, cx| {
+                view.edit(cx, |d| d.components.media_bar.accent_override = next);
+            });
+        },
+        cx,
+    ));
+
     // 统一任务栏布局重置
     let locale = ctx.locale;
     let can_reset_active = ctx.independent_action && has_active_custom;

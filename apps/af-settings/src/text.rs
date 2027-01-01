@@ -137,6 +137,10 @@ labels! {
     ACCENT_SYSTEM => "系统", "系統", "System", "Hệ thống";
     ACCENT_COVER => "封面", "封面", "Cover", "Ảnh bìa";
     ACCENT_CUSTOM => "自定义", "自訂", "Custom", "Tùy chỉnh";
+    PLUGIN_ACCENT_OVERRIDE => "独立强调色", "獨立強調色", "Plugin Accent Color", "Màu nhấn riêng";
+    PLUGIN_ACCENT_OVERRIDE_HINT => "默认跟随全局强调色；选择封面取色在无媒体或无封面时自动回退至系统强调色。", "預設跟隨全域強調色；選擇封面取色在無媒體或無封面時自動退回系統強調色。", "Follows global accent by default; Cover falls back to system accent when no media or artwork is available.", "Mặc định theo màu nhấn toàn cục; Ảnh bìa tự lùi về màu hệ thống khi không có phương tiện hoặc ảnh bìa.";
+    PLUGIN_ACCENT_FOLLOW_GLOBAL => "跟随全局", "跟隨全域", "Follow Global", "Theo toàn cục";
+    PLUGIN_ACCENT_CUSTOM_SWATCH => "自定义预设色", "自訂預設色", "Custom Preset Color", "Màu tùy chỉnh có sẵn";
     ACCENT_HEX_INVALID => "请输入 #RRGGBB 或 #RRGGBBAA", "請輸入 #RRGGBB 或 #RRGGBBAA", "Use #RRGGBB or #RRGGBBAA", "Dùng #RRGGBB hoặc #RRGGBBAA";
     GROUP_ICONS_FONT => "图标与字体", "圖示與字型", "Icons & Typography", "Biểu tượng & phông chữ";
     ICON_PACK => "图标包", "圖示包", "Icon Pack", "Bộ biểu tượng";
@@ -196,6 +200,10 @@ labels! {
     TIMER_ENABLED => "启用计时器", "啟用計時器", "Enable Timer", "Bật hẹn giờ";
     TIMER_ENABLED_HINT => "开启后可运行倒计时、正计时与番茄专注节奏。", "開啟後可執行倒數計時、正計時與番茄專注節奏。", "Run countdown, stopwatch, and Pomodoro focus sessions.", "Chạy đếm ngược, bấm giờ và phiên tập trung Pomodoro.";
     TIMER_SHOW_TASKBAR => "任务栏计时模块", "工作列計時模組", "Taskbar Timer Module", "Mô-đun hẹn giờ trên thanh tác vụ";
+    TIMER_SIZE_TIER => "任务栏岛形态", "工作列島形態", "Taskbar Island Form", "Kiểu đảo thanh tác vụ";
+    TIMER_SIZE_TIER_HINT => "紧凑挡仅展示纯时间数字；标准挡包含状态色点与微进度条。", "緊湊檔僅顯示純時間數字；標準檔包含狀態色點與微進度條。", "Compact shows only time digits; Standard adds a status dot and micro progress bar.", "Gọn chỉ hiện số thời gian; Tiêu chuẩn thêm chấm trạng thái và thanh tiến độ nhỏ.";
+    TIMER_SIZE_COMPACT => "紧凑挡 (S)", "緊湊檔 (S)", "Compact (S)", "Gọn (S)";
+    TIMER_SIZE_STANDARD => "标准挡 (M)", "標準檔 (M)", "Standard (M)", "Tiêu chuẩn (M)";
     TIMER_SHOW_DESKTOP_CARD => "桌面计时器卡片", "桌面計時器卡片", "Desktop Timer Card", "Thẻ hẹn giờ desktop";
     TIMER_FOCUS_MINUTES => "专注时长", "專注時長", "Focus Duration", "Thời gian tập trung";
     TIMER_SHORT_BREAK_MINUTES => "短休息时长", "短休息時長", "Short Break", "Nghỉ ngắn";

@@ -38,6 +38,65 @@ pub struct Settings {
     pub metrics: MetricsSettings,
 }
 
+/// 插件独立强调色覆写（默认继承全局 `AppearanceSettings.accent_source`，按需独立覆写）。
+#[derive(Clone, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PluginAccentOverride {
+    #[default]
+    FollowGlobal,
+    System,
+    FromCover,
+    Custom {
+        hex: String,
+    },
+}
+
+impl PluginAccentOverride {
+    pub const fn is_follow_global(&self) -> bool {
+        matches!(self, Self::FollowGlobal)
+    }
+
+    pub fn custom_hex(&self) -> Option<&str> {
+        match self {
+            Self::Custom { hex } => Some(hex.as_str()),
+            _ => None,
+        }
+    }
+
+    /// 结合全局强调色配置解析当前插件最终生效的 `(AccentSource, custom_hex)`。
+    pub fn resolve_source<'a>(
+        &'a self,
+        global_source: AccentSource,
+        global_hex: Option<&'a str>,
+    ) -> (AccentSource, Option<&'a str>) {
+        match self {
+            Self::FollowGlobal => (global_source, global_hex),
+            Self::System => (AccentSource::System, None),
+            Self::FromCover => (AccentSource::FromCover, None),
+            Self::Custom { hex } => (AccentSource::Custom, Some(hex.as_str())),
+        }
+    }
+
+    fn normalize(&mut self) -> Result<(), &'static str> {
+        if let Self::Custom { hex } = self {
+            normalize_text(hex)?;
+            validate_hex_color(hex)?;
+        }
+        Ok(())
+    }
+}
+
+/// 计时器任务栏独立岛形态挡位（物种 B 固定结构岛：宽度按挡位严丝合缝锁定）。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerSizeTier {
+    /// 紧凑挡 (S)：仅展示纯时间数字，零多余留白。
+    Compact,
+    /// 标准挡 (M)：时间数字 + 状态色点 + 微进度条。
+    #[default]
+    Standard,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetricsSettings {
@@ -47,6 +106,8 @@ pub struct MetricsSettings {
     pub style: MetricsVisualStyle,
     pub cycle_interval_secs: u8,
     pub enabled_metrics: Vec<MetricKind>,
+    #[serde(default)]
+    pub accent_override: PluginAccentOverride,
 }
 
 impl Default for MetricsSettings {
@@ -58,6 +119,7 @@ impl Default for MetricsSettings {
             style: MetricsVisualStyle::Compact,
             cycle_interval_secs: default_metrics_cycle_interval_secs(),
             enabled_metrics: default_metrics_enabled(),
+            accent_override: PluginAccentOverride::FollowGlobal,
         }
     }
 }
@@ -68,12 +130,16 @@ pub struct TimerSettings {
     pub enabled: bool,
     pub show_in_taskbar: bool,
     pub show_desktop_card: bool,
+    #[serde(default)]
+    pub size_tier: TimerSizeTier,
     pub focus_minutes: u16,
     pub short_break_minutes: u16,
     pub long_break_minutes: u16,
     pub long_break_every: u8,
     pub auto_advance: bool,
     pub notify_on_complete: bool,
+    #[serde(default)]
+    pub accent_override: PluginAccentOverride,
 }
 
 impl Default for TimerSettings {
@@ -82,12 +148,14 @@ impl Default for TimerSettings {
             enabled: false,
             show_in_taskbar: true,
             show_desktop_card: true,
+            size_tier: TimerSizeTier::Standard,
             focus_minutes: 25,
             short_break_minutes: 5,
             long_break_minutes: 15,
             long_break_every: 4,
             auto_advance: false,
             notify_on_complete: true,
+            accent_override: PluginAccentOverride::FollowGlobal,
         }
     }
 }
@@ -643,6 +711,9 @@ pub struct MediaBarVisualSettings {
     /// 无媒体态下媒体控制主岛显示的模块白名单（默认仅显示快速启动小音符，隐藏性能监测等非必需项）。
     #[serde(default = "default_no_media_main_units")]
     pub no_media_main_units: Vec<Unit>,
+    /// 媒体栏独立强调色覆写（默认跟随全局）。
+    #[serde(default)]
+    pub accent_override: PluginAccentOverride,
 }
 
 impl Default for MediaBarVisualSettings {
@@ -692,6 +763,7 @@ impl Default for MediaBarVisualSettings {
             auto_width_min_dip: default_auto_width_min_dip(),
             auto_width_max_dip: default_auto_width_max_dip(),
             no_media_main_units: default_no_media_main_units(),
+            accent_override: PluginAccentOverride::FollowGlobal,
         }
     }
 }
@@ -1507,6 +1579,8 @@ impl Settings {
         if !(2..=30).contains(&self.metrics.cycle_interval_secs) {
             return Err("Invalid metrics cycle interval");
         }
+        self.metrics.accent_override.normalize()?;
+        self.components.media_bar.accent_override.normalize()?;
         let mut seen_metrics = HashSet::new();
         self.metrics
             .enabled_metrics
@@ -1581,6 +1655,7 @@ impl Settings {
         if !(1..=12).contains(&self.timer.long_break_every) {
             return Err("Invalid timer long break interval");
         }
+        self.timer.accent_override.normalize()?;
         Ok(())
     }
 

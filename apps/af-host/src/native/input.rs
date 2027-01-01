@@ -1303,6 +1303,14 @@ impl Host {
         }
     }
 
+    /// 任务栏岛双物种尺寸宪法：物种 B（独立性能监控/计时器岛）禁止无极拉宽，仅物种 A 可拉宽。
+    fn is_island_resizable(&self, id: &str) -> bool {
+        self.islands
+            .iter()
+            .find(|island| island.id == id)
+            .is_none_or(|island| !af_components::is_fixed_structure_members(&island.members))
+    }
+
     fn update_hover(&mut self, point: POINT) {
         let next = if self.edit_mode && self.enabled {
             self.drag.as_ref().map(|d| d.id.clone()).or_else(|| {
@@ -1334,7 +1342,9 @@ impl Host {
         let next_edge = if self.edit_mode && self.enabled {
             if let Some(drag) = self.drag.as_ref() {
                 drag.resize_edge
-            } else if let Some(v) = view {
+            } else if let Some(v) = view
+                && self.is_island_resizable(&v.id)
+            {
                 body_edge_zone(
                     v.body,
                     pos,
@@ -1489,7 +1499,7 @@ impl Host {
                     } else {
                         point.y
                     };
-                    let resize_edge = if member.is_some() {
+                    let resize_edge = if member.is_some() || !self.is_island_resizable(&view.id) {
                         None
                     } else {
                         body_edge_zone(

@@ -1988,6 +1988,8 @@ fn render_lyric_bar_image(
     let marquee = MarqueeState::new();
     let state = MediaRenderState {
         skin,
+        metrics_skin: None,
+        timer_skin: None,
         prefs,
         lyric_view: Some(&lyric_view),
         quick_launch: None,
@@ -2069,6 +2071,8 @@ fn render_note_bar_image(
     let marquee = MarqueeState::new();
     let state = MediaRenderState {
         skin,
+        metrics_skin: None,
+        timer_skin: None,
         prefs,
         lyric_view: None,
         quick_launch: Some(QuickLaunchRender {
@@ -2377,6 +2381,8 @@ fn render_full_bar_image_with_peaks(
     let marquee = MarqueeState::new();
     let state = MediaRenderState {
         skin,
+        metrics_skin: None,
+        timer_skin: None,
         prefs,
         lyric_view: lyric_view.as_ref(),
         quick_launch: None,
@@ -2464,6 +2470,8 @@ fn render_bar_image(
     let marquee = MarqueeState::new();
     let state = MediaRenderState {
         skin,
+        metrics_skin: None,
+        timer_skin: None,
         prefs,
         lyric_view: None,
         quick_launch: None,
@@ -3299,6 +3307,8 @@ fn export_vertical_spectrum_sheet(
             let marquee = MarqueeState::new();
             let state = MediaRenderState {
                 skin,
+                metrics_skin: None,
+                timer_skin: None,
                 prefs: &prefs,
                 lyric_view: None,
                 quick_launch: None,

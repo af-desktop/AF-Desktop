@@ -113,70 +113,81 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
         );
     }
 
-    let display_card = ui::card_group(
-        vec![
-            ui::setting_row(ctx.tr(text::METRICS_ITEMS), None, metric_checks, None, cx),
-            ui::setting_row(
-                ctx.tr(text::METRICS_MODE),
-                None,
-                ui::choice_pills(
-                    "metrics-mode",
-                    metrics.mode,
-                    vec![
-                        (MetricsLayoutMode::Cycle, ctx.tr(text::METRICS_CYCLE).into()),
-                        (MetricsLayoutMode::Split, ctx.tr(text::METRICS_SPLIT).into()),
-                    ],
-                    controls_disabled,
-                    move |v, _, cx| {
-                        let _ = owner_mode.update(cx, |view, cx| {
-                            view.edit(cx, |d| d.metrics.mode = v);
-                        });
-                    },
-                    cx,
-                ),
-                None,
+    let owner_accent = ctx.owner.clone();
+    let mut display_rows = vec![
+        ui::setting_row(ctx.tr(text::METRICS_ITEMS), None, metric_checks, None, cx),
+        ui::setting_row(
+            ctx.tr(text::METRICS_MODE),
+            None,
+            ui::choice_pills(
+                "metrics-mode",
+                metrics.mode,
+                vec![
+                    (MetricsLayoutMode::Cycle, ctx.tr(text::METRICS_CYCLE).into()),
+                    (MetricsLayoutMode::Split, ctx.tr(text::METRICS_SPLIT).into()),
+                ],
+                controls_disabled,
+                move |v, _, cx| {
+                    let _ = owner_mode.update(cx, |view, cx| {
+                        view.edit(cx, |d| d.metrics.mode = v);
+                    });
+                },
                 cx,
             ),
-            ui::setting_row(
-                ctx.tr(text::METRICS_STYLE),
-                None,
-                ui::dropdown_select(
-                    "metrics-style",
-                    metrics.style,
-                    vec![
-                        (
-                            MetricsVisualStyle::Compact,
-                            ctx.tr(text::METRICS_COMPACT).into(),
-                        ),
-                        (MetricsVisualStyle::Full, ctx.tr(text::METRICS_FULL).into()),
-                        (MetricsVisualStyle::Bar, ctx.tr(text::METRICS_BAR).into()),
-                        (MetricsVisualStyle::Ring, ctx.tr(text::METRICS_RING).into()),
-                        (MetricsVisualStyle::Line, ctx.tr(text::METRICS_LINE).into()),
-                        (MetricsVisualStyle::Area, ctx.tr(text::METRICS_AREA).into()),
-                    ],
-                    controls_disabled,
-                    false,
-                    move |v, _, cx| {
-                        let _ = owner_style.update(cx, |view, cx| {
-                            view.edit(cx, |d| d.metrics.style = v);
-                        });
-                    },
-                ),
-                None,
-                cx,
+            None,
+            cx,
+        ),
+        ui::setting_row(
+            ctx.tr(text::METRICS_STYLE),
+            None,
+            ui::dropdown_select(
+                "metrics-style",
+                metrics.style,
+                vec![
+                    (
+                        MetricsVisualStyle::Compact,
+                        ctx.tr(text::METRICS_COMPACT).into(),
+                    ),
+                    (MetricsVisualStyle::Full, ctx.tr(text::METRICS_FULL).into()),
+                    (MetricsVisualStyle::Bar, ctx.tr(text::METRICS_BAR).into()),
+                    (MetricsVisualStyle::Ring, ctx.tr(text::METRICS_RING).into()),
+                    (MetricsVisualStyle::Line, ctx.tr(text::METRICS_LINE).into()),
+                    (MetricsVisualStyle::Area, ctx.tr(text::METRICS_AREA).into()),
+                ],
+                controls_disabled,
+                false,
+                move |v, _, cx| {
+                    let _ = owner_style.update(cx, |view, cx| {
+                        view.edit(cx, |d| d.metrics.style = v);
+                    });
+                },
             ),
-            ctx.slider_row(
-                "metrics-cycle-interval",
-                text::METRICS_CYCLE_INTERVAL,
-                Some(ctx.tr(text::METRICS_CYCLE_INTERVAL_HINT).into()),
-                SliderKey::MetricsCycleIntervalSecs,
-                format!("{} s", metrics.cycle_interval_secs),
-                controls_disabled || metrics.mode != MetricsLayoutMode::Cycle,
-                cx,
-            ),
-        ],
+            None,
+            cx,
+        ),
+        ctx.slider_row(
+            "metrics-cycle-interval",
+            text::METRICS_CYCLE_INTERVAL,
+            Some(ctx.tr(text::METRICS_CYCLE_INTERVAL_HINT).into()),
+            SliderKey::MetricsCycleIntervalSecs,
+            format!("{} s", metrics.cycle_interval_secs),
+            controls_disabled || metrics.mode != MetricsLayoutMode::Cycle,
+            cx,
+        ),
+    ];
+    display_rows.extend(ui::plugin_accent_override_rows(
+        "metrics-accent-override",
+        &metrics.accent_override,
+        controls_disabled,
+        ctx.locale,
+        move |next, _, cx| {
+            let _ = owner_accent.update(cx, |view, cx| {
+                view.edit(cx, |d| d.metrics.accent_override = next);
+            });
+        },
         cx,
-    );
+    ));
+    let display_card = ui::card_group(display_rows, cx);
 
     ui::page_container(
         ctx.tr(text::PAGE_METRICS),

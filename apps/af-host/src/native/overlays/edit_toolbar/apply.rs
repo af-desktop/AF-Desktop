@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use af_contract::settings::QuickControlButton;
+use af_contract::settings::{PluginAccentOverride, QuickControlButton};
 use af_widgets::ui::{DEFAULT_UI_DEBOUNCE, DebouncedCommit};
 
 use super::{EditToolbarAction, apply_no_media_unit_toggle};
@@ -168,17 +168,21 @@ pub(in crate::native) fn apply_quick_action(
         EditToolbarAction::ToggleBottomProgressBar => {
             mb.bottom_progress_bar = Some(!prefs.media_bar.bottom_progress_bar);
         }
-        EditToolbarAction::SetAccentSource(src) => {
-            mb.accent_source = Some(src);
-            if src == af_contract::settings::AccentSource::Custom
-                && prefs.appearance.custom_accent_hex.is_none()
-            {
-                mb.custom_accent_hex = Some(Some(af_skin::ACCENT_SWATCH_HEXES[0].to_owned()));
-            }
+        EditToolbarAction::SetMediaBarAccentMode(mode) => {
+            mb.accent_override = Some(
+                mode.into_override(
+                    prefs
+                        .media_bar
+                        .accent_override
+                        .custom_hex()
+                        .or(prefs.appearance.custom_accent_hex.as_deref()),
+                ),
+            );
         }
-        EditToolbarAction::SetCustomAccentHex(hex) => {
-            mb.accent_source = Some(af_contract::settings::AccentSource::Custom);
-            mb.custom_accent_hex = Some(Some(hex.to_owned()));
+        EditToolbarAction::SetMediaBarAccentHex(hex) => {
+            mb.accent_override = Some(PluginAccentOverride::Custom {
+                hex: hex.to_owned(),
+            });
         }
         EditToolbarAction::SetIconPack(pack) => mb.icon_pack = Some(pack.to_owned()),
         EditToolbarAction::SetButtonIconSizeDip(v) => {
@@ -299,7 +303,7 @@ pub(in crate::native) fn apply_quick_action(
                 .collect();
             mb.quick_control_buttons = Some(ordered);
         }
-        // 性能监控
+        // 性能监控（物种 B：指标增减、轮播/并列、样式变化立即重算严丝合缝岛宽）
         EditToolbarAction::ToggleMetricKind(kind) => {
             let mut next = prefs.metrics.enabled_metrics.clone();
             if let Some(pos) = next.iter().position(|&k| k == kind) {
@@ -311,17 +315,42 @@ pub(in crate::native) fn apply_quick_action(
                 next.push(kind);
             }
             mt.enabled_metrics = Some(next);
+            sync_islands = true;
         }
-        EditToolbarAction::SetMetricsMode(mode) => mt.mode = Some(mode),
+        EditToolbarAction::SetMetricsMode(mode) => {
+            mt.mode = Some(mode);
+            sync_islands = true;
+        }
         EditToolbarAction::SetMetricsStyle(style) => {
             mt.style = Some(style);
             debounced = true;
+            sync_islands = true;
         }
         EditToolbarAction::SetMetricsCycleIntervalSecs(secs) => {
             mt.cycle_interval_secs = Some(secs);
             debounced = true;
         }
-        // 计时器
+        EditToolbarAction::SetMetricsAccentMode(mode) => {
+            mt.accent_override = Some(
+                mode.into_override(
+                    prefs
+                        .metrics
+                        .accent_override
+                        .custom_hex()
+                        .or(prefs.appearance.custom_accent_hex.as_deref()),
+                ),
+            );
+        }
+        EditToolbarAction::SetMetricsAccentHex(hex) => {
+            mt.accent_override = Some(PluginAccentOverride::Custom {
+                hex: hex.to_owned(),
+            });
+        }
+        // 计时器（物种 B：挡位切换立即重算严丝合缝岛宽）
+        EditToolbarAction::SetTimerSizeTier(tier) => {
+            tm.size_tier = Some(tier);
+            sync_islands = true;
+        }
         EditToolbarAction::SetTimerFocusMinutes(m) => {
             tm.focus_minutes = Some(m);
             debounced = true;
@@ -348,6 +377,22 @@ pub(in crate::native) fn apply_quick_action(
         EditToolbarAction::ToggleTimerShowDesktopCard => {
             tm.show_desktop_card = Some(!prefs.timer.show_desktop_card);
             mark_hosts_dirty = false;
+        }
+        EditToolbarAction::SetTimerAccentMode(mode) => {
+            tm.accent_override = Some(
+                mode.into_override(
+                    prefs
+                        .timer
+                        .accent_override
+                        .custom_hex()
+                        .or(prefs.appearance.custom_accent_hex.as_deref()),
+                ),
+            );
+        }
+        EditToolbarAction::SetTimerAccentHex(hex) => {
+            tm.accent_override = Some(PluginAccentOverride::Custom {
+                hex: hex.to_owned(),
+            });
         }
         // 宿主外壳负责的动作
         EditToolbarAction::SetPlacement(_)

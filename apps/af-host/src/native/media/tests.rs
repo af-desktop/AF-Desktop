@@ -85,6 +85,8 @@ fn windows_composes_transparent_and_frosted_media() {
             let marquee = af_widgets::MarqueeState::new();
             let state = crate::native::render::MediaRenderState {
                 skin: &skin,
+                metrics_skin: None,
+                timer_skin: None,
                 prefs: &prefs,
                 lyric_view: None,
                 quick_launch: None,

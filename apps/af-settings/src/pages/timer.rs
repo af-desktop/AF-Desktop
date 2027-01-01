@@ -1,4 +1,7 @@
-use af_contract::{plugins::builtin_catalog, settings::Scope};
+use af_contract::{
+    plugins::builtin_catalog,
+    settings::{Scope, TimerSizeTier},
+};
 use gpui_kit::{
     AnyElement, App, IntoElement, ParentElement as _, Styled as _,
     component::{ActiveTheme as _, StyledExt as _},
@@ -27,64 +30,103 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
 
     let owner_enabled = ctx.owner.clone();
     let owner_taskbar = ctx.owner.clone();
+    let owner_size_tier = ctx.owner.clone();
     let owner_card = ctx.owner.clone();
+    let owner_accent = ctx.owner.clone();
     let owner_auto = ctx.owner.clone();
     let owner_notify = ctx.owner.clone();
 
-    let primary_card = ui::card_group(
-        vec![
-            ui::toggle_row(
-                "timer-enabled",
-                ctx.tr(text::TIMER_ENABLED),
-                Some(ctx.tr(text::TIMER_ENABLED_HINT).into()),
-                enabled,
-                !ctx.editable,
-                None,
-                move |next, _, cx| {
-                    let _ = owner_enabled.update(cx, |view, cx| {
-                        view.edit(cx, |draft| {
-                            draft.timer.enabled = next;
-                            if let Some(manifest) =
-                                builtin_catalog().into_iter().find(|m| m.id == "timer")
-                            {
-                                draft.plugins.set_state(&manifest, true, next);
-                            }
-                        });
+    let mut primary_rows = vec![
+        ui::toggle_row(
+            "timer-enabled",
+            ctx.tr(text::TIMER_ENABLED),
+            Some(ctx.tr(text::TIMER_ENABLED_HINT).into()),
+            enabled,
+            !ctx.editable,
+            None,
+            move |next, _, cx| {
+                let _ = owner_enabled.update(cx, |view, cx| {
+                    view.edit(cx, |draft| {
+                        draft.timer.enabled = next;
+                        if let Some(manifest) =
+                            builtin_catalog().into_iter().find(|m| m.id == "timer")
+                        {
+                            draft.plugins.set_state(&manifest, true, next);
+                        }
                     });
-                },
-                cx,
-            ),
-            ui::toggle_row(
-                "timer-show-taskbar",
-                ctx.tr(text::TIMER_SHOW_TASKBAR),
-                None,
-                timer.show_in_taskbar,
+                });
+            },
+            cx,
+        ),
+        ui::toggle_row(
+            "timer-show-taskbar",
+            ctx.tr(text::TIMER_SHOW_TASKBAR),
+            None,
+            timer.show_in_taskbar,
+            controls_disabled,
+            None,
+            move |next, _, cx| {
+                let _ = owner_taskbar.update(cx, |view, cx| {
+                    view.edit(cx, |draft| draft.timer.show_in_taskbar = next);
+                });
+            },
+            cx,
+        ),
+        ui::setting_row(
+            ctx.tr(text::TIMER_SIZE_TIER),
+            Some(ctx.tr(text::TIMER_SIZE_TIER_HINT).into()),
+            ui::choice_pills(
+                "timer-size-tier",
+                timer.size_tier,
+                vec![
+                    (
+                        TimerSizeTier::Compact,
+                        ctx.tr(text::TIMER_SIZE_COMPACT).into(),
+                    ),
+                    (
+                        TimerSizeTier::Standard,
+                        ctx.tr(text::TIMER_SIZE_STANDARD).into(),
+                    ),
+                ],
                 controls_disabled,
-                None,
-                move |next, _, cx| {
-                    let _ = owner_taskbar.update(cx, |view, cx| {
-                        view.edit(cx, |draft| draft.timer.show_in_taskbar = next);
+                move |tier, _, cx| {
+                    let _ = owner_size_tier.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.size_tier = tier);
                     });
                 },
                 cx,
             ),
-            ui::toggle_row(
-                "timer-show-desktop-card",
-                ctx.tr(text::TIMER_SHOW_DESKTOP_CARD),
-                None,
-                timer.show_desktop_card,
-                controls_disabled,
-                None,
-                move |next, _, cx| {
-                    let _ = owner_card.update(cx, |view, cx| {
-                        view.edit(cx, |draft| draft.timer.show_desktop_card = next);
-                    });
-                },
-                cx,
-            ),
-        ],
+            None,
+            cx,
+        ),
+        ui::toggle_row(
+            "timer-show-desktop-card",
+            ctx.tr(text::TIMER_SHOW_DESKTOP_CARD),
+            None,
+            timer.show_desktop_card,
+            controls_disabled,
+            None,
+            move |next, _, cx| {
+                let _ = owner_card.update(cx, |view, cx| {
+                    view.edit(cx, |draft| draft.timer.show_desktop_card = next);
+                });
+            },
+            cx,
+        ),
+    ];
+    primary_rows.extend(ui::plugin_accent_override_rows(
+        "timer-accent-override",
+        &timer.accent_override,
+        controls_disabled,
+        ctx.locale,
+        move |next, _, cx| {
+            let _ = owner_accent.update(cx, |view, cx| {
+                view.edit(cx, |draft| draft.timer.accent_override = next);
+            });
+        },
         cx,
-    );
+    ));
+    let primary_card = ui::card_group(primary_rows, cx);
 
     let rhythm_card = ui::card_group(
         vec![

@@ -34,8 +34,8 @@ use super::{
         solve_compact_layout_at,
     },
     edit_toolbar::{
-        EditToolbarGroup, EditToolbarHit, EditToolbarState, EditUnitToggle, apply_unit_toggle,
-        build_edit_toolbar_scene, draw_edit_toolbar_into,
+        DockEdge, EditTarget, EditToolbarGroup, EditToolbarHit, EditToolbarState, EditUnitToggle,
+        apply_unit_toggle, build_edit_toolbar_scene, draw_edit_toolbar_into,
     },
     menu_popup::{
         MenuItemModel, MenuLayout, build_menu_scene, draw_menu_into, rasterize_menu_icons,
@@ -190,30 +190,80 @@ fn export_edit_toolbar_sheet(
 ) -> Result<(String, String), String> {
     let mut layout = af_components::PresetId::MediaBar.materialize();
     let _ = apply_unit_toggle(&mut layout, EditUnitToggle::Lyrics);
-    let state =
-        EditToolbarState::from_layout(&layout).with_active_group(Some(EditToolbarGroup::Modules));
-    let (measure_rect, _) = build_edit_toolbar_scene(
-        [0.0, 0.0],
-        &state,
-        Some(EditToolbarHit::Toggle(EditUnitToggle::Lyrics)),
-        None,
-        skin,
-        fonts,
-    );
+    let mut media_state = EditToolbarState::from_layout(&layout)
+        .with_active_group(Some(EditToolbarGroup::Appearance))
+        .with_dock_edge(DockEdge::Bottom);
+    media_state.surface_mode = af_contract::settings::SurfaceMode::Frosted;
+    media_state.blurred_cover_backdrop = true;
+    media_state.media_bar_accent = af_contract::settings::PluginAccentOverride::Custom {
+        hex: af_skin::ACCENT_SWATCH_HEXES[0].to_owned(),
+    };
 
-    let sheet_w = (measure_rect.w + SHEET_MARGIN_X_DIP * 2.0).max(600.0);
-    let sheet_h = 160.0;
+    let metrics_cfg = af_contract::settings::MetricsSettings {
+        enabled: true,
+        show_in_taskbar: true,
+        mode: af_contract::settings::MetricsLayoutMode::Cycle,
+        style: af_contract::settings::MetricsVisualStyle::Ring,
+        cycle_interval_secs: 8,
+        enabled_metrics: vec![
+            af_contract::settings::MetricKind::Cpu,
+            af_contract::settings::MetricKind::Memory,
+            af_contract::settings::MetricKind::Gpu,
+        ],
+        accent_override: af_contract::settings::PluginAccentOverride::Custom {
+            hex: af_skin::ACCENT_SWATCH_HEXES[6].to_owned(),
+        },
+    };
+    let metrics_state = EditToolbarState::from_layout(&layout)
+        .with_metrics(&metrics_cfg)
+        .with_target(EditTarget::Metrics)
+        .with_dock_edge(DockEdge::Bottom);
+
+    let timer_cfg = af_contract::settings::TimerSettings {
+        enabled: true,
+        show_in_taskbar: true,
+        size_tier: af_contract::settings::TimerSizeTier::Standard,
+        accent_override: af_contract::settings::PluginAccentOverride::Custom {
+            hex: af_skin::ACCENT_SWATCH_HEXES[4].to_owned(),
+        },
+        ..af_contract::settings::TimerSettings::default()
+    };
+    let timer_state = EditToolbarState::from_layout(&layout)
+        .with_timer(&timer_cfg)
+        .with_target(EditTarget::Timer)
+        .with_dock_edge(DockEdge::Bottom);
+
+    let (m_rect, _) = build_edit_toolbar_scene([0.0, 0.0], &media_state, None, None, skin, fonts);
+    let (mt_rect, _) =
+        build_edit_toolbar_scene([0.0, 0.0], &metrics_state, None, None, skin, fonts);
+    let (tm_rect, _) = build_edit_toolbar_scene([0.0, 0.0], &timer_state, None, None, skin, fonts);
+
+    let card_gap = 20.0_f32;
+    let total_w = m_rect.w + mt_rect.w + tm_rect.w + card_gap * 2.0;
+    let max_h = m_rect.h.max(mt_rect.h).max(tm_rect.h);
+    let sheet_w = (total_w + SHEET_MARGIN_X_DIP * 2.0).ceil();
+    let sheet_h = (max_h + TASKBAR_HEIGHT_DIP + 68.0).ceil();
     let taskbar_y = sheet_h - TASKBAR_HEIGHT_DIP;
-    let origin_x = ((sheet_w - measure_rect.w) * 0.5).round();
-    let origin_y = (taskbar_y - 6.0 - measure_rect.h).round();
-    let (placed, scene) = build_edit_toolbar_scene(
-        [origin_x, origin_y],
-        &state,
-        Some(EditToolbarHit::Toggle(EditUnitToggle::Lyrics)),
+
+    let x0 = SHEET_MARGIN_X_DIP;
+    let x1 = x0 + m_rect.w + card_gap;
+    let x2 = x1 + mt_rect.w + card_gap;
+    let y0 = (taskbar_y - 6.0 - m_rect.h).round();
+    let y1 = (taskbar_y - 6.0 - mt_rect.h).round();
+    let y2 = (taskbar_y - 6.0 - tm_rect.h).round();
+
+    let (placed_media, scene_media) = build_edit_toolbar_scene(
+        [x0, y0],
+        &media_state,
+        Some(EditToolbarHit::TaskbarBorder),
         None,
         skin,
         fonts,
     );
+    let (placed_metrics, scene_metrics) =
+        build_edit_toolbar_scene([x1, y1], &metrics_state, None, None, skin, fonts);
+    let (placed_timer, scene_timer) =
+        build_edit_toolbar_scene([x2, y2], &timer_state, None, None, skin, fonts);
 
     let bg_image = cached_wallpaper(
         wallpaper_cache,
@@ -224,14 +274,16 @@ fn export_edit_toolbar_sheet(
         skin,
     )?;
     let mut frame = Frame::new(EXPORT_DPI, Duration::ZERO);
-    let heading = format!("AFD 编辑态跟随微工具条 · {skin_suffix}");
+    let heading = format!("AFD 三插件内联编辑浮卡（Win11 混合 · 锁底标签坞）· {skin_suffix}");
     draw_wallpaper_canvas(&mut frame, sheet_w, sheet_h, bg_image, skin, &heading);
     export_wallpaper::draw_taskbar_dock_strip(
         &mut frame,
         DipRect::new(0.0, taskbar_y, sheet_w, TASKBAR_HEIGHT_DIP),
         skin,
     );
-    draw_edit_toolbar_into(&mut frame, placed, &scene, skin, false, 0.0);
+    draw_edit_toolbar_into(&mut frame, placed_media, &scene_media, skin, false, 0.0);
+    draw_edit_toolbar_into(&mut frame, placed_metrics, &scene_metrics, skin, false, 0.0);
+    draw_edit_toolbar_into(&mut frame, placed_timer, &scene_timer, skin, false, 0.0);
 
     let filename = format!("overlay-edit-toolbar-{skin_suffix}.png");
     let mut report = DebugReport::new(
@@ -241,14 +293,15 @@ fn export_edit_toolbar_sheet(
         [sheet_w, sheet_h],
         canvas_px(sheet_w, sheet_h),
     );
-    report.push_region("edit_toolbar", None, "surface", placed);
-    for (id, hit_rect) in scene.hit_map().entries() {
-        report.push_region(
-            format!("{id:?}"),
-            Some("edit_toolbar"),
-            "edit_toolbar_hit",
-            *hit_rect,
-        );
+    for (name, placed, scene) in [
+        ("edit_toolbar_media", placed_media, &scene_media),
+        ("edit_toolbar_metrics", placed_metrics, &scene_metrics),
+        ("edit_toolbar_timer", placed_timer, &scene_timer),
+    ] {
+        report.push_region(name, None, "surface", placed);
+        for (id, hit_rect) in scene.hit_map().entries() {
+            report.push_region(format!("{id:?}"), Some(name), "edit_toolbar_hit", *hit_rect);
+        }
     }
     render_and_save(
         directory, &filename, sheet_w, sheet_h, &frame, report, renderer, device, queue, fonts,

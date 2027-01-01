@@ -23,6 +23,42 @@ impl Block {
     }
 }
 
+/// 任务栏岛双物种尺寸分类宪法：
+/// - `VariableFlow`（物种 A）：变长文本流岛（如媒体栏），保留自动宽阻尼伸缩与手动左右调宽把手；
+/// - `FixedStructure`（物种 B）：固定信息结构岛（独立性能监控岛、独立计时器岛），
+///   宽度由结构/挡位严丝合缝计算，编辑态隐藏左右无极拉宽把手。
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum IslandSizeSpecies {
+    VariableFlow,
+    FixedStructure,
+}
+
+/// 判断给定任务栏岛成员列表是否属于物种 B（纯固定结构插件岛：仅含 `metrics` / `timer`）。
+pub fn is_fixed_structure_members(members: &[String]) -> bool {
+    !members.is_empty()
+        && members
+            .iter()
+            .all(|m| matches!(m.as_str(), "metrics" | "timer"))
+}
+
+/// 按任务栏岛可见模块判定其双物种尺寸分类。
+pub fn island_size_species(blocks: &[Block]) -> IslandSizeSpecies {
+    let mut has_visible = false;
+    let mut all_fixed = true;
+    for block in blocks.iter().filter(|b| b.visible) {
+        has_visible = true;
+        if !matches!(block.unit, Unit::Metrics | Unit::Timer) {
+            all_fixed = false;
+            break;
+        }
+    }
+    if has_visible && all_fixed {
+        IslandSizeSpecies::FixedStructure
+    } else {
+        IslandSizeSpecies::VariableFlow
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Island {
@@ -37,6 +73,10 @@ pub struct Island {
 impl Island {
     pub fn width_dip(&self) -> u32 {
         visible_width(&self.blocks) * u32::from(STEP_DIP)
+    }
+
+    pub fn size_species(&self) -> IslandSizeSpecies {
+        island_size_species(&self.blocks)
     }
 }
 

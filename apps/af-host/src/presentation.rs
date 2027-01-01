@@ -102,6 +102,7 @@ pub fn views(layout: &Layout, islands: &[Island], hovered: Option<&str>) -> Vec<
             let grip_height = dip(7.0).min((inset - 1).max(0));
             let center = (start + end) / 2;
             let show = hovered == Some(spec.id.as_str()) && grip_height > 0;
+            let resizable = !af_components::is_fixed_structure_members(&spec.members);
             let move_handle = show.then(|| {
                 rect(
                     center - grip_width / 2,
@@ -110,7 +111,7 @@ pub fn views(layout: &Layout, islands: &[Island], hovered: Option<&str>) -> Vec<
                     inset - 1,
                 )
             });
-            let resize_handle = show.then(|| {
+            let resize_handle = (show && resizable).then(|| {
                 rect(
                     end - grip_width,
                     end,

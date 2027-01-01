@@ -1,13 +1,46 @@
-//! 紧凑循环选择器与预设色点条（`af-widgets::ui` 共享选择器积木，零弹出子窗遮挡）。
+//! 紧凑循环选择器与预设色点条（`af-widgets::ui` 共享选择器积木，零弹出子窗遮挡、纯单色矢量箭头）。
 
-use af_render::{Color, Frame, Paint, Rect, Shape};
+use std::sync::OnceLock;
+
+use af_render::{Color, Frame, LineCap, LineJoin, Mesh, Paint, Path, Rect, Shape, StrokeOptions};
 use af_skin::{FontWeight, Skin, TextSize, parse_hex_rgba};
 
-use super::{Element, TOOLBAR_CONTROL_HEIGHT_DIP, custom, div, text};
+use super::{Element, TOOLBAR_ROW_CONTROL_HEIGHT_DIP, custom, div, text};
 use crate::{blend_rgb, with_alpha};
 
-const SWATCH_BUTTON_DIP: f32 = 16.0;
-const SWATCH_DOT_DIP: f32 = 12.0;
+const SWATCH_BUTTON_DIP: f32 = 22.0;
+const SWATCH_DOT_DIP: f32 = 16.0;
+const CHEVRON_BOX_DIP: f32 = 12.0;
+const CHEVRON_BTN_DIP: f32 = 22.0;
+
+fn build_chevron_mesh(left: bool) -> Mesh {
+    let mut b = Path::builder();
+    if left {
+        b.begin([7.5, 2.5].into());
+        b.line_to([4.0, 6.0].into());
+        b.line_to([7.5, 9.5].into());
+    } else {
+        b.begin([4.5, 2.5].into());
+        b.line_to([8.0, 6.0].into());
+        b.line_to([4.5, 9.5].into());
+    }
+    b.end(false);
+    let opts = StrokeOptions::default()
+        .with_line_width(1.5)
+        .with_line_cap(LineCap::Round)
+        .with_line_join(LineJoin::Round);
+    Mesh::stroke(&b.build(), &opts).expect("chevron vector stroke mesh")
+}
+
+fn chevron_mesh(left: bool) -> &'static Mesh {
+    static LEFT: OnceLock<Mesh> = OnceLock::new();
+    static RIGHT: OnceLock<Mesh> = OnceLock::new();
+    if left {
+        LEFT.get_or_init(|| build_chevron_mesh(true))
+    } else {
+        RIGHT.get_or_init(|| build_chevron_mesh(false))
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum CyclePart {
@@ -16,7 +49,7 @@ pub enum CyclePart {
     Next,
 }
 
-/// `◀ 当前项 ▶` 紧凑循环选择器：专用于 5 项以上长枚举，支持点击左右箭头/主体循环与悬停滚轮切换，零弹出子窗遮挡。
+/// 纯单色细线矢量 `< 当前项 >` 循环选择器：专用于长枚举，支持点击左右箭头/主体循环与悬停滚轮切换。
 #[derive(Clone, Copy, Debug)]
 pub struct CycleSelector<'a, Id> {
     prefix: Option<&'a str>,
@@ -27,6 +60,7 @@ pub struct CycleSelector<'a, Id> {
     hovered_part: Option<CyclePart>,
     pressed_part: Option<CyclePart>,
     disabled: bool,
+    full_width: bool,
     pulse: f32,
     min_value_width_dip: Option<f32>,
 }
@@ -42,6 +76,7 @@ impl<'a, Id> CycleSelector<'a, Id> {
             hovered_part: None,
             pressed_part: None,
             disabled: false,
+            full_width: false,
             pulse: 0.0,
             min_value_width_dip: None,
         }
@@ -64,6 +99,11 @@ impl<'a, Id> CycleSelector<'a, Id> {
 
     pub const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    pub const fn full_width(mut self, full: bool) -> Self {
+        self.full_width = full;
         self
     }
 
@@ -94,69 +134,71 @@ impl<'a, Id> CycleSelector<'a, Id> {
     pub fn build(self, skin: &Skin) -> Element<Id> {
         let any_hover = self.hovered_part.is_some();
         let any_press = self.pressed_part.is_some();
-        let colors = skin.toolbar_chip_colors(false, self.disabled, any_hover, any_press);
-        let border_color = if self.pulse > 0.15 {
-            skin.colors.ring
-        } else if any_hover {
-            colors.border
+        let well = if self.disabled {
+            skin.toolbar_chip_colors(false, true, false, false)
         } else {
-            skin.subtle_border()
+            skin.toolbar_well_colors(any_hover, any_press)
+        };
+        let border_color = if self.pulse > 0.15 || (any_hover && !self.disabled) {
+            skin.colors.primary
+        } else {
+            well.border
         };
 
-        let arrow_btn = |glyph: &'static str, id: Id, part: CyclePart| {
+        let arrow_btn = |is_left: bool, id: Id, part: CyclePart| {
             let hovered = self.hovered_part == Some(part) && !self.disabled;
             let pressed = self.pressed_part == Some(part) && !self.disabled;
-            let bg = if pressed {
-                Some(skin.selected_row_fill(true))
-            } else if hovered {
-                Some(skin.hover_row_fill())
-            } else {
-                None
-            };
+            let btn_well = skin.toolbar_well_colors(hovered, pressed);
+            let bg = (hovered || pressed).then_some(btn_well.bg);
             let fg = if self.disabled {
-                colors.fg
+                well.fg
             } else if hovered || pressed {
-                skin.colors.primary
+                skin.colors.foreground
             } else {
                 skin.colors.muted_foreground
             };
+            let chevron = custom(move |rect: Rect, frame: &mut Frame<'_>, _skin: &Skin| {
+                let ox = rect.x + (rect.w - CHEVRON_BOX_DIP) * 0.5;
+                let oy = rect.y + (rect.h - CHEVRON_BOX_DIP) * 0.5;
+                frame.mesh(chevron_mesh(is_left), [ox, oy], fg);
+            })
+            .size(CHEVRON_BOX_DIP)
+            .shrink_0();
             let mut el = div()
                 .flex_row()
                 .items_center()
                 .justify_center()
-                .w(16.0)
-                .h(TOOLBAR_CONTROL_HEIGHT_DIP - 2.0)
+                .size(CHEVRON_BTN_DIP)
                 .rounded(skin.radius.sm_dip)
                 .when_some(bg, |d, c| d.bg(c))
                 .shrink_0();
             if !self.disabled {
                 el = el.hit_id(id);
             }
-            el.child(
-                text(glyph)
-                    .text_role(TextSize::PopoverCaption)
-                    .weight(FontWeight::Medium)
-                    .color(fg),
-            )
+            el.child(chevron)
         };
 
         let value_fg = if self.disabled {
-            colors.fg
+            well.fg
         } else if self.pulse > 0.01 {
             blend_rgb(skin.colors.foreground, skin.colors.primary, self.pulse)
         } else {
-            colors.fg
+            skin.colors.foreground
         };
 
         let mut body = div()
             .flex_row()
             .items_center()
             .justify_center()
-            .h(TOOLBAR_CONTROL_HEIGHT_DIP - 2.0)
+            .h(TOOLBAR_ROW_CONTROL_HEIGHT_DIP - 4.0)
             .px(skin.spacing.xs_dip)
             .gap(skin.spacing.xs_dip)
-            .when_some(self.min_value_width_dip, |d, w| d.min_w(w))
-            .shrink_0();
+            .when_some(self.min_value_width_dip, |d, w| d.min_w(w));
+        if self.full_width {
+            body = body.flex_1();
+        } else {
+            body = body.shrink_0();
+        }
         if !self.disabled {
             body = body.hit_id(self.body_id);
         }
@@ -171,22 +213,32 @@ impl<'a, Id> CycleSelector<'a, Id> {
         body = body.child(
             text(self.current)
                 .text_role(TextSize::PopoverCaption)
-                .weight(FontWeight::Medium)
+                .weight(if self.pulse > 0.05 {
+                    FontWeight::Semibold
+                } else {
+                    FontWeight::Medium
+                })
                 .color(value_fg),
         );
 
-        div()
+        let mut pill = div()
             .flex_row()
             .items_center()
-            .h(TOOLBAR_CONTROL_HEIGHT_DIP)
-            .px(1.0)
+            .justify_between()
+            .h(TOOLBAR_ROW_CONTROL_HEIGHT_DIP)
+            .px(3.0)
+            .gap(skin.spacing.xs_dip)
             .rounded(skin.radius.md_dip)
-            .bg(colors.bg)
-            .border(skin.radius.border_width_dip, border_color)
-            .shrink_0()
-            .child(arrow_btn("◀", self.prev_id, CyclePart::Prev))
+            .bg(well.bg)
+            .border(skin.radius.border_width_dip, border_color);
+        if self.full_width {
+            pill = pill.flex_1();
+        } else {
+            pill = pill.shrink_0();
+        }
+        pill.child(arrow_btn(true, self.prev_id, CyclePart::Prev))
             .child(body)
-            .child(arrow_btn("▶", self.next_id, CyclePart::Next))
+            .child(arrow_btn(false, self.next_id, CyclePart::Next))
     }
 }
 
@@ -233,12 +285,8 @@ impl<Id> ColorSwatchRow<Id> {
         let mut row = div()
             .flex_row()
             .items_center()
-            .h(TOOLBAR_CONTROL_HEIGHT_DIP)
-            .px(skin.spacing.xs_dip)
-            .gap(skin.spacing.xxs_dip)
-            .rounded(skin.radius.md_dip)
-            .bg(skin.card_surface_fill())
-            .border(skin.radius.border_width_dip, skin.subtle_border())
+            .h(SWATCH_BUTTON_DIP + 4.0)
+            .gap(6.0)
             .shrink_0();
 
         for (swatch_color, id, selected, hovered) in self.swatches {
@@ -278,7 +326,7 @@ impl<Id> ColorSwatchRow<Id> {
                             SWATCH_BUTTON_DIP - 1.0,
                             SWATCH_BUTTON_DIP - 1.0,
                         ),
-                        Shape::Ring { width_dip: 1.5 },
+                        Shape::Ring { width_dip: 2.0 },
                         Paint::Solid(rc),
                     );
                 }

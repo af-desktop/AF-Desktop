@@ -65,7 +65,7 @@ const BAR_WIDTH_SPECTRUM_DIP: f32 = 320.0;
 const BAR_WIDTH_METRICS_DIP: f32 = 320.0;
 const BAR_WIDTH_OVERLAY_DIP: f32 = 420.0;
 const BAR_WIDTH_NO_MEDIA_DIP: f32 = 48.0;
-const TOOLBAR_CANVAS_DIP: [f32; 2] = [700.0, 140.0];
+const TOOLBAR_CANVAS_DIP: [f32; 2] = [520.0, 620.0];
 const TOOLBAR_ORIGIN_DIP: [f32; 2] = [8.0, 8.0];
 const CUSTOM_ACCENT_HEX: &str = "#E85D75";
 const FROZEN_PROGRESS: f32 = 0.62;
@@ -480,6 +480,8 @@ impl GateCtx<'_> {
         });
         let state = MediaRenderState {
             skin: &skin,
+            metrics_skin: None,
+            timer_skin: None,
             prefs,
             lyric_view: lyric_view.as_ref(),
             quick_launch: None,
@@ -1849,7 +1851,8 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         SurfaceMode::Transparent,
         HoverControlsMode::External,
         None,
-    );
+    )
+    .with_active_group(None);
     let base_img = ctx.render_toolbar(&skin, &base_state)?;
 
     let layout_group_base = base_state
@@ -1974,6 +1977,7 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         style: MetricsVisualStyle::Compact,
         cycle_interval_secs: 8,
         enabled_metrics: vec![MetricKind::Cpu, MetricKind::Memory],
+        ..Default::default()
     };
     let metrics_state = base_state
         .clone()
@@ -2012,11 +2016,12 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         32,
     );
 
-    // 新标签与共享微控件单因子像素探针：外观自定义色点/磨砂滑块、歌词预设/高亮色点/4 轴滑块、
-    // 频谱样式循环选/柱数滑块、交互切歌通知/快捷按钮、性能样式/间隔、计时器滑块/开关。
+    // 新标签与共享微控件单因子像素探针：外观独立配色自定义色点/磨砂滑块、歌词预设/高亮色点/4 轴滑块、
+    // 频谱样式循环选/柱数滑块、交互切歌通知/快捷按钮、性能样式/间隔、计时器 S/M 挡位与滑块/开关。
     let mut appearance_custom = surface_state.clone();
-    appearance_custom.accent_source = AccentSource::Custom;
-    appearance_custom.custom_accent_hex = Some(af_skin::ACCENT_SWATCH_HEXES[2].into());
+    appearance_custom.media_bar_accent = af_contract::settings::PluginAccentOverride::Custom {
+        hex: af_skin::ACCENT_SWATCH_HEXES[2].into(),
+    };
     appearance_custom.frost_strength = 85;
     let appearance_custom_img = ctx.render_toolbar(&skin, &appearance_custom)?;
     ctx.check_toggle(
@@ -2024,6 +2029,27 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         &surface_img,
         &appearance_custom_img,
         32,
+    );
+
+    let mut timer_compact = timer_state.clone();
+    timer_compact.timer_size_tier = af_contract::settings::TimerSizeTier::Compact;
+    let timer_compact_img = ctx.render_toolbar(&skin, &timer_compact)?;
+    ctx.check_toggle(
+        "toolbar_timer_tier_compact",
+        &timer_img,
+        &timer_compact_img,
+        32,
+    );
+
+    let dock_top_state = surface_state
+        .clone()
+        .with_dock_edge(crate::native::overlays::edit_toolbar::DockEdge::Top);
+    let dock_top_img = ctx.render_toolbar(&skin, &dock_top_state)?;
+    ctx.check_toggle(
+        "toolbar_dock_edge_top_vs_bottom",
+        &surface_img,
+        &dock_top_img,
+        128,
     );
 
     let lyrics_base = base_state

@@ -1,25 +1,31 @@
-//! 媒体栏专属内联编辑条（6 个 2 字短标签：`模块 / 布局 / 外观 / 歌词 / 频谱 / 交互`）。
+//! 媒体栏专属内联编辑浮卡（468 DIP 整齐表单、贴边锁位标签坞与滑块映射表）。
 
 use af_components::{Block, Layout as ComponentLayout, Mode, Surface as LayoutSurface, Unit};
 use af_contract::settings::{
-    AccentSource, BlurredCoverStyle, CoverHoverMode, CoverProgressMode, FrostTint,
-    HoverControlsMode, LyricFillStyle, LyricHighlightGranularity, LyricMotionStyle,
-    MetricsLayoutMode, SpectrumColorMode, SpectrumSourceMode, SurfaceMode, TaskbarPlacementMode,
-    TextAlignMode, TextLayoutMode,
+    BlurredCoverStyle, CoverHoverMode, CoverProgressMode, FrostTint, HoverControlsMode,
+    LyricFillStyle, LyricHighlightGranularity, LyricMotionStyle, MetricsLayoutMode,
+    SpectrumColorMode, SpectrumSourceMode, SurfaceMode, TaskbarPlacementMode, TextAlignMode,
+    TextLayoutMode,
 };
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::Skin;
 use af_widgets::ui::{
-    CyclePart, LayoutBounds, LayoutScene, ToggleChip, div, h_divider, primary_action_button,
-    subtle_button, toolbar_v_divider,
+    CyclePart, Element, LayoutBounds, LayoutScene, SegmentedGroup, TOOLBAR_ROW_CONTROL_HEIGHT_DIP,
+    div, ghost_action_button, h_divider, primary_action_button,
 };
 
 use super::{
-    EditToolbarAction, EditToolbarHit, EditToolbarState, ToolbarPulses, media_bar_tabs,
-    media_bar_tabs_ext,
+    DockEdge, EDIT_CARD_WIDTH_DIP, EditToolbarAction, EditToolbarHit, EditToolbarState,
+    ToolbarPulses, media_bar_tabs, media_bar_tabs_ext,
 };
 
-/// 模块分组中当前编辑的媒体显示态（有媒体态 / 无媒体态独立配置主岛显示模块）。
+pub(super) const CARD_PAD_X_DIP: f32 = 12.0;
+pub(super) const CARD_PAD_TOP_DIP: f32 = 10.0;
+pub(super) const CARD_PAD_BOTTOM_DIP: f32 = 12.0;
+pub(super) const CARD_ROW_GAP_DIP: f32 = 7.0;
+pub(super) const DOCK_GAP_DIP: f32 = 9.0;
+
+/// 模块分组中当前编辑的媒体显示态（有媒体播放 / 无媒体待机）。
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub(in crate::native) enum EditModulesScope {
     #[default]
@@ -27,7 +33,7 @@ pub(in crate::native) enum EditModulesScope {
     NoMedia,
 }
 
-/// 媒体栏编辑微工具条原地展开分组（默认 `None` 为极简单行主条）。
+/// 媒体栏编辑浮卡 6 个标签分组。
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(in crate::native) enum EditToolbarGroup {
     Modules,
@@ -90,7 +96,7 @@ impl EditUnitToggle {
         Self::Queue,
     ];
 
-    /// 无媒体态下允许在媒体控制主岛中独立勾选显示的纯媒体栏模块。
+    /// 无媒体待机态下允许在媒体控制主岛中独立勾选显示的纯媒体栏模块。
     pub(in crate::native) const NO_MEDIA_ALL: [Self; 4] = [
         Self::QuickLaunch,
         Self::AppVolume,
@@ -317,6 +323,53 @@ pub(in crate::native) fn apply_unit_toggle(
     }
 }
 
+/// 三插件编辑浮卡共享拼装器：统一 `468 DIP` 宽、内边距与贴边锁位标签坞顺序（底停靠锁底，顶/竖停靠锁顶）。
+pub(super) fn assemble_edit_card(
+    origin: [f32; 2],
+    dock_edge: DockEdge,
+    dock_bar: Element<EditToolbarHit>,
+    body_rows: Option<Vec<Element<EditToolbarHit>>>,
+    skin: &Skin,
+    fonts: &mut FontSystem,
+) -> (DipRect, LayoutScene<EditToolbarHit>) {
+    let bounds = LayoutBounds::width_auto_height(EDIT_CARD_WIDTH_DIP).at(origin[0], origin[1]);
+    let mut root = div()
+        .flex_col()
+        .w(EDIT_CARD_WIDTH_DIP)
+        .px(CARD_PAD_X_DIP)
+        .pt(CARD_PAD_TOP_DIP)
+        .pb(CARD_PAD_BOTTOM_DIP);
+
+    if let Some(rows) = body_rows {
+        let mut body = div().flex_col().w_full().gap(CARD_ROW_GAP_DIP);
+        for row in rows {
+            body = body.child(row);
+        }
+        match dock_edge {
+            DockEdge::Bottom => {
+                // 底任务栏：正文在上向上展开，标签坞锁死最底边（0 像素漂移）。
+                root = root
+                    .child(body.pt(2.0).pb(DOCK_GAP_DIP))
+                    .child(h_divider(skin))
+                    .child(dock_bar.pt(DOCK_GAP_DIP));
+            }
+            DockEdge::Top => {
+                // 顶/左/右任务栏：标签坞锁死最顶边，正文向下展开（0 像素漂移）。
+                root = root
+                    .child(dock_bar.pb(DOCK_GAP_DIP))
+                    .child(h_divider(skin))
+                    .child(body.pt(DOCK_GAP_DIP));
+            }
+        }
+    } else {
+        root = root.child(dock_bar);
+    }
+
+    let scene = root.layout(fonts, skin, bounds);
+    let rect = scene.root_rect();
+    (rect, scene)
+}
+
 pub(super) fn build_scene(
     origin: [f32; 2],
     state: &EditToolbarState,
@@ -326,94 +379,72 @@ pub(super) fn build_scene(
     skin: &Skin,
     fonts: &mut FontSystem,
 ) -> (DipRect, LayoutScene<EditToolbarHit>) {
-    let item_gap = skin.spacing.xs_dip;
-    let group_gap = skin.spacing.sm_dip;
-    let bounds = LayoutBounds::auto().at(origin[0], origin[1]);
-
-    // 极简单行主条：[模块][布局][外观][歌词][频谱][交互] | [更多设置…][完成编辑]
-    let mut group_tabs = div()
-        .flex_row()
-        .items_center()
-        .gap(skin.spacing.xxs_dip)
-        .shrink_0();
+    // 标签坞：Win11 柔光高光胶囊 + 2 DIP 极细强调色指示线 | [更多…][完成]
+    let mut tab_strip = SegmentedGroup::new()
+        .height_dip(TOOLBAR_ROW_CONTROL_HEIGHT_DIP)
+        .tab_indicator(true);
     for group in EditToolbarGroup::ALL {
         let hit = EditToolbarHit::Group(group);
-        group_tabs = group_tabs.child(
-            ToggleChip::new(group.label_zh(), hit)
-                .active(state.active_group == Some(group))
-                .hovered(hovered == Some(hit))
-                .pressed(pressed == Some(hit))
-                .compact(true)
-                .build(skin),
+        tab_strip = tab_strip.item(
+            group.label_zh(),
+            hit,
+            state.active_group == Some(group),
+            hovered == Some(hit),
+            pressed == Some(hit),
         );
     }
 
     let actions_group = div()
         .flex_row()
         .items_center()
-        .gap(item_gap)
+        .gap(5.0)
         .shrink_0()
-        .child(subtle_button(
-            "更多设置…",
+        .child(ghost_action_button(
+            "更多…",
             EditToolbarHit::MoreSettings,
             hovered == Some(EditToolbarHit::MoreSettings),
             pressed == Some(EditToolbarHit::MoreSettings),
             skin,
         ))
         .child(primary_action_button(
-            "完成编辑",
+            "完成",
             EditToolbarHit::Done,
             hovered == Some(EditToolbarHit::Done),
             pressed == Some(EditToolbarHit::Done),
             skin,
         ));
 
-    let main_row = div()
+    let dock_bar = div()
         .flex_row()
         .items_center()
-        .gap(group_gap)
-        .child(group_tabs)
-        .child(toolbar_v_divider(skin))
+        .justify_between()
+        .w_full()
+        .gap(8.0)
+        .child(tab_strip.build(skin))
         .child(actions_group);
 
-    let mut root = div()
-        .flex_col()
-        .gap(item_gap)
-        .px(skin.spacing.sm_dip)
-        .py(skin.spacing.sm_dip)
-        .child(main_row);
-
-    if let Some(active_group) = state.active_group {
-        let rows = match active_group {
-            EditToolbarGroup::Modules => {
-                media_bar_tabs::build_modules_rows(state, hovered, pressed, skin)
-            }
-            EditToolbarGroup::Layout => {
-                media_bar_tabs::build_layout_rows(state, hovered, pressed, pulses, skin)
-            }
-            EditToolbarGroup::Appearance => {
-                media_bar_tabs::build_appearance_rows(state, hovered, pressed, pulses, skin)
-            }
-            EditToolbarGroup::Lyrics => {
-                media_bar_tabs_ext::build_lyrics_rows(state, hovered, pressed, pulses, skin)
-            }
-            EditToolbarGroup::Spectrum => {
-                media_bar_tabs_ext::build_spectrum_rows(state, hovered, pressed, pulses, skin)
-            }
-            EditToolbarGroup::Interaction => {
-                media_bar_tabs_ext::build_interaction_rows(state, hovered, pressed, pulses, skin)
-            }
-        };
-        let mut panel = div().flex_col().gap(item_gap);
-        for row in rows {
-            panel = panel.child(row);
+    let body_rows = state.active_group.map(|active_group| match active_group {
+        EditToolbarGroup::Modules => {
+            media_bar_tabs::build_modules_rows(state, hovered, pressed, skin)
         }
-        root = root.child(h_divider(skin)).child(panel);
-    }
+        EditToolbarGroup::Layout => {
+            media_bar_tabs::build_layout_rows(state, hovered, pressed, pulses, skin)
+        }
+        EditToolbarGroup::Appearance => {
+            media_bar_tabs::build_appearance_rows(state, hovered, pressed, pulses, skin)
+        }
+        EditToolbarGroup::Lyrics => {
+            media_bar_tabs_ext::build_lyrics_rows(state, hovered, pressed, pulses, skin)
+        }
+        EditToolbarGroup::Spectrum => {
+            media_bar_tabs_ext::build_spectrum_rows(state, hovered, pressed, pulses, skin)
+        }
+        EditToolbarGroup::Interaction => {
+            media_bar_tabs_ext::build_interaction_rows(state, hovered, pressed, pulses, skin)
+        }
+    });
 
-    let scene = root.layout(fonts, skin, bounds);
-    let rect = scene.root_rect();
-    (rect, scene)
+    assemble_edit_card(origin, state.dock_edge, dock_bar, body_rows, skin, fonts)
 }
 
 impl EditToolbarHit {
@@ -458,7 +489,15 @@ impl std::hash::Hash for EditToolbarHit {
             Self::IconPack(v) => v.hash(state),
             Self::QuickControl(v) => v.hash(state),
             Self::MetricKind(v) => v.hash(state),
-            Self::AccentSwatch(v) | Self::LyricsHighlightSwatch(v) | Self::LyricsLines(v) => {
+            Self::MediaBarAccentMode(v) | Self::MetricsAccentMode(v) | Self::TimerAccentMode(v) => {
+                v.hash(state)
+            }
+            Self::TimerSizeTier(v) => v.hash(state),
+            Self::AccentSwatch(v)
+            | Self::MetricsAccentSwatch(v)
+            | Self::TimerAccentSwatch(v)
+            | Self::LyricsHighlightSwatch(v)
+            | Self::LyricsLines(v) => {
                 v.hash(state);
             }
             Self::FontFamilyCycle(p)
@@ -500,12 +539,6 @@ impl std::hash::Hash for EditToolbarHit {
             }
             .hash(state),
             Self::BlurredCoverStyle(v) => matches!(v, BlurredCoverStyle::CrispEdge).hash(state),
-            Self::AccentSource(v) => match v {
-                AccentSource::System => 0u8,
-                AccentSource::FromCover => 1,
-                AccentSource::Custom => 2,
-            }
-            .hash(state),
             Self::LyricsGranularity(v) => match v {
                 LyricHighlightGranularity::Char => 0u8,
                 LyricHighlightGranularity::Word => 1,

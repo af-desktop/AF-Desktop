@@ -935,6 +935,15 @@ pub struct ToolbarButtonColors {
     pub border: Rgba8,
 }
 
+/// 工具条/表单滑块的语义配色四元组（轨道、已填轨、圆滑块填充与描边）。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ToolbarSliderColors {
+    pub track: Rgba8,
+    pub fill: Rgba8,
+    pub thumb_bg: Rgba8,
+    pub thumb_border: Rgba8,
+}
+
 /// 预设自定义强调色色板（供内联编辑条与控制中心共享）。
 pub const ACCENT_SWATCH_HEXES: [&str; 8] = [
     "#0067C0", "#2563EB", "#7C3AED", "#DB2777", "#E11D48", "#EA580C", "#059669", "#0891B2",
@@ -1020,7 +1029,165 @@ impl Skin {
         }
     }
 
-    /// 为编辑微工具条等浮层普通分组/选项/模块按钮派生克制半透明胶囊底、高对比前景与描边。
+    /// 为中性凹槽容器（标签栏底槽、分段单选底槽、循环选择器底槽、未选中芯片）派生融入毛玻璃的极淡半透明色阶。
+    pub fn toolbar_well_colors(&self, hovered: bool, pressed: bool) -> ToolbarButtonColors {
+        if self.high_contrast {
+            return ToolbarButtonColors {
+                bg: if hovered || pressed {
+                    self.colors.selection
+                } else {
+                    self.colors.surface
+                },
+                fg: if hovered || pressed {
+                    self.colors.accent_foreground
+                } else {
+                    self.colors.foreground
+                },
+                border: if hovered || pressed {
+                    self.colors.border_focused
+                } else {
+                    self.colors.border
+                },
+            };
+        }
+        let bg = if pressed {
+            with_alpha(self.colors.foreground, if self.is_dark { 38 } else { 32 })
+        } else if hovered {
+            with_alpha(self.colors.foreground, if self.is_dark { 30 } else { 24 })
+        } else {
+            with_alpha(self.colors.foreground, if self.is_dark { 17 } else { 15 })
+        };
+        let border = if hovered || pressed {
+            with_alpha(self.colors.foreground, if self.is_dark { 34 } else { 28 })
+        } else {
+            with_alpha(self.colors.foreground, if self.is_dark { 21 } else { 19 })
+        };
+        let fg = if hovered || pressed {
+            self.colors.foreground
+        } else {
+            self.colors.muted_foreground
+        };
+        ToolbarButtonColors { bg, fg, border }
+    }
+
+    /// Win11 柔光高光胶囊色阶（专用于标签栏与分段单选组选中态：浅色清透白配深字，深色柔亮透配白字）。
+    pub fn toolbar_fluent_active_colors(
+        &self,
+        hovered: bool,
+        pressed: bool,
+    ) -> ToolbarButtonColors {
+        if self.high_contrast {
+            return ToolbarButtonColors {
+                bg: self.colors.selection,
+                fg: self.colors.accent_foreground,
+                border: self.colors.border_focused,
+            };
+        }
+        let bg = if self.is_dark {
+            let alpha = if pressed {
+                56
+            } else if hovered {
+                52
+            } else {
+                46
+            };
+            with_alpha(self.colors.foreground, alpha)
+        } else {
+            let alpha = if pressed {
+                220
+            } else if hovered {
+                242
+            } else {
+                235
+            };
+            with_alpha(self.colors.card, alpha)
+        };
+        let border = if self.is_dark {
+            with_alpha(self.colors.foreground, 46)
+        } else {
+            with_alpha(self.colors.foreground, 26)
+        };
+        ToolbarButtonColors {
+            bg,
+            fg: self.colors.foreground,
+            border,
+        }
+    }
+
+    /// 浮卡幽灵动作按钮色阶（如「更多…」「恢复默认」：常态透明，悬停现轻柔中性槽）。
+    pub fn toolbar_ghost_button_colors(&self, hovered: bool, pressed: bool) -> ToolbarButtonColors {
+        if self.high_contrast {
+            return self.toolbar_well_colors(hovered, pressed);
+        }
+        if hovered || pressed {
+            let well = self.toolbar_well_colors(hovered, pressed);
+            ToolbarButtonColors {
+                bg: well.bg,
+                fg: self.colors.foreground,
+                border: with_alpha(self.colors.foreground, 0),
+            }
+        } else {
+            ToolbarButtonColors {
+                bg: with_alpha(self.colors.foreground, 0),
+                fg: self.colors.muted_foreground,
+                border: with_alpha(self.colors.foreground, 0),
+            }
+        }
+    }
+
+    /// 浮卡条件子面板（缩进柔和底板与极淡描边）。
+    pub fn toolbar_sub_panel_colors(&self) -> (Rgba8, Rgba8) {
+        let well = self.toolbar_well_colors(false, false);
+        (well.bg, well.border)
+    }
+
+    /// 浮卡舒展横轨滑块语义色阶（轨道、强调色已填轨、纯白高光圆滑块与强调色描边）。
+    pub fn toolbar_slider_colors(
+        &self,
+        disabled: bool,
+        hovered: bool,
+        dragging: bool,
+    ) -> ToolbarSliderColors {
+        if self.high_contrast {
+            return ToolbarSliderColors {
+                track: self.colors.progress_track,
+                fill: if disabled {
+                    self.colors.muted_foreground
+                } else {
+                    self.colors.primary
+                },
+                thumb_bg: self.colors.foreground,
+                thumb_border: self.colors.primary,
+            };
+        }
+        let track = with_alpha(self.colors.foreground, if self.is_dark { 51 } else { 38 });
+        let fill = if disabled {
+            with_alpha(self.colors.muted_foreground, 140)
+        } else {
+            self.colors.primary
+        };
+        let thumb_bg = if self.is_dark {
+            self.colors.foreground
+        } else {
+            with_opaque_alpha(self.colors.card)
+        };
+        let thumb_border = if disabled {
+            self.colors.muted_foreground
+        } else if hovered || dragging {
+            self.colors.ring
+        } else {
+            self.colors.primary
+        };
+        ToolbarSliderColors {
+            track,
+            fill,
+            thumb_bg,
+            thumb_border,
+        }
+    }
+
+    /// 为编辑微工具条等浮层功能开关芯片（`ToggleChip`）派生 Win11 混合层级色阶：
+    /// 激活态走强调色实底 + 自动对比度前景；未激活态走极淡半透中性槽融进毛玻璃。
     pub fn toolbar_chip_colors(
         &self,
         active: bool,
@@ -1028,7 +1195,6 @@ impl Skin {
         hovered: bool,
         pressed: bool,
     ) -> ToolbarButtonColors {
-        let with_alpha = |[r, g, b, _]: Rgba8, a: u8| [r, g, b, a];
         if self.high_contrast {
             let bg = if disabled {
                 self.colors.background
@@ -1054,72 +1220,22 @@ impl Skin {
 
         if disabled {
             return ToolbarButtonColors {
-                bg: with_alpha(self.colors.secondary, if self.is_dark { 84 } else { 128 }),
-                fg: with_alpha(self.colors.muted_foreground, 132),
-                border: with_alpha(self.colors.border, 88),
-            };
-        }
-
-        if pressed {
-            return ToolbarButtonColors {
-                bg: with_alpha(
-                    if active {
-                        self.colors.selection
-                    } else {
-                        self.colors.muted
-                    },
-                    if self.is_dark { 220 } else { 232 },
-                ),
-                fg: self.colors.foreground,
-                border: if active {
-                    self.colors.ring
-                } else {
-                    self.colors.border
-                },
+                bg: with_alpha(self.colors.foreground, if self.is_dark { 10 } else { 9 }),
+                fg: with_alpha(self.colors.muted_foreground, 128),
+                border: with_alpha(self.colors.foreground, if self.is_dark { 14 } else { 12 }),
             };
         }
 
         if active {
-            let bg = if hovered {
-                with_alpha(self.colors.selection, if self.is_dark { 176 } else { 196 })
-            } else {
-                with_alpha(self.colors.selection, if self.is_dark { 132 } else { 156 })
-            };
+            let primary = self.toolbar_primary_action_colors(hovered, pressed);
             return ToolbarButtonColors {
-                bg,
-                fg: self.colors.foreground,
-                border: self.colors.ring,
+                bg: primary.bg,
+                fg: primary.fg,
+                border: with_alpha(primary.bg, 0),
             };
         }
 
-        // 未选中常态：提供清晰克制的半透明胶囊底与柔和描边，避免在磨砂灰底上文字发虚看不清。
-        let bg = if hovered {
-            if self.is_dark {
-                with_alpha(self.colors.secondary, 224)
-            } else {
-                with_alpha(self.colors.card, 236)
-            }
-        } else if self.is_dark {
-            with_alpha(self.colors.secondary, 168)
-        } else {
-            with_alpha(self.colors.card, 206)
-        };
-        let border = if hovered {
-            if self.is_dark {
-                with_alpha(self.colors.foreground, 64)
-            } else {
-                with_alpha(self.colors.foreground, 56)
-            }
-        } else if self.is_dark {
-            with_alpha(self.colors.foreground, 36)
-        } else {
-            with_alpha(self.colors.foreground, 34)
-        };
-        ToolbarButtonColors {
-            bg,
-            fg: self.colors.foreground,
-            border,
-        }
+        self.toolbar_well_colors(hovered, pressed)
     }
 
     /// 为微工具条「完成编辑」等主确认按钮派生高辨识度主题强调色实底与高对比反色字。

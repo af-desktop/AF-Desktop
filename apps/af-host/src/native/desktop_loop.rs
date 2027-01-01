@@ -3554,13 +3554,31 @@ pub(super) fn desktop_loop(
                         drag_hud,
                     )
                     .with_target(target);
-                    let tb_skin = resolve_skin_cached(
+                    let base_tb_skin = resolve_skin_cached(
                         &mut skin_cache,
                         &live_preferences,
                         prefs_ptr,
                         cover.as_ref(),
                         None,
                     );
+                    let target_override = match target {
+                        wave3_overlays::edit_toolbar::EditTarget::MediaBar => {
+                            &live_preferences.media_bar.accent_override
+                        }
+                        wave3_overlays::edit_toolbar::EditTarget::Metrics => {
+                            &live_preferences.metrics.accent_override
+                        }
+                        wave3_overlays::edit_toolbar::EditTarget::Timer => {
+                            &live_preferences.timer.accent_override
+                        }
+                    };
+                    let custom_tb_skin = (!target_override.is_follow_global()).then(|| {
+                        live_preferences.resolve_plugin_independent_skin(
+                            target_override,
+                            cover.as_ref().map(|c| c.pixels.as_ref()),
+                        )
+                    });
+                    let tb_skin = custom_tb_skin.as_ref().unwrap_or(base_tb_skin);
                     wave3.sync_edit_toolbar_present(
                         &mut gpu,
                         tb_state,

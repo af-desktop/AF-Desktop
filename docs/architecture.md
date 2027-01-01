@@ -26,7 +26,7 @@
 
 ## 3. 皮肤、插件契约与安全模式
 
-- **皮肤 Token**：`af-skin`/`af-contract` 为唯一样式源（颜色/玻璃材质/圆角/间距/字体/图标），全表面顶层玻璃统一走 `backdrop.rs` + `SurfaceFrame`（见 [design/ui-and-skins.md](design/ui-and-skins.md)）；组件禁硬编码，切肤经 `af-runtime` 广播跨进程实时刷新。
+- **皮肤 Token 与双物种尺寸/卫生门禁**：`af-skin`/`af-contract` 为唯一样式源（颜色/玻璃材质/圆角/间距/字体/图标），全表面顶层玻璃统一走 `backdrop.rs` + `SurfaceFrame`（见 [design/ui-and-skins.md](design/ui-and-skins.md)）；三插件支持 `PluginAccentOverride` 独立强调色继承覆写（`FromCover` 无有效封面主色时自动回退 DWM 系统强调色），任务栏岛遵循 `IslandSizeSpecies` 双物种尺寸宪法（媒体栏可伸缩拉宽，独立性能监控/计时器岛严丝合缝算宽并隐藏拉宽把手）。工程卫生门禁（`hygiene_guard.rs`）以纯有效生产行 **SLOC**（剥离 `#[cfg(test)]`、注释与空行）度量：新建纯生产 `.rs` 文件 `≤ 800` SLOC，存量超标老文件按基线表只减不增（`+150` SLOC 缓冲）。组件禁硬编码，切肤经 `af-runtime` 广播跨进程实时刷新。
 - **插件契约与挂载（[design/plugins.md](design/plugins.md)）**：`af_contract::plugins` 冻结 `PluginManifest`（ID、版本、`protocol_version`、分类、外部入口 `entry`、权限白名单）与 `PluginInstallState` 五态。**独立插件必须拥有独立任务栏岛、右键菜单、内联编辑栏（`edit_toolbar/` 强类型 `EditTarget` 壳层）与设置页，严禁杂糅进媒体栏。** 当前 `builtin_catalog()` 中，`media_bar`/`media_card`（默认启用）与可选 `timer`/`metrics`/`floating_bar` 由核心宿主内建承载（未安装/禁用 0 占位与 0 后台采样），并在 `apps/af-settings` 经 `PLUGIN_CONFIG_MOUNTS` 动态挂载专属配置页；M3/M4 的 `desktop_icons`、`window_manager`、`desktop_pet`、`idle_farm` 作为外部独立进程插件由 `af-runtime` 管控拉起/心跳/超时终止，经 `af-client` 订阅 `{pipe}`/`{pipe}-bus`（未启用 0 进程/0 占用），连续异常退出达阈值自动打入 `Quarantined` 熔断隔离。
 - **安全模式（Safe Mode）**：启动写标记、稳跑满 15s 清零；连续 2 次未清零或带 `--safe-mode` 启极简零插件原生恢复窗（禁插件 / 恢复默认并备份 / 导诊断 / 引导下载新版），入口自身零外部控件依赖确保不崩。
 

@@ -1,7 +1,10 @@
 //! 任务栏计时器视图与显示状态映射积木（零 Win32 依赖）：统一倒计时/番茄钟/正计时格式化、零轮询调度与绘制。
 
-use af_contract::timer::{Mode, PomodoroPhase, Snapshot, State};
-use af_render::{Color, FontFamily, Frame, Image, Layer, Paint, Rect, TextAlign, TextSpec};
+use af_contract::{
+    settings::TimerSizeTier,
+    timer::{Mode, PomodoroPhase, Snapshot, State},
+};
+use af_render::{Color, FontFamily, Frame, Image, Paint, Rect, Shape, TextAlign, TextSpec};
 use af_skin::{ControlState, IconId, Skin};
 
 use crate::{ActionControl, GestureBinding, HoverTip, snap_dip};
@@ -9,13 +12,15 @@ use crate::{ActionControl, GestureBinding, HoverTip, snap_dip};
 const MIN_TICK_DELAY_MS: u64 = 16;
 const MAX_TICK_DELAY_MS: u64 = 1_000;
 const PROGRESS_BAR_HEIGHT_DIP: f32 = 2.5;
-const MIN_ICON_DIP: f32 = 12.0;
+const STATUS_DOT_DIP: f32 = 6.0;
+const STATUS_DOT_GAP_DIP: f32 = 5.0;
 const MIN_DIGITS_SIZE_DIP: f32 = 10.0;
 const BASE_METRIC_FONT_DIP: f32 = 14.0;
-const DIGIT_ADVANCE_DIP: f32 = 9.2;
-const PREF_WIDTH_BREATHING_DIP: f32 = 10.0;
-const MIN_WIDTH_DELTA_DIP: f32 = 12.0;
-const MIN_SLOT_WIDTH_FLOOR_DIP: f32 = 64.0;
+const DIGIT_ADVANCE_DIP: f32 = 8.8;
+const COMPACT_WIDTH_BREATHING_DIP: f32 = 6.0;
+const STANDARD_WIDTH_BREATHING_DIP: f32 = 8.0;
+const MIN_WIDTH_DELTA_DIP: f32 = 10.0;
+const MIN_SLOT_WIDTH_FLOOR_DIP: f32 = 52.0;
 
 /// 计时器 UI 展示所需的派生快照（与渲染层解耦）。
 #[derive(Clone, Debug, PartialEq)]
@@ -201,12 +206,13 @@ pub fn build_taskbar_timer_control<Id>(
     .state(state)
 }
 
-/// 任务栏计时器绘制视图（零 Win32，支持横/竖任务栏与深/浅/高对比皮肤）。
+/// 任务栏计时器绘制视图（零 Win32，支持 `Compact(S)`/`Standard(M)` 两档形态与深/浅/高对比皮肤）。
 #[derive(Clone, Copy)]
 pub struct TaskbarTimerView<'a> {
     pub rect: Rect,
     pub data: &'a TimerDisplayData,
     pub state: ControlState,
+    pub tier: TimerSizeTier,
     pub icon_image: Option<&'a Image>,
     pub vertical: bool,
 }
@@ -217,6 +223,7 @@ impl<'a> TaskbarTimerView<'a> {
             rect,
             data,
             state: ControlState::Rest,
+            tier: TimerSizeTier::Standard,
             icon_image: None,
             vertical: false,
         }
@@ -224,6 +231,11 @@ impl<'a> TaskbarTimerView<'a> {
 
     pub const fn state(mut self, state: ControlState) -> Self {
         self.state = state;
+        self
+    }
+
+    pub const fn tier(mut self, tier: TimerSizeTier) -> Self {
+        self.tier = tier;
         self
     }
 
@@ -237,16 +249,38 @@ impl<'a> TaskbarTimerView<'a> {
         self
     }
 
-    /// 返回 `(首选宽度, 最小宽度)`（单位：DIP），随 `skin.typography.metric_value_dip` 等比缩放。
-    pub fn preferred_width_dip(digits_len: usize, skin: &Skin) -> (f32, f32) {
+    /// 物种 B 固定结构严丝合缝算宽（单位：DIP）：按挡位与当前数字长度精确计算内容槽宽。
+    pub fn exact_width_dip(tier: TimerSizeTier, digits_len: usize, skin: &Skin) -> f32 {
         let font_scale = (skin.typography.metric_value_dip / BASE_METRIC_FONT_DIP).clamp(0.8, 1.35);
         let chars = digits_len.max(5) as f32;
-        let pad_x = skin.spacing.sm_dip.max(6.0) * font_scale;
-        let icon_w = skin.controls.secondary_icon_dip();
-        let gap = skin.spacing.xs_dip.max(2.0);
+        let pad_x = skin.spacing.sm_dip.clamp(4.0, 6.0) * font_scale;
         let digits_w = chars * (DIGIT_ADVANCE_DIP * font_scale);
-        let pref =
-            (pad_x * 2.0 + icon_w + gap + digits_w + PREF_WIDTH_BREATHING_DIP * font_scale).round();
+        match tier {
+            TimerSizeTier::Compact => {
+                (pad_x * 2.0 + digits_w + COMPACT_WIDTH_BREATHING_DIP * font_scale).round()
+            }
+            TimerSizeTier::Standard => {
+                let dot_w = STATUS_DOT_DIP * font_scale;
+                let gap = STATUS_DOT_GAP_DIP * font_scale;
+                (pad_x * 2.0 + dot_w + gap + digits_w + STANDARD_WIDTH_BREATHING_DIP * font_scale)
+                    .round()
+            }
+        }
+    }
+
+    /// 返回 `(首选宽度, 最小宽度)`（单位：DIP），随 `skin.typography.metric_value_dip` 等比缩放。
+    pub fn preferred_width_dip(digits_len: usize, skin: &Skin) -> (f32, f32) {
+        Self::preferred_width_dip_for_tier(TimerSizeTier::Standard, digits_len, skin)
+    }
+
+    /// 按指定挡位返回 `(首选宽度, 最小宽度)`（单位：DIP）。
+    pub fn preferred_width_dip_for_tier(
+        tier: TimerSizeTier,
+        digits_len: usize,
+        skin: &Skin,
+    ) -> (f32, f32) {
+        let font_scale = (skin.typography.metric_value_dip / BASE_METRIC_FONT_DIP).clamp(0.8, 1.35);
+        let pref = Self::exact_width_dip(tier, digits_len, skin);
         let min = (pref - MIN_WIDTH_DELTA_DIP * font_scale)
             .max(MIN_SLOT_WIDTH_FLOOR_DIP * font_scale)
             .round()
@@ -344,13 +378,13 @@ impl<'a> TaskbarTimerView<'a> {
             return;
         }
 
-        let has_progress = self.data.progress.is_some();
-        let bar_h = if has_progress {
+        let show_progress = self.tier == TimerSizeTier::Standard && self.data.progress.is_some();
+        let bar_h = if show_progress {
             PROGRESS_BAR_HEIGHT_DIP.min(inner.h * 0.25).max(1.0)
         } else {
             0.0
         };
-        let bar_gap = if has_progress {
+        let bar_gap = if show_progress {
             skin.spacing.xxs_dip.min(inner.h * 0.08).max(0.0)
         } else {
             0.0
@@ -359,25 +393,36 @@ impl<'a> TaskbarTimerView<'a> {
         let content = Rect::new(inner.x, inner.y, inner.w, content_h);
 
         if content.w > 1.0 && content.h > 1.0 {
-            let gap = skin.spacing.xs_dip.min(content.w * 0.1).max(0.0);
-            if self.vertical {
-                let mut text_rect = content;
-                if let Some(icon) = self.icon_image {
-                    let icon_side = snap_dip(
-                        skin.controls
-                            .secondary_icon_dip()
-                            .min(content.h * 0.45)
-                            .min(content.w * 0.8)
-                            .max(MIN_ICON_DIP.min(content.w).min(content.h * 0.45)),
-                    )
-                    .max(1.0);
-                    let icon_x = snap_dip(content.x + (content.w - icon_side) * 0.5);
-                    let icon_rect = Rect::new(icon_x, snap_dip(content.y), icon_side, icon_side);
-                    draw_tinted_icon(frame, icon_rect, icon, status_color);
-                    let text_y = icon_rect.y + icon_rect.h + bar_gap;
-                    let text_h = (content.y + content.h - text_y).max(0.0);
-                    text_rect = Rect::new(content.x, text_y, content.w, text_h);
-                }
+            if self.tier == TimerSizeTier::Compact {
+                // 紧凑挡 (S)：仅展示居中纯时间数字，极净紧凑。
+                let font_size = skin
+                    .typography
+                    .metric_value_dip
+                    .min(content.h * 0.85)
+                    .max(MIN_DIGITS_SIZE_DIP.min(content.h));
+                draw_digits(
+                    frame,
+                    &self.data.digits,
+                    content,
+                    font_size,
+                    digits_color,
+                    TextAlign::Center,
+                    skin,
+                );
+            } else if self.vertical {
+                // 标准挡 (M) 竖向任务栏：状态色点居中置于数字上方。
+                let dot_d =
+                    snap_dip(STATUS_DOT_DIP.min(content.w * 0.45).min(content.h * 0.28)).max(3.0);
+                let dot_rect = Rect::new(
+                    snap_dip(content.x + (content.w - dot_d) * 0.5),
+                    snap_dip(content.y + 1.0),
+                    dot_d,
+                    dot_d,
+                );
+                frame.shape(dot_rect, Shape::Ellipse, Paint::Solid(status_color));
+                let text_y = dot_rect.y + dot_rect.h + skin.spacing.xxs_dip;
+                let text_h = (content.y + content.h - text_y).max(0.0);
+                let text_rect = Rect::new(content.x, text_y, content.w, text_h);
                 let font_size = skin
                     .typography
                     .metric_value_dip
@@ -393,21 +438,17 @@ impl<'a> TaskbarTimerView<'a> {
                     skin,
                 );
             } else {
-                let mut text_rect = content;
-                if let Some(icon) = self.icon_image {
-                    let raw_icon = skin
-                        .controls
-                        .secondary_icon_dip()
-                        .min(slot.h * 0.65)
-                        .max(MIN_ICON_DIP);
-                    let icon_side = snap_dip(raw_icon.min(content.h).min(content.w * 0.4)).max(1.0);
-                    let icon_y = snap_dip(content.y + (content.h - icon_side) * 0.5);
-                    let icon_rect = Rect::new(snap_dip(content.x), icon_y, icon_side, icon_side);
-                    draw_tinted_icon(frame, icon_rect, icon, status_color);
-                    let text_x = icon_rect.x + icon_rect.w + gap;
-                    let text_w = (content.x + content.w - text_x).max(0.0);
-                    text_rect = Rect::new(text_x, content.y, text_w, content.h);
-                }
+                // 标准挡 (M) 横向任务栏：左侧状态色点 + 等宽时间数字（整体居中紧凑）。
+                let _ = self.icon_image;
+                let dot_d =
+                    snap_dip(STATUS_DOT_DIP.min(content.h * 0.45).min(content.w * 0.2)).max(3.0);
+                let gap = STATUS_DOT_GAP_DIP.min(content.w * 0.12).max(2.0);
+                let dot_y = snap_dip(content.y + (content.h - dot_d) * 0.5);
+                let dot_rect = Rect::new(snap_dip(content.x), dot_y, dot_d, dot_d);
+                frame.shape(dot_rect, Shape::Ellipse, Paint::Solid(status_color));
+                let text_x = dot_rect.x + dot_rect.w + gap;
+                let text_w = (content.x + content.w - text_x).max(0.0);
+                let text_rect = Rect::new(text_x, content.y, text_w, content.h);
                 let font_size = skin
                     .typography
                     .metric_value_dip
@@ -425,7 +466,7 @@ impl<'a> TaskbarTimerView<'a> {
             }
         }
 
-        if let Some(progress) = self.data.progress {
+        if show_progress && let Some(progress) = self.data.progress {
             let p = if progress.is_finite() {
                 progress.clamp(0.0, 1.0)
             } else {
@@ -458,17 +499,6 @@ fn rect_is_valid(rect: Rect) -> bool {
         && rect.h.is_finite()
         && rect.w > 0.0
         && rect.h > 0.0
-}
-
-fn draw_tinted_icon<'a>(frame: &mut Frame<'a>, rect: Rect, icon: &'a Image, tint: Color) {
-    if !rect_is_valid(rect) {
-        return;
-    }
-    let mut mask = Frame::new(frame.dpi, frame.time);
-    mask.quad(rect, 0.0, Paint::Image(icon));
-    let mut fill = Frame::new(frame.dpi, frame.time);
-    fill.quad(rect, 0.0, Paint::Solid(tint));
-    frame.layer(Layer::new(rect), fill, Some(mask));
 }
 
 fn draw_digits<'a>(
@@ -750,9 +780,15 @@ mod tests {
     #[test]
     fn preferred_width_dip_scales_with_digits_and_font_size() {
         let mut skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        let compact5 = TaskbarTimerView::exact_width_dip(TimerSizeTier::Compact, 5, &skin);
         let (pref5, min5) = TaskbarTimerView::preferred_width_dip(5, &skin);
         let (pref7, min7) = TaskbarTimerView::preferred_width_dip(7, &skin);
-        assert!((88.0..=104.0).contains(&pref5), "got pref5={pref5}");
+        assert!(
+            compact5 < pref5,
+            "compact {compact5} should be narrower than standard {pref5}"
+        );
+        assert!((56.0..=70.0).contains(&compact5), "got compact5={compact5}");
+        assert!((70.0..=92.0).contains(&pref5), "got pref5={pref5}");
         assert!(min5 <= pref5);
         assert!(pref7 > pref5 && min7 >= min5);
 

@@ -1,5 +1,6 @@
 //! Win11 设置风格克制原语：统一中性灰阶、6/8 DIP 圆角、4px 栅格与整行可点击交互。
 
+use af_contract::settings::PluginAccentOverride;
 use gpui_kit::{
     Anchor, AnyElement, App, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -17,8 +18,10 @@ use gpui_kit::{
     },
     div,
     prelude::FluentBuilder as _,
-    rems,
+    rems, rgb,
 };
+
+use crate::text::{self, Locale};
 
 pub(crate) fn page_container(title: impl Into<SharedString>, suffix: Option<AnyElement>) -> Div {
     let header = h_flex()
@@ -488,6 +491,124 @@ pub(crate) fn choice_pills<T: Clone + PartialEq + 'static>(
         );
     }
     row.into_any_element()
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AccentOverrideMode {
+    FollowGlobal,
+    System,
+    FromCover,
+    Custom,
+}
+
+/// 插件独立强调色覆写设置行组（模式分段选择 + 自定义模式条件预设色点）。
+pub(crate) fn plugin_accent_override_rows(
+    id_prefix: &'static str,
+    current: &PluginAccentOverride,
+    disabled: bool,
+    locale: Locale,
+    on_change: impl Fn(PluginAccentOverride, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> Vec<AnyElement> {
+    let current_mode = match current {
+        PluginAccentOverride::FollowGlobal => AccentOverrideMode::FollowGlobal,
+        PluginAccentOverride::System => AccentOverrideMode::System,
+        PluginAccentOverride::FromCover => AccentOverrideMode::FromCover,
+        PluginAccentOverride::Custom { .. } => AccentOverrideMode::Custom,
+    };
+    let preserved_hex = current
+        .custom_hex()
+        .unwrap_or(af_skin::ACCENT_SWATCH_HEXES[0])
+        .to_owned();
+    let on_mode = on_change.clone();
+
+    let mode_row = setting_row(
+        locale.get(text::PLUGIN_ACCENT_OVERRIDE),
+        Some(locale.get(text::PLUGIN_ACCENT_OVERRIDE_HINT).into()),
+        choice_pills(
+            id_prefix,
+            current_mode,
+            vec![
+                (
+                    AccentOverrideMode::FollowGlobal,
+                    locale.get(text::PLUGIN_ACCENT_FOLLOW_GLOBAL).into(),
+                ),
+                (
+                    AccentOverrideMode::System,
+                    locale.get(text::ACCENT_SYSTEM).into(),
+                ),
+                (
+                    AccentOverrideMode::FromCover,
+                    locale.get(text::ACCENT_COVER).into(),
+                ),
+                (
+                    AccentOverrideMode::Custom,
+                    locale.get(text::ACCENT_CUSTOM).into(),
+                ),
+            ],
+            disabled,
+            move |mode, window, cx| {
+                let next = match mode {
+                    AccentOverrideMode::FollowGlobal => PluginAccentOverride::FollowGlobal,
+                    AccentOverrideMode::System => PluginAccentOverride::System,
+                    AccentOverrideMode::FromCover => PluginAccentOverride::FromCover,
+                    AccentOverrideMode::Custom => PluginAccentOverride::Custom {
+                        hex: preserved_hex.clone(),
+                    },
+                };
+                on_mode(next, window, cx);
+            },
+            cx,
+        ),
+        (!current.is_follow_global()).then(|| status_tag(locale.get(text::TAG_OVERRIDDEN), false)),
+        cx,
+    );
+
+    let mut rows = vec![mode_row];
+    if let PluginAccentOverride::Custom { hex: current_hex } = current {
+        let theme = cx.theme();
+        let mut swatches = h_flex().gap_1p5().items_center();
+        for (ix, swatch_hex) in af_skin::ACCENT_SWATCH_HEXES.into_iter().enumerate() {
+            let selected = current_hex.eq_ignore_ascii_case(swatch_hex);
+            let color_u32 = af_skin::parse_hex_rgba(swatch_hex)
+                .map(|[r, g, b, _]| (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b))
+                .unwrap_or(0x0067C0);
+            let on_pick = on_change.clone();
+            swatches = swatches.child(
+                div()
+                    .id(SharedString::from(format!("{id_prefix}-swatch-{ix}")))
+                    .size(rems(1.375))
+                    .rounded_full()
+                    .bg(rgb(color_u32))
+                    .border_2()
+                    .border_color(if selected {
+                        theme.foreground
+                    } else {
+                        theme.transparent
+                    })
+                    .when(disabled, |this| this.opacity(0.55))
+                    .when(!disabled, |this| {
+                        this.on_click(move |_, window, cx| {
+                            on_pick(
+                                PluginAccentOverride::Custom {
+                                    hex: swatch_hex.to_owned(),
+                                },
+                                window,
+                                cx,
+                            );
+                        })
+                    }),
+            );
+        }
+        rows.push(setting_row(
+            locale.get(text::PLUGIN_ACCENT_CUSTOM_SWATCH),
+            None,
+            swatches,
+            None,
+            cx,
+        ));
+    }
+    rows
 }
 
 /// 可复用下拉选择菜单按钮（对齐 `gpui-component` 原生行为）。

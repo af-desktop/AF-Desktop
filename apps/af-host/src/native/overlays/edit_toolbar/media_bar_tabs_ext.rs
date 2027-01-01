@@ -1,24 +1,24 @@
-//! 媒体栏内联编辑条扩展页签（`歌词 / 频谱 / 交互`），与 `media_bar_tabs.rs` 共享构建器与预设表。
+//! 媒体栏内联编辑浮卡后 3 个标签页（`歌词 / 频谱 / 交互`）与循环步进/即时预览逻辑（零缩写完整中文）。
 
 use af_contract::settings::{LyricHighlightGranularity, LyricMotionStyle};
 use af_skin::{LYRIC_HIGHLIGHT_SWATCH_HEXES, Skin};
-use af_widgets::ui::{CycleSelector, Element, div};
+use af_widgets::ui::{CycleSelector, Element, form_row, form_sub_panel, form_sub_row, h_divider};
 
 use super::{
     EditToolbarAction, EditToolbarHit, EditToolbarState, ToolbarPulses,
     media_bar::apply_slider_preview,
     media_bar_tabs::{
-        ANCHOR_PRESETS, COMPACT_ROW_GAP_DIP, COVER_HOVER_OPTIONS, FONT_PRESETS,
-        FONT_WEIGHT_PRESETS, HOVER_MODE_OPTIONS, LYRIC_FILL_OPTIONS, LYRIC_GRANULARITY_OPTIONS,
-        LYRIC_MOTION_OPTIONS, LYRIC_PRESETS, QUICK_CONTROL_OPTIONS, SPECTRUM_COLOR_OPTIONS,
-        SPECTRUM_SOURCE_OPTIONS, SPECTRUM_STYLE_PRESETS, TIGHT_ROW_GAP_DIP, anchor_index, chip,
-        cycle, font_family_index, font_weight_index, lyric_preset_index, seg, slider,
-        spectrum_style_index, swatch_row,
+        ANCHOR_PRESETS, COVER_HOVER_OPTIONS, FONT_PRESETS, FONT_WEIGHT_PRESETS, HOVER_MODE_OPTIONS,
+        LYRIC_FILL_OPTIONS, LYRIC_GRANULARITY_OPTIONS, LYRIC_MOTION_OPTIONS, LYRIC_PRESETS,
+        QUICK_CONTROL_OPTIONS, SPECTRUM_COLOR_OPTIONS, SPECTRUM_SOURCE_OPTIONS,
+        SPECTRUM_STYLE_PRESETS, anchor_index, chip, chips_wrap, cycle_full, font_family_index,
+        font_weight_index, lyric_preset_index, seg_full, slider_full, spectrum_style_index,
+        swatch_row,
     },
     metrics::{METRICS_STYLE_PRESETS, metrics_style_index},
 };
 
-/// 4) `歌词`（2 行，4 轴三滑块与高亮色点条全开仍严格 ≤ 640 DIP）。
+/// 4) `歌词`：行数、预设、内容开关、条件高亮色板、4 轴自定义与条件参数子面板。
 pub(super) fn build_lyrics_rows(
     st: &EditToolbarState,
     hov: Option<EditToolbarHit>,
@@ -26,182 +26,224 @@ pub(super) fn build_lyrics_rows(
     pul: Option<ToolbarPulses<'_>>,
     skin: &Skin,
 ) -> Vec<Element<EditToolbarHit>> {
-    let preset_label = lyric_preset_index(st).map_or("自定", |i| LYRIC_PRESETS[i].1);
-    let mut r1 = div()
-        .flex_row()
-        .items_center()
-        .gap(COMPACT_ROW_GAP_DIP)
-        .child(seg(
-            None,
-            &[(1u8, "1行"), (2u8, "2行")],
-            st.lyrics_lines,
-            EditToolbarHit::LyricsLines,
-            hov,
-            prs,
+    let preset_label = lyric_preset_index(st).map_or("自定义", |i| LYRIC_PRESETS[i].1);
+    let mut rows = vec![
+        form_row(
+            "显示行数",
+            seg_full(
+                &[(1u8, "单行"), (2u8, "双行")],
+                st.lyrics_lines,
+                EditToolbarHit::LyricsLines,
+                hov,
+                prs,
+                skin,
+            ),
             skin,
-        ))
-        .child(chip(
-            "逐字",
-            EditToolbarHit::LyricsWordByWord,
-            st.lyrics_word_by_word,
-            false,
-            hov,
-            prs,
+        ),
+        form_row(
+            "快捷预设",
+            cycle_full(
+                preset_label,
+                EditToolbarHit::LyricsPresetCycle,
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
             skin,
-        ))
-        .child(cycle(
-            Some("预设"),
-            preset_label,
-            EditToolbarHit::LyricsPresetCycle,
-            hov,
-            prs,
-            pul,
+        ),
+        form_row(
+            "内容开关",
+            chips_wrap(vec![
+                chip(
+                    "逐字同步",
+                    EditToolbarHit::LyricsWordByWord,
+                    st.lyrics_word_by_word,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "显示译文",
+                    EditToolbarHit::LyricsTranslation,
+                    st.lyrics_translation,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "罗马音",
+                    EditToolbarHit::LyricsRomanization,
+                    st.lyrics_romanization,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "繁转简",
+                    EditToolbarHit::LyricsSimplified,
+                    st.lyrics_simplified,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "自动取色",
+                    EditToolbarHit::LyricsAutoColor,
+                    st.lyrics_auto_color,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+            ]),
             skin,
-        ))
-        .child(chip(
-            "译文",
-            EditToolbarHit::LyricsTranslation,
-            st.lyrics_translation,
-            false,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(chip(
-            "罗马音",
-            EditToolbarHit::LyricsRomanization,
-            st.lyrics_romanization,
-            false,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(chip(
-            "繁转简",
-            EditToolbarHit::LyricsSimplified,
-            st.lyrics_simplified,
-            false,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(chip(
-            "自动色",
-            EditToolbarHit::LyricsAutoColor,
-            st.lyrics_auto_color,
-            false,
-            hov,
-            prs,
-            skin,
-        ));
+        ),
+    ];
+
     if !st.lyrics_auto_color {
-        r1 = r1.child(swatch_row(
-            &LYRIC_HIGHLIGHT_SWATCH_HEXES,
-            st.lyrics_custom_highlight_hex.as_deref(),
-            EditToolbarHit::LyricsHighlightSwatch,
-            hov,
+        rows.push(form_sub_panel(
+            vec![form_sub_row(
+                "高亮色",
+                swatch_row(
+                    &LYRIC_HIGHLIGHT_SWATCH_HEXES,
+                    st.lyrics_custom_highlight_hex.as_deref(),
+                    EditToolbarHit::LyricsHighlightSwatch,
+                    hov,
+                    skin,
+                ),
+                skin,
+            )],
             skin,
         ));
     }
 
     let (gran, fill, motion, word_glow, unsung_defocus) = st.resolved_lyric_axes();
-    let mut r2 = div()
-        .flex_row()
-        .items_center()
-        .gap(TIGHT_ROW_GAP_DIP)
-        .child(seg(
-            Some("粒度"),
+    rows.push(h_divider(skin));
+    rows.push(form_row(
+        "高亮粒度",
+        seg_full(
             &LYRIC_GRANULARITY_OPTIONS,
             gran,
             EditToolbarHit::LyricsGranularity,
             hov,
             prs,
             skin,
-        ))
-        .child(seg(
-            Some("填充"),
+        ),
+        skin,
+    ));
+    rows.push(form_row(
+        "填充方式",
+        seg_full(
             &LYRIC_FILL_OPTIONS,
             fill,
             EditToolbarHit::LyricsFill,
             hov,
             prs,
             skin,
-        ))
-        .child(seg(
-            Some("动效"),
+        ),
+        skin,
+    ));
+    rows.push(form_row(
+        "动效风格",
+        seg_full(
             &LYRIC_MOTION_OPTIONS,
             motion,
             EditToolbarHit::LyricsMotion,
             hov,
             prs,
             skin,
-        ));
-    if motion != LyricMotionStyle::None {
-        let l = st.lyrics_spring_lift_tenths_px;
-        r2 = r2.child(slider(
-            EditToolbarHit::LyricsSpringLift,
-            "幅度",
-            format!("{}.{}", l / 10, l % 10),
-            i32::from(l),
-            (10, 90),
-            64.0,
-            hov,
-            prs,
-            pul,
-            skin,
-        ));
-    }
-    r2 = r2.child(chip(
-        "辉光",
-        EditToolbarHit::LyricsWordGlow,
-        word_glow,
-        false,
-        hov,
-        prs,
+        ),
         skin,
     ));
-    if word_glow {
-        r2 = r2.child(slider(
-            EditToolbarHit::LyricsGlowStrength,
-            "强度",
-            format!("{}", st.lyrics_glow_strength),
-            i32::from(st.lyrics_glow_strength),
-            (0, 100),
-            64.0,
-            hov,
-            prs,
-            pul,
-            skin,
-        ));
-    }
-    r2 = r2.child(chip(
-        "虚化",
-        EditToolbarHit::LyricsUnsungDefocus,
-        unsung_defocus,
-        false,
-        hov,
-        prs,
+    rows.push(form_row(
+        "光学特效",
+        chips_wrap(vec![
+            chip(
+                "逐字辉光",
+                EditToolbarHit::LyricsWordGlow,
+                word_glow,
+                false,
+                hov,
+                prs,
+                skin,
+            ),
+            chip(
+                "未唱虚化",
+                EditToolbarHit::LyricsUnsungDefocus,
+                unsung_defocus,
+                false,
+                hov,
+                prs,
+                skin,
+            ),
+        ]),
         skin,
     ));
-    if unsung_defocus {
-        let b = st.lyrics_inactive_blur_tenths_px;
-        r2 = r2.child(slider(
-            EditToolbarHit::LyricsInactiveBlur,
-            "程度",
-            format!("{}.{}", b / 10, b % 10),
-            i32::from(b),
-            (0, 40),
-            64.0,
-            hov,
-            prs,
-            pul,
-            skin,
-        ));
+
+    if motion != LyricMotionStyle::None || word_glow || unsung_defocus {
+        let mut sub_rows = Vec::new();
+        if motion != LyricMotionStyle::None {
+            let l = st.lyrics_spring_lift_tenths_px;
+            sub_rows.push(form_sub_row(
+                "动效幅度",
+                slider_full(
+                    EditToolbarHit::LyricsSpringLift,
+                    format!("{}.{} px", l / 10, l % 10),
+                    i32::from(l),
+                    (10, 90),
+                    hov,
+                    prs,
+                    pul,
+                    skin,
+                ),
+                skin,
+            ));
+        }
+        if word_glow {
+            sub_rows.push(form_sub_row(
+                "辉光强度",
+                slider_full(
+                    EditToolbarHit::LyricsGlowStrength,
+                    format!("{}%", st.lyrics_glow_strength),
+                    i32::from(st.lyrics_glow_strength),
+                    (0, 100),
+                    hov,
+                    prs,
+                    pul,
+                    skin,
+                ),
+                skin,
+            ));
+        }
+        if unsung_defocus {
+            let b = st.lyrics_inactive_blur_tenths_px;
+            sub_rows.push(form_sub_row(
+                "虚化程度",
+                slider_full(
+                    EditToolbarHit::LyricsInactiveBlur,
+                    format!("{}.{} px", b / 10, b % 10),
+                    i32::from(b),
+                    (0, 40),
+                    hov,
+                    prs,
+                    pul,
+                    skin,
+                ),
+                skin,
+            ));
+        }
+        rows.push(form_sub_panel(sub_rows, skin));
     }
-    vec![r1, r2]
+
+    rows
 }
 
-/// 5) `频谱`（2 行）。
+/// 5) `频谱`：样式循环、配色方案、音频来源、柱数/帧率/灵敏度滑块与静音采集开关。
 pub(super) fn build_spectrum_rows(
     st: &EditToolbarState,
     hov: Option<EditToolbarHit>,
@@ -209,92 +251,103 @@ pub(super) fn build_spectrum_rows(
     pul: Option<ToolbarPulses<'_>>,
     skin: &Skin,
 ) -> Vec<Element<EditToolbarHit>> {
-    let gap = skin.spacing.xs_dip;
     let style_label = SPECTRUM_STYLE_PRESETS[spectrum_style_index(st.spectrum_style)].1;
-    let r1 = div()
-        .flex_row()
-        .items_center()
-        .gap(gap)
-        .child(cycle(
-            Some("样式"),
-            style_label,
-            EditToolbarHit::SpectrumStyleCycle,
-            hov,
-            prs,
-            pul,
+    vec![
+        form_row(
+            "频谱样式",
+            cycle_full(
+                style_label,
+                EditToolbarHit::SpectrumStyleCycle,
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
             skin,
-        ))
-        .child(seg(
-            Some("配色"),
-            &SPECTRUM_COLOR_OPTIONS,
-            st.spectrum_color_mode,
-            EditToolbarHit::SpectrumColorMode,
-            hov,
-            prs,
+        ),
+        form_row(
+            "配色方案",
+            seg_full(
+                &SPECTRUM_COLOR_OPTIONS,
+                st.spectrum_color_mode,
+                EditToolbarHit::SpectrumColorMode,
+                hov,
+                prs,
+                skin,
+            ),
             skin,
-        ))
-        .child(seg(
-            Some("采集"),
-            &SPECTRUM_SOURCE_OPTIONS,
-            st.spectrum_source,
-            EditToolbarHit::SpectrumSourceMode,
-            hov,
-            prs,
+        ),
+        form_row(
+            "音频来源",
+            seg_full(
+                &SPECTRUM_SOURCE_OPTIONS,
+                st.spectrum_source,
+                EditToolbarHit::SpectrumSourceMode,
+                hov,
+                prs,
+                skin,
+            ),
             skin,
-        ))
-        .child(chip(
-            "忽略静音",
-            EditToolbarHit::SpectrumIgnoreMute,
-            st.spectrum_ignore_endpoint_mute,
-            false,
-            hov,
-            prs,
+        ),
+        form_row(
+            "频段柱数",
+            slider_full(
+                EditToolbarHit::SpectrumBands,
+                format!("{} 柱", st.spectrum_bands),
+                i32::from(st.spectrum_bands),
+                (9, 32),
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
             skin,
-        ));
-    let r2 = div()
-        .flex_row()
-        .items_center()
-        .gap(gap)
-        .child(slider(
-            EditToolbarHit::SpectrumBands,
-            "柱数",
-            format!("{}", st.spectrum_bands),
-            i32::from(st.spectrum_bands),
-            (9, 32),
-            92.0,
-            hov,
-            prs,
-            pul,
+        ),
+        form_row(
+            "刷新帧率",
+            slider_full(
+                EditToolbarHit::SpectrumFps,
+                format!("{} FPS", st.spectrum_fps),
+                i32::from(st.spectrum_fps),
+                (5, 30),
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
             skin,
-        ))
-        .child(slider(
-            EditToolbarHit::SpectrumFps,
-            "帧率",
-            format!("{}", st.spectrum_fps),
-            i32::from(st.spectrum_fps),
-            (5, 30),
-            92.0,
-            hov,
-            prs,
-            pul,
-            skin,
-        ))
-        .child(slider(
-            EditToolbarHit::SpectrumSensitivity,
+        ),
+        form_row(
             "灵敏度",
-            format!("{}%", st.spectrum_sensitivity),
-            i32::from(st.spectrum_sensitivity),
-            (10, 400),
-            116.0,
-            hov,
-            prs,
-            pul,
+            slider_full(
+                EditToolbarHit::SpectrumSensitivity,
+                format!("{}%", st.spectrum_sensitivity),
+                i32::from(st.spectrum_sensitivity),
+                (10, 400),
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
             skin,
-        ));
-    vec![r1, r2]
+        ),
+        form_row(
+            "采集选项",
+            chips_wrap(vec![chip(
+                "忽略系统静音",
+                EditToolbarHit::SpectrumIgnoreMute,
+                st.spectrum_ignore_endpoint_mute,
+                false,
+                hov,
+                prs,
+                skin,
+            )]),
+            skin,
+        ),
+    ]
 }
 
-/// 6) `交互`（2 行）。
+/// 6) `交互`：悬停控制、封面悬停、提示通知（条件展开通知位置子面板）与快捷按钮多选。
 pub(super) fn build_interaction_rows(
     st: &EditToolbarState,
     hov: Option<EditToolbarHit>,
@@ -302,70 +355,93 @@ pub(super) fn build_interaction_rows(
     pul: Option<ToolbarPulses<'_>>,
     skin: &Skin,
 ) -> Vec<Element<EditToolbarHit>> {
-    let gap = skin.spacing.xs_dip;
-    let anchor_label = ANCHOR_PRESETS[anchor_index(st.track_toast_anchor)].1;
-    let r1 = div()
-        .flex_row()
-        .items_center()
-        .gap(gap)
-        .child(seg(
-            Some("控制"),
-            &HOVER_MODE_OPTIONS,
-            st.hover_mode,
-            EditToolbarHit::HoverMode,
-            hov,
-            prs,
+    let mut rows = vec![
+        form_row(
+            "悬停控制",
+            seg_full(
+                &HOVER_MODE_OPTIONS,
+                st.hover_mode,
+                EditToolbarHit::HoverMode,
+                hov,
+                prs,
+                skin,
+            ),
             skin,
-        ))
-        .child(seg(
-            Some("封面"),
-            &COVER_HOVER_OPTIONS,
-            st.cover_hover,
-            EditToolbarHit::CoverHover,
-            hov,
-            prs,
+        ),
+        form_row(
+            "封面悬停",
+            seg_full(
+                &COVER_HOVER_OPTIONS,
+                st.cover_hover,
+                EditToolbarHit::CoverHover,
+                hov,
+                prs,
+                skin,
+            ),
             skin,
-        ))
-        .child(chip(
-            "悬停提示",
-            EditToolbarHit::TooltipEnabled,
-            st.tooltip_enabled,
-            false,
-            hov,
-            prs,
+        ),
+        form_row(
+            "提示通知",
+            chips_wrap(vec![
+                chip(
+                    "悬停气泡提示",
+                    EditToolbarHit::TooltipEnabled,
+                    st.tooltip_enabled,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "切歌灵动通知",
+                    EditToolbarHit::TrackToastEnabled,
+                    st.track_toast_enabled,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+            ]),
             skin,
-        ))
-        .child(chip(
-            "切歌通知",
-            EditToolbarHit::TrackToastEnabled,
-            st.track_toast_enabled,
-            false,
-            hov,
-            prs,
-            skin,
-        ))
-        .child(cycle(
-            Some("位置"),
-            anchor_label,
-            EditToolbarHit::TrackToastAnchorCycle,
-            hov,
-            prs,
-            pul,
-            skin,
-        ));
-    let mut r2 = div().flex_row().items_center().gap(gap);
-    for &(btn, label) in &QUICK_CONTROL_OPTIONS {
-        r2 = r2.child(chip(
-            label,
-            EditToolbarHit::QuickControl(btn),
-            st.quick_control_buttons.contains(&btn),
-            false,
-            hov,
-            prs,
+        ),
+    ];
+
+    if st.track_toast_enabled {
+        let anchor_label = ANCHOR_PRESETS[anchor_index(st.track_toast_anchor)].1;
+        rows.push(form_sub_panel(
+            vec![form_sub_row(
+                "通知位置",
+                cycle_full(
+                    anchor_label,
+                    EditToolbarHit::TrackToastAnchorCycle,
+                    hov,
+                    prs,
+                    pul,
+                    skin,
+                ),
+                skin,
+            )],
             skin,
         ));
     }
-    vec![r1, r2]
+
+    rows.push(h_divider(skin));
+    let quick_chips = QUICK_CONTROL_OPTIONS
+        .iter()
+        .map(|&(btn, label)| {
+            chip(
+                label,
+                EditToolbarHit::QuickControl(btn),
+                st.quick_control_buttons.contains(&btn),
+                false,
+                hov,
+                prs,
+                skin,
+            )
+        })
+        .collect();
+    rows.push(form_row("快捷按钮", chips_wrap(quick_chips), skin));
+    rows
 }
 
 pub(super) fn cycle_step_action(
@@ -383,7 +459,8 @@ pub(super) fn cycle_step_action(
             .0,
         ),
         EditToolbarHit::FontWeightCycle(_) => EditToolbarAction::SetFontWeight(
-            FONT_WEIGHT_PRESETS[step(font_weight_index(st.font_weight), FONT_WEIGHT_PRESETS.len())],
+            FONT_WEIGHT_PRESETS[step(font_weight_index(st.font_weight), FONT_WEIGHT_PRESETS.len())]
+                .0,
         ),
         EditToolbarHit::LyricsPresetCycle(_) => EditToolbarAction::ApplyLyricsPreset(
             LYRIC_PRESETS[step(lyric_preset_index(st).unwrap_or(0), LYRIC_PRESETS.len())].0,

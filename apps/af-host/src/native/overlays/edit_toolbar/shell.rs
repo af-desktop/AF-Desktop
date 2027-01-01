@@ -50,8 +50,8 @@ fn click_action(st: &EditToolbarState, hit: EditToolbarHit) -> Option<EditToolba
         H::BlurredCoverStyle(v) => A::SetBlurredCoverStyle(v),
         H::TaskbarBorder => A::ToggleTaskbarBorder,
         H::BottomProgressBar => A::ToggleBottomProgressBar,
-        H::AccentSource(v) => A::SetAccentSource(v),
-        H::AccentSwatch(i) => A::SetCustomAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
+        H::MediaBarAccentMode(m) => A::SetMediaBarAccentMode(m),
+        H::AccentSwatch(i) => A::SetMediaBarAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
         H::IconPack(p) => A::SetIconPack(p.pack_id()),
         H::LyricsLines(v) => A::SetLyricsLines(v),
         H::LyricsWordByWord => A::ToggleLyricsWordByWord,
@@ -77,9 +77,14 @@ fn click_action(st: &EditToolbarState, hit: EditToolbarHit) -> Option<EditToolba
         H::QuickControl(v) => A::ToggleQuickControlButton(v),
         H::MetricKind(v) => A::ToggleMetricKind(v),
         H::MetricsMode(v) => A::SetMetricsMode(v),
+        H::MetricsAccentMode(m) => A::SetMetricsAccentMode(m),
+        H::MetricsAccentSwatch(i) => A::SetMetricsAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
+        H::TimerSizeTier(t) => A::SetTimerSizeTier(t),
         H::TimerAutoAdvance => A::ToggleTimerAutoAdvance,
         H::TimerNotifyOnComplete => A::ToggleTimerNotifyOnComplete,
         H::TimerShowDesktopCard => A::ToggleTimerShowDesktopCard,
+        H::TimerAccentMode(m) => A::SetTimerAccentMode(m),
+        H::TimerAccentSwatch(i) => A::SetTimerAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
         H::ResetDefault => A::ResetDefault,
         H::MoreSettings => A::OpenMoreSettings,
         H::Done => A::Done,
@@ -123,6 +128,38 @@ pub(super) fn build_drag_hud_scene(
     let scene = root.layout(fonts, skin, LayoutBounds::auto().at(origin[0], origin[1]));
     let rect = scene.root_rect();
     (rect, scene)
+}
+
+/// 贴任务栏边定位计算：水平任务栏居中对齐触发岛，竖向任务栏顶边对齐触发岛顶边（保证切标签 0 像素漂移）。
+pub(super) fn compute_edit_toolbar_popup_rect(
+    trigger_rect: RECT,
+    taskbar_rect: RECT,
+    work_area: RECT,
+    edge: TaskbarEdge,
+    dpi: u32,
+    scene_rect: DipRect,
+) -> RECT {
+    let dpi_scale = DpiScale::from_dpi(dpi);
+    let align = match edge {
+        TaskbarEdge::Bottom | TaskbarEdge::Top => AnchorAlign::Center,
+        TaskbarEdge::Left | TaskbarEdge::Right => AnchorAlign::Cursor,
+    };
+    let placement = PopupPlacement {
+        trigger_rect,
+        taskbar_rect,
+        edge,
+        align,
+    };
+    compute_popup_rect(
+        PopupAnchor::TaskbarEdge {
+            placement,
+            gap_px: dpi_scale.dip_to_px(TOOLBAR_EDGE_GAP_DIP),
+        },
+        dpi_scale.dip_to_px_size(scene_rect.w),
+        dpi_scale.dip_to_px_size(scene_rect.h),
+        work_area,
+        dpi_scale.dip_to_px(TOOLBAR_VIEWPORT_MARGIN_DIP),
+    )
 }
 
 pub(in crate::native) fn draw_edit_toolbar_into<'a>(
@@ -186,7 +223,7 @@ impl EditToolbarOverlay {
             window: OverlayWindow::new(),
             motion: PopupMotion::new(popup_motion_policy()),
             last_target: EditTarget::MediaBar,
-            active_group: None,
+            active_group: Some(EditToolbarGroup::Appearance),
             modules_scope: EditModulesScope::HasMedia,
             base_rect: RECT::default(),
             last_motion_opacity: 0.0,
@@ -226,7 +263,7 @@ impl EditToolbarOverlay {
 
     fn reset_hidden_state(&mut self) {
         self.motion.reset_hidden();
-        self.active_group = None;
+        self.active_group = Some(EditToolbarGroup::Appearance);
         self.modules_scope = EditModulesScope::HasMedia;
         self.base_rect = RECT::default();
         self.last_motion_opacity = 0.0;
@@ -630,10 +667,11 @@ impl EditToolbarOverlay {
     ) {
         if self.last_target != state.target {
             self.last_target = state.target;
-            self.active_group = None;
+            self.active_group = Some(EditToolbarGroup::Appearance);
             self.reset_interaction();
             self.dirty = true;
         }
+        state.dock_edge = super::DockEdge::from_taskbar_edge(edge);
         state.active_group = (state.target == EditTarget::MediaBar)
             .then_some(self.active_group)
             .flatten();
@@ -691,21 +729,23 @@ impl EditToolbarOverlay {
             skin,
             fonts,
         );
+        let align = match edge {
+            TaskbarEdge::Bottom | TaskbarEdge::Top => AnchorAlign::Center,
+            TaskbarEdge::Left | TaskbarEdge::Right => AnchorAlign::Cursor,
+        };
         let placement = PopupPlacement {
             trigger_rect,
             taskbar_rect,
             edge,
-            align: AnchorAlign::Center,
+            align,
         };
-        let popup_rect = compute_popup_rect(
-            PopupAnchor::TaskbarEdge {
-                placement,
-                gap_px: dpi_scale.dip_to_px(TOOLBAR_EDGE_GAP_DIP),
-            },
-            dpi_scale.dip_to_px_size(rect.w),
-            dpi_scale.dip_to_px_size(rect.h),
+        let popup_rect = compute_edit_toolbar_popup_rect(
+            trigger_rect,
+            taskbar_rect,
             work_area,
-            dpi_scale.dip_to_px(TOOLBAR_VIEWPORT_MARGIN_DIP),
+            edge,
+            effective_dpi,
+            rect,
         );
         let offset_px = self
             .motion

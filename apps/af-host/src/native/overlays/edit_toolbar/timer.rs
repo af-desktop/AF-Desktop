@@ -1,16 +1,22 @@
-//! 计时器插件专属内联编辑条（2 行，宽度 ≤ 640 DIP）。
+//! 计时器插件专属内联编辑浮卡（468 DIP 整齐表单 + S/M 岛形态挡位 + 独立配色覆写 + 贴边锁位动作坞）。
 
+use af_contract::settings::TimerSizeTier;
 use af_render::{FontSystem, Rect as DipRect};
-use af_skin::Skin;
+use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{
-    LayoutBounds, LayoutScene, div, group_label, h_divider, primary_action_button, subtle_button,
-    toolbar_v_divider,
+    LayoutScene, div, form_row, ghost_action_button, h_divider, primary_action_button, text,
 };
 
 use super::{
     EditToolbarHit, EditToolbarState, ToolbarPulses,
-    media_bar_tabs::{chip, slider},
+    media_bar::assemble_edit_card,
+    media_bar_tabs::{append_plugin_accent_rows, chip, chips_wrap, seg_full, slider_full},
 };
+
+const TIMER_SIZE_TIER_OPTIONS: [(TimerSizeTier, &str); 2] = [
+    (TimerSizeTier::Compact, "紧凑挡 (S)"),
+    (TimerSizeTier::Standard, "标准挡 (M)"),
+];
 
 pub(super) fn build_scene(
     origin: [f32; 2],
@@ -21,73 +27,65 @@ pub(super) fn build_scene(
     skin: &Skin,
     fonts: &mut FontSystem,
 ) -> (DipRect, LayoutScene<EditToolbarHit>) {
-    let item_gap = skin.spacing.xs_dip;
-    let group_gap = skin.spacing.sm_dip;
-    let bounds = LayoutBounds::auto().at(origin[0], origin[1]);
-
-    // 第 1 行：计时器 | 专注(1..=120m) + 短休(1..=60m) + 长休(1..=90m)
-    let row1 = div()
-        .flex_row()
-        .items_center()
-        .gap(group_gap)
-        .child(group_label("计时器", skin))
-        .child(toolbar_v_divider(skin))
-        .child(
-            div()
-                .flex_row()
-                .items_center()
-                .gap(item_gap)
-                .shrink_0()
-                .child(slider(
-                    EditToolbarHit::TimerFocusMinutes,
-                    "专注",
-                    format!("{}m", st.timer_focus_minutes),
-                    i32::from(st.timer_focus_minutes),
-                    (1, 120),
-                    92.0,
-                    hov,
-                    prs,
-                    pul,
-                    skin,
-                ))
-                .child(slider(
-                    EditToolbarHit::TimerShortBreakMinutes,
-                    "短休",
-                    format!("{}m", st.timer_short_break_minutes),
-                    i32::from(st.timer_short_break_minutes),
-                    (1, 60),
-                    92.0,
-                    hov,
-                    prs,
-                    pul,
-                    skin,
-                ))
-                .child(slider(
-                    EditToolbarHit::TimerLongBreakMinutes,
-                    "长休",
-                    format!("{}m", st.timer_long_break_minutes),
-                    i32::from(st.timer_long_break_minutes),
-                    (1, 90),
-                    92.0,
-                    hov,
-                    prs,
-                    pul,
-                    skin,
-                )),
-        );
-
-    // 第 2 行：自动推进 + 到期提醒 + 桌面计时卡 | 恢复默认 + 完成编辑
-    let row2 = div()
-        .flex_row()
-        .items_center()
-        .gap(group_gap)
-        .child(
-            div()
-                .flex_row()
-                .items_center()
-                .gap(item_gap)
-                .shrink_0()
-                .child(chip(
+    let mut rows = vec![
+        form_row(
+            "岛形态挡",
+            seg_full(
+                &TIMER_SIZE_TIER_OPTIONS,
+                st.timer_size_tier,
+                EditToolbarHit::TimerSizeTier,
+                hov,
+                prs,
+                skin,
+            ),
+            skin,
+        ),
+        form_row(
+            "番茄专注",
+            slider_full(
+                EditToolbarHit::TimerFocusMinutes,
+                format!("{} 分钟", st.timer_focus_minutes),
+                i32::from(st.timer_focus_minutes),
+                (1, 120),
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
+            skin,
+        ),
+        form_row(
+            "短休息",
+            slider_full(
+                EditToolbarHit::TimerShortBreakMinutes,
+                format!("{} 分钟", st.timer_short_break_minutes),
+                i32::from(st.timer_short_break_minutes),
+                (1, 60),
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
+            skin,
+        ),
+        form_row(
+            "长休息",
+            slider_full(
+                EditToolbarHit::TimerLongBreakMinutes,
+                format!("{} 分钟", st.timer_long_break_minutes),
+                i32::from(st.timer_long_break_minutes),
+                (1, 90),
+                hov,
+                prs,
+                pul,
+                skin,
+            ),
+            skin,
+        ),
+        form_row(
+            "附加开关",
+            chips_wrap(vec![
+                chip(
                     "自动推进",
                     EditToolbarHit::TimerAutoAdvance,
                     st.timer_auto_advance,
@@ -95,8 +93,8 @@ pub(super) fn build_scene(
                     hov,
                     prs,
                     skin,
-                ))
-                .child(chip(
+                ),
+                chip(
                     "到期提醒",
                     EditToolbarHit::TimerNotifyOnComplete,
                     st.timer_notify_on_complete,
@@ -104,8 +102,8 @@ pub(super) fn build_scene(
                     hov,
                     prs,
                     skin,
-                ))
-                .child(chip(
+                ),
+                chip(
                     "桌面计时卡",
                     EditToolbarHit::TimerShowDesktopCard,
                     st.timer_show_desktop_card,
@@ -113,24 +111,59 @@ pub(super) fn build_scene(
                     hov,
                     prs,
                     skin,
-                )),
+                ),
+            ]),
+            skin,
+        ),
+        h_divider(skin),
+    ];
+
+    append_plugin_accent_rows(
+        &mut rows,
+        "独立配色",
+        &st.timer_accent,
+        EditToolbarHit::TimerAccentMode,
+        EditToolbarHit::TimerAccentSwatch,
+        hov,
+        prs,
+        skin,
+    );
+
+    let dock_bar = div()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .gap(8.0)
+        .child(
+            text("计时器 · 专属编辑")
+                .text_role(TextSize::ToolbarLabel)
+                .weight(FontWeight::Semibold)
+                .color(skin.colors.foreground)
+                .shrink_0(),
         )
-        .child(toolbar_v_divider(skin))
         .child(
             div()
                 .flex_row()
                 .items_center()
-                .gap(item_gap)
+                .gap(5.0)
                 .shrink_0()
-                .child(subtle_button(
+                .child(ghost_action_button(
                     "恢复默认",
                     EditToolbarHit::ResetDefault,
                     hov == Some(EditToolbarHit::ResetDefault),
                     prs == Some(EditToolbarHit::ResetDefault),
                     skin,
                 ))
+                .child(ghost_action_button(
+                    "更多…",
+                    EditToolbarHit::MoreSettings,
+                    hov == Some(EditToolbarHit::MoreSettings),
+                    prs == Some(EditToolbarHit::MoreSettings),
+                    skin,
+                ))
                 .child(primary_action_button(
-                    "完成编辑",
+                    "完成",
                     EditToolbarHit::Done,
                     hov == Some(EditToolbarHit::Done),
                     prs == Some(EditToolbarHit::Done),
@@ -138,16 +171,5 @@ pub(super) fn build_scene(
                 )),
         );
 
-    let root = div()
-        .flex_col()
-        .gap(item_gap)
-        .px(skin.spacing.sm_dip)
-        .py(skin.spacing.sm_dip)
-        .child(row1)
-        .child(h_divider(skin))
-        .child(row2);
-
-    let scene = root.layout(fonts, skin, bounds);
-    let rect = scene.root_rect();
-    (rect, scene)
+    assemble_edit_card(origin, st.dock_edge, dock_bar, Some(rows), skin, fonts)
 }

@@ -15,9 +15,10 @@ use af_contract::{
         CoverProgressMode, DesktopCardPlacement, DisplaySettings, FloatingBarSettings, FrostTint,
         HoverControlsMode, InteractionSettings, LyricFillStyle, LyricHighlightGranularity,
         LyricMotionStyle, LyricWordEffect, MediaBarVisualSettings, MetricKind, MetricsLayoutMode,
-        MetricsSettings, MetricsVisualStyle, NotificationSettings, QuickControlButton,
-        QuickLaunchMode, QuickLaunchSettings, SpectrumColorMode, SpectrumSourceMode, SpectrumStyle,
-        SurfaceMode, TaskbarPlacementMode, TextAlignMode, TextLayoutMode, TimerSettings,
+        MetricsSettings, MetricsVisualStyle, NotificationSettings, PluginAccentOverride,
+        QuickControlButton, QuickLaunchMode, QuickLaunchSettings, SpectrumColorMode,
+        SpectrumSourceMode, SpectrumStyle, SurfaceMode, TaskbarPlacementMode, TextAlignMode,
+        TextLayoutMode, TimerSettings, TimerSizeTier,
     },
 };
 use af_skin::{
@@ -542,9 +543,16 @@ impl Preferences {
                     .find(|entry| entry.card_id == card_id)
             });
         let Some(placement) = placement else {
-            return self.resolve_independent_surface_skin(cover_pixels);
+            return if card_id == "timer_card" {
+                self.resolve_plugin_independent_skin(&self.timer.accent_override, cover_pixels)
+            } else {
+                self.resolve_independent_surface_skin(cover_pixels)
+            };
         };
-        if placement.theme_override.is_none() && placement.backdrop_override.is_none() {
+        if placement.theme_override.is_none()
+            && placement.backdrop_override.is_none()
+            && (card_id != "timer_card" || self.timer.accent_override.is_follow_global())
+        {
             return self.resolve_independent_surface_skin(cover_pixels);
         }
         let mut appearance = self.appearance.clone();
@@ -559,7 +567,50 @@ impl Preferences {
         if let Some(backdrop) = placement.backdrop_override {
             appearance.native_backdrop = backdrop;
         }
-        self.resolve_skin_for_appearance(&appearance, cover_pixels, None, None)
+        let accent_override = (card_id == "timer_card").then_some(&self.timer.accent_override);
+        self.resolve_skin_for_appearance_and_accent(
+            &appearance,
+            accent_override,
+            cover_pixels,
+            None,
+            None,
+        )
+    }
+
+    /// 解析插件独立顶层玻璃表面（如专属编辑浮卡、计时器桌面卡）皮肤：叠加插件独立强调色覆写，
+    /// 且严格不传入任务栏局部亮度采样。
+    pub fn resolve_plugin_independent_skin(
+        &self,
+        accent_override: &PluginAccentOverride,
+        cover_pixels: Option<&[u8]>,
+    ) -> Skin {
+        if accent_override.is_follow_global() {
+            return self.resolve_independent_surface_skin(cover_pixels);
+        }
+        self.resolve_skin_for_appearance_and_accent(
+            &self.appearance,
+            Some(accent_override),
+            cover_pixels,
+            None,
+            None,
+        )
+    }
+
+    /// 专用于嵌入式半透任务栏插件岛：叠加插件独立强调色覆写与任务栏局部采样亮度校准。
+    pub fn resolve_plugin_skin_with_taskbar_sample(
+        &self,
+        accent_override: &PluginAccentOverride,
+        cover_pixels: Option<&[u8]>,
+        light_override: Option<bool>,
+        bg_luminance: Option<f64>,
+    ) -> Skin {
+        self.resolve_skin_for_appearance_and_accent(
+            &self.appearance,
+            (!accent_override.is_follow_global()).then_some(accent_override),
+            cover_pixels,
+            light_override,
+            bg_luminance,
+        )
     }
 
     /// 同 `resolve_skin`，并允许在主题跟随系统时以任务栏真实采样明暗覆盖 `SystemUsesLightTheme`。
@@ -568,27 +619,19 @@ impl Preferences {
         cover_pixels: Option<&[u8]>,
         light_override: Option<bool>,
     ) -> Skin {
-        self.resolve_skin_for_appearance(&self.appearance, cover_pixels, light_override, None)
-    }
-
-    /// 专用于嵌入式半透任务栏：叠加局部采样明暗与连续相对亮度校准强调色和文字对比度。
-    pub fn resolve_skin_with_taskbar_sample(
-        &self,
-        cover_pixels: Option<&[u8]>,
-        light_override: Option<bool>,
-        bg_luminance: Option<f64>,
-    ) -> Skin {
-        self.resolve_skin_for_appearance(
+        self.resolve_skin_for_appearance_and_accent(
             &self.appearance,
+            None,
             cover_pixels,
             light_override,
-            bg_luminance,
+            None,
         )
     }
 
-    fn resolve_skin_for_appearance(
+    fn resolve_skin_for_appearance_and_accent(
         &self,
         appearance: &AppearanceSettings,
+        accent_override: Option<&PluginAccentOverride>,
         cover_pixels: Option<&[u8]>,
         light_override: Option<bool>,
         bg_luminance: Option<f64>,
@@ -616,13 +659,25 @@ impl Preferences {
         let mut skin = Skin::resolve(&appearance.theme, env).skin;
 
         if !skin.high_contrast {
-            let seed = match appearance.accent_source {
+            let (effective_source, effective_hex) = match accent_override {
+                Some(ov) => ov.resolve_source(
+                    appearance.accent_source,
+                    appearance.custom_accent_hex.as_deref(),
+                ),
+                None => (
+                    appearance.accent_source,
+                    appearance.custom_accent_hex.as_deref(),
+                ),
+            };
+            // 统一封面取色回退策略：无媒体、无封面或无法提取有效 HCT 主色时，平滑回退至 Windows DWM 系统强调色。
+            let seed = match effective_source {
                 AccentSource::System => env.system_accent,
-                AccentSource::FromCover => cover_pixels.and_then(Self::dominant_cover_seed),
-                AccentSource::Custom => appearance
-                    .custom_accent_hex
-                    .as_deref()
-                    .and_then(|hex| parse_hex_rgba(hex).ok()),
+                AccentSource::FromCover => cover_pixels
+                    .and_then(Self::dominant_cover_seed)
+                    .or(env.system_accent),
+                AccentSource::Custom => effective_hex
+                    .and_then(|hex| parse_hex_rgba(hex).ok())
+                    .or(env.system_accent),
             };
             if let Some(seed) = seed {
                 let lum_opt = if follows_system { bg_luminance } else { None };
@@ -985,6 +1040,7 @@ pub(in crate::native) struct MediaBarQuickPatch {
     pub bottom_progress_bar: Option<bool>,
     pub accent_source: Option<AccentSource>,
     pub custom_accent_hex: Option<Option<String>>,
+    pub accent_override: Option<PluginAccentOverride>,
     pub icon_pack: Option<String>,
     pub button_icon_size_dip: Option<u8>,
     pub font_family: Option<Option<String>>,
@@ -1069,6 +1125,7 @@ impl MediaBarQuickPatch {
             bottom_progress_bar,
             accent_source,
             custom_accent_hex,
+            accent_override,
             icon_pack,
             button_icon_size_dip,
             font_family,
@@ -1181,6 +1238,13 @@ impl MediaBarQuickPatch {
             media_bar.cover_hover => self.cover_hover,
             media_bar.tooltip_enabled => self.tooltip_enabled,
         );
+        if let Some(ov) = &self.accent_override
+            && is_valid_accent_override(ov)
+            && media_bar.accent_override != *ov
+        {
+            media_bar.accent_override = ov.clone();
+            mb_dirty = true;
+        }
         if self.auto_width_min_dip.is_some() || self.auto_width_max_dip.is_some() {
             let mut next_min = self
                 .auto_width_min_dip
@@ -1302,6 +1366,7 @@ pub(in crate::native) struct MetricsQuickPatch {
     pub style: Option<MetricsVisualStyle>,
     pub cycle_interval_secs: Option<u8>,
     pub enabled_metrics: Option<Vec<MetricKind>>,
+    pub accent_override: Option<PluginAccentOverride>,
 }
 
 impl MetricsQuickPatch {
@@ -1316,7 +1381,8 @@ impl MetricsQuickPatch {
             mode,
             style,
             cycle_interval_secs,
-            enabled_metrics
+            enabled_metrics,
+            accent_override,
         );
     }
 
@@ -1341,6 +1407,13 @@ impl MetricsQuickPatch {
                 dirty = true;
             }
         }
+        if let Some(ov) = &self.accent_override
+            && is_valid_accent_override(ov)
+            && metrics.accent_override != *ov
+        {
+            metrics.accent_override = ov.clone();
+            dirty = true;
+        }
         dirty
     }
 }
@@ -1348,12 +1421,14 @@ impl MetricsQuickPatch {
 /// 计时器内联编辑栏高频快捷补丁。
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::native) struct TimerQuickPatch {
+    pub size_tier: Option<TimerSizeTier>,
     pub focus_minutes: Option<u16>,
     pub short_break_minutes: Option<u16>,
     pub long_break_minutes: Option<u16>,
     pub auto_advance: Option<bool>,
     pub notify_on_complete: Option<bool>,
     pub show_desktop_card: Option<bool>,
+    pub accent_override: Option<PluginAccentOverride>,
 }
 
 impl TimerQuickPatch {
@@ -1365,18 +1440,21 @@ impl TimerQuickPatch {
         merge_opts!(
             self,
             other,
+            size_tier,
             focus_minutes,
             short_break_minutes,
             long_break_minutes,
             auto_advance,
             notify_on_complete,
             show_desktop_card,
+            accent_override,
         );
     }
 
     pub(in crate::native) fn apply_to(&self, timer: &mut TimerSettings) -> bool {
         let mut dirty = false;
         apply_fields!(dirty;
+            timer.size_tier => self.size_tier,
             timer.focus_minutes => self.focus_minutes.map(|v| v.clamp(1, 120)),
             timer.short_break_minutes => self.short_break_minutes.map(|v| v.clamp(1, 60)),
             timer.long_break_minutes => self.long_break_minutes.map(|v| v.clamp(1, 90)),
@@ -1384,7 +1462,21 @@ impl TimerQuickPatch {
             timer.notify_on_complete => self.notify_on_complete,
             timer.show_desktop_card => self.show_desktop_card,
         );
+        if let Some(ov) = &self.accent_override
+            && is_valid_accent_override(ov)
+            && timer.accent_override != *ov
+        {
+            timer.accent_override = ov.clone();
+            dirty = true;
+        }
         dirty
+    }
+}
+
+fn is_valid_accent_override(ov: &PluginAccentOverride) -> bool {
+    match ov {
+        PluginAccentOverride::Custom { hex } => parse_hex_rgba(hex).is_ok(),
+        _ => true,
     }
 }
 
@@ -1610,7 +1702,12 @@ impl Preferences {
         if active_islands.is_empty() {
             return Vec::new();
         }
+        const ISLAND_CHROME_PAD_DIP: f64 = 12.0; // presentation::views 4*2 + controls::Frame 2*2
         let has_main_id = active_islands.iter().any(|island| island.id == "main");
+        let sizing_skin = active_islands
+            .iter()
+            .any(|island| island.size_species() == af_components::IslandSizeSpecies::FixedStructure)
+            .then(|| self.resolve_skin(None));
         active_islands
             .iter()
             .enumerate()
@@ -1621,21 +1718,52 @@ impl Preferences {
                     index == 0
                 };
                 let is_real_main = is_main && position.id == "main";
-                let visible_only_plugin_widget =
-                    position.blocks.iter().filter(|b| b.visible).all(|block| {
-                        matches!(
-                            block.unit,
-                            af_components::Unit::Timer | af_components::Unit::Metrics
-                        )
-                    });
-                let preferred = f64::from(position.width_dip().max(u32::from(STEP_DIP)));
-                let min_dip = if is_real_main && !visible_only_plugin_widget {
-                    104.0_f64.min(preferred)
-                } else if visible_only_plugin_widget {
-                    40.0_f64.min(preferred)
-                } else {
-                    f64::from(STEP_DIP).min(preferred)
-                };
+                let is_fixed_species =
+                    position.size_species() == af_components::IslandSizeSpecies::FixedStructure;
+                let (preferred, min_dip) =
+                    if is_fixed_species && let Some(skin) = sizing_skin.as_ref() {
+                        let mut pref_sum = 0.0_f64;
+                        let mut fixed_count = 0usize;
+                        for block in position.blocks.iter().filter(|b| b.visible) {
+                            match block.unit {
+                                af_components::Unit::Metrics => {
+                                    let (p, _) = af_widgets::MetricsView::preferred_width_dip(
+                                        self.metrics.enabled_metrics.len().max(1),
+                                        super::render::map_metrics_layout(self.metrics.mode),
+                                        super::render::map_metrics_style(self.metrics.style),
+                                        skin,
+                                    );
+                                    pref_sum += f64::from(p);
+                                    fixed_count += 1;
+                                }
+                                af_components::Unit::Timer => {
+                                    let (p, _) =
+                                        af_widgets::TaskbarTimerView::preferred_width_dip_for_tier(
+                                            self.timer.size_tier,
+                                            5,
+                                            skin,
+                                        );
+                                    pref_sum += f64::from(p);
+                                    fixed_count += 1;
+                                }
+                                _ => {}
+                            }
+                        }
+                        let inter_gap = 3.0 * fixed_count.saturating_sub(1) as f64;
+                        let pref = (pref_sum + inter_gap + ISLAND_CHROME_PAD_DIP)
+                            .round()
+                            .max(f64::from(STEP_DIP));
+                        let min = 40.0_f64.min(pref);
+                        (pref, min)
+                    } else {
+                        let pref = f64::from(position.width_dip().max(u32::from(STEP_DIP)));
+                        let min = if is_real_main {
+                            104.0_f64.min(pref)
+                        } else {
+                            f64::from(STEP_DIP).min(pref)
+                        };
+                        (pref, min)
+                    };
                 let (anchor, edge_align, offset_dip) = if is_real_main {
                     self.resolve_main_placement(layout.edited, position, probe, min_dip, last_side)
                 } else {
@@ -3603,5 +3731,123 @@ mod tests {
         assert!(prefs.timer.auto_advance);
         assert!(!prefs.timer.notify_on_complete);
         assert!(!prefs.timer.show_desktop_card);
+    }
+
+    #[test]
+    fn from_cover_falls_back_to_dwm_system_accent_and_three_islands_override_independently() {
+        let mut prefs = Preferences::default();
+        prefs.appearance.theme = af_skin::BuiltinSkinId::DarkFrosted.as_str().into();
+        prefs.appearance.accent_source = AccentSource::FromCover;
+        let dwm_sys = [0xD9, 0x77, 0x06, 255]; // 琥珀色系统强调色
+        prefs.system_accent = Some(dwm_sys);
+
+        let sys_expected = {
+            let mut p = prefs.clone();
+            p.appearance.accent_source = AccentSource::System;
+            p.resolve_skin(None)
+        };
+        // 1) 无媒体/无封面时 FromCover 平滑回退至 DWM 系统强调色。
+        let no_cover = prefs.resolve_skin(None);
+        assert_eq!(no_cover.colors.primary, sys_expected.colors.primary);
+
+        // 2) 纯灰无彩度封面（无法提取有效 HCT 主色）同样回退至 DWM 系统强调色。
+        let gray_cover = [128u8, 128, 128, 255].repeat(16);
+        let unextractable = prefs.resolve_skin(Some(&gray_cover));
+        assert_eq!(unextractable.colors.primary, sys_expected.colors.primary);
+
+        // 3) 三岛独立覆写互不干扰：媒体栏跟随封面，性能监控自定义绿，计时器自定义玫红。
+        let vivid_cover = [0x25u8, 0x63, 0xEB, 255].repeat(16);
+        prefs.media_bar.accent_override = PluginAccentOverride::FromCover;
+        prefs.metrics.accent_override = PluginAccentOverride::Custom {
+            hex: "#059669".into(),
+        };
+        prefs.timer.accent_override = PluginAccentOverride::Custom {
+            hex: "#E11D48".into(),
+        };
+        let media_skin = prefs.resolve_plugin_skin_with_taskbar_sample(
+            &prefs.media_bar.accent_override,
+            Some(&vivid_cover),
+            None,
+            None,
+        );
+        let metrics_skin = prefs.resolve_plugin_skin_with_taskbar_sample(
+            &prefs.metrics.accent_override,
+            Some(&vivid_cover),
+            None,
+            None,
+        );
+        let timer_skin = prefs.resolve_plugin_skin_with_taskbar_sample(
+            &prefs.timer.accent_override,
+            Some(&vivid_cover),
+            None,
+            None,
+        );
+        assert_ne!(media_skin.colors.primary, metrics_skin.colors.primary);
+        assert_ne!(media_skin.colors.primary, timer_skin.colors.primary);
+        assert_ne!(metrics_skin.colors.primary, timer_skin.colors.primary);
+        // 性能监控若也设 FromCover 但无封面，回退至系统强调色。
+        let metrics_fallback = prefs.resolve_plugin_skin_with_taskbar_sample(
+            &PluginAccentOverride::FromCover,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(metrics_fallback.colors.primary, sys_expected.colors.primary);
+    }
+
+    #[test]
+    fn species_b_islands_lock_exact_snug_widths_and_hide_resize_handles() {
+        let mut prefs = Preferences::default();
+        prefs.metrics.enabled = true;
+        prefs.metrics.show_in_taskbar = true;
+        prefs.metrics.mode = MetricsLayoutMode::Cycle;
+        prefs.metrics.style = MetricsVisualStyle::Compact;
+        prefs.metrics.enabled_metrics = vec![MetricKind::Cpu, MetricKind::Memory, MetricKind::Gpu];
+        prefs.timer.enabled = true;
+        prefs.timer.show_in_taskbar = true;
+        prefs.timer.size_tier = TimerSizeTier::Compact;
+        for id in ["metrics", "timer"] {
+            if let Some(m) = builtin_catalog().into_iter().find(|m| m.id == id) {
+                prefs.plugins.set_state(&m, true, true);
+            }
+        }
+
+        let islands_s = prefs.taskbar_islands("primary");
+        let timer_s = islands_s.iter().find(|i| i.id == "timer").expect("timer");
+        let metrics_cycle = islands_s
+            .iter()
+            .find(|i| i.id == "metrics")
+            .expect("metrics");
+        assert!(af_components::is_fixed_structure_members(&timer_s.members));
+        assert!(af_components::is_fixed_structure_members(
+            &metrics_cycle.members
+        ));
+        assert!(!af_components::is_fixed_structure_members(
+            &islands_s[0].members
+        ));
+
+        // 计时器 S 挡严格窄于 M 挡。
+        prefs.timer.size_tier = TimerSizeTier::Standard;
+        let islands_m = prefs.taskbar_islands("primary");
+        let timer_m = islands_m.iter().find(|i| i.id == "timer").expect("timer");
+        assert!(timer_s.preferred_dip < timer_m.preferred_dip);
+
+        // 性能监控并列(3项)严格宽于轮播(1项)，且环形仪表宽于极简紧凑。
+        prefs.metrics.mode = MetricsLayoutMode::Split;
+        let islands_split = prefs.taskbar_islands("primary");
+        let metrics_split = islands_split
+            .iter()
+            .find(|i| i.id == "metrics")
+            .expect("metrics");
+        assert!(metrics_split.preferred_dip > metrics_cycle.preferred_dip * 2.0);
+
+        prefs.metrics.mode = MetricsLayoutMode::Cycle;
+        prefs.metrics.style = MetricsVisualStyle::Ring;
+        let islands_ring = prefs.taskbar_islands("primary");
+        let metrics_ring = islands_ring
+            .iter()
+            .find(|i| i.id == "metrics")
+            .expect("metrics");
+        assert!(metrics_ring.preferred_dip > metrics_cycle.preferred_dip);
     }
 }

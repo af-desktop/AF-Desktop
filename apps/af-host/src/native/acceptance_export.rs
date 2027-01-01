@@ -5220,6 +5220,8 @@ fn render_bar_image_with_timer(
     let marquee = MarqueeState::new();
     let state = MediaRenderState {
         skin: params.skin,
+        metrics_skin: None,
+        timer_skin: None,
         prefs: params.prefs,
         lyric_view: lyric_view.as_ref(),
         quick_launch: params.quick_launch.map(|ql| QuickLaunchRender {

@@ -100,6 +100,8 @@ pub(in crate::native) struct QuickLaunchRender<'a> {
 
 pub(in crate::native) struct MediaRenderState<'a> {
     pub skin: &'a Skin,
+    pub metrics_skin: Option<&'a Skin>,
+    pub timer_skin: Option<&'a Skin>,
     pub prefs: &'a Preferences,
     pub lyric_view: Option<&'a LyricView>,
     pub quick_launch: Option<QuickLaunchRender<'a>>,
@@ -161,6 +163,7 @@ struct IslandDrawOptions<'a> {
     standalone_widget: bool,
     is_hovered_island: bool,
     draw_edit_outline: bool,
+    show_resize_handles: bool,
     edit_visual: Option<&'a EditVisualState>,
     block_offsets: BlockVisualOffsets,
 }
@@ -427,15 +430,16 @@ impl Draw {
                     .map(|snapshot| resolve_timer_display(snapshot, state.timer_now_unix_ms))
             })
             .flatten();
+        let timer_skin = state.timer_skin.unwrap_or(skin);
         let timer_icon_img = timer_display.as_ref().and_then(|display| {
-            let px = (skin.controls.secondary_icon_dip() * scale)
+            let px = (timer_skin.controls.secondary_icon_dip() * scale)
                 .round()
                 .clamp(12.0, 64.0) as u32;
             gpu.rasterize_icon(
-                skin.icon_pack,
+                timer_skin.icon_pack,
                 display.icon,
                 px,
-                timer_status_color(display, skin),
+                timer_status_color(display, timer_skin),
             )
         });
 
@@ -497,14 +501,21 @@ impl Draw {
 
         if let (Some(visible), Some(res)) = (main, main_res.as_ref()) {
             let (draw_edit_outline, edit_visual) = edit_opts_for("main", visible);
+            let main_is_fixed_only = visible.frame.cover.is_none()
+                && visible.frame.text.is_none()
+                && visible.frame.lyrics.is_none()
+                && visible.frame.spectrum.is_none()
+                && visible.frame.buttons.is_empty()
+                && (visible.frame.metrics.is_some() || visible.frame.timer.is_some());
             draw_island_into_frame(
                 &mut canvas,
                 visible,
                 state,
                 IslandDrawOptions {
-                    standalone_widget: false,
+                    standalone_widget: main_is_fixed_only,
                     is_hovered_island: hovered_island_id == Some("main"),
                     draw_edit_outline,
+                    show_resize_handles: !main_is_fixed_only,
                     edit_visual,
                     block_offsets,
                 },
@@ -531,6 +542,8 @@ impl Draw {
                     .buttons
                     .iter()
                     .any(|b| b.icon == Icon::QuickLaunch);
+            let is_fixed_species = !is_media_detached
+                && (visible.frame.metrics.is_some() || visible.frame.timer.is_some());
             let (draw_edit_outline, edit_visual) = edit_opts_for(id.as_str(), visible);
             draw_island_into_frame(
                 &mut canvas,
@@ -540,6 +553,7 @@ impl Draw {
                     standalone_widget: !is_media_detached,
                     is_hovered_island: hovered_island_id == Some(id.as_str()),
                     draw_edit_outline,
+                    show_resize_handles: !is_fixed_species,
                     edit_visual,
                     block_offsets: BlockVisualOffsets::default(),
                 },
@@ -803,6 +817,7 @@ fn build_media_frame<'a>(
             standalone_widget: false,
             is_hovered_island: true,
             draw_edit_outline: state.edit_mode,
+            show_resize_handles: true,
             edit_visual: state.edit_visual,
             block_offsets: BlockVisualOffsets::default(),
         },
@@ -1150,21 +1165,23 @@ fn draw_island_into_frame<'a>(
         if let Some(metrics_px) = visible.frame.metrics
             && !state.metrics.is_empty()
         {
+            let m_skin = state.metrics_skin.unwrap_or(skin);
             let rect = to_fg_dip(offset_rect(metrics_px, opts.block_offsets.metrics));
             if hover_t > 0.001 && eff_hovered_zone == HitZone::Metrics {
-                draw_hover_block_plate(fg, rect, skin.radius.md_dip, hover_t, false, skin);
+                draw_hover_block_plate(fg, rect, m_skin.radius.md_dip, hover_t, false, m_skin);
             }
             MetricsView::new(rect, state.metrics)
                 .layout_mode(map_metrics_layout(prefs.metrics.mode))
                 .style(map_metrics_style(prefs.metrics.style))
                 .active_index(state.metric_cycle_index)
-                .draw(fg, skin);
+                .draw(fg, m_skin);
             fg.clip(Some(body));
         }
 
         if let Some(timer_px) = visible.frame.timer
             && let Some(display) = timer_display
         {
+            let t_skin = state.timer_skin.unwrap_or(skin);
             let rect = to_fg_dip(offset_rect(timer_px, opts.block_offsets.timer));
             let ctrl_state = if !state.edit_mode && eff_hovered_zone == HitZone::Timer {
                 af_skin::ControlState::Hover
@@ -1173,9 +1190,10 @@ fn draw_island_into_frame<'a>(
             };
             TaskbarTimerView::new(rect, display)
                 .state(ctrl_state)
+                .tier(prefs.timer.size_tier)
                 .icon_image(timer_icon)
                 .vertical(visible.frame.vertical)
-                .draw(fg, skin);
+                .draw(fg, t_skin);
             fg.clip(Some(body));
         }
 
@@ -1316,8 +1334,23 @@ fn draw_island_into_frame<'a>(
     }
 
     if opts.draw_edit_outline {
+        let outline_skin = if opts.standalone_widget && visible.frame.metrics.is_some() {
+            state.metrics_skin.unwrap_or(skin)
+        } else if opts.standalone_widget && visible.frame.timer.is_some() {
+            state.timer_skin.unwrap_or(skin)
+        } else {
+            skin
+        };
         canvas.clip(None);
-        draw_edit_indicator(canvas, body, body_radius, scale, opts.edit_visual, skin);
+        draw_edit_indicator(
+            canvas,
+            body,
+            body_radius,
+            scale,
+            opts.show_resize_handles,
+            opts.edit_visual,
+            outline_skin,
+        );
     }
 
     canvas.clip(None);
@@ -2127,6 +2160,7 @@ fn draw_edit_indicator(
     body: DipRect,
     body_radius: f32,
     scale: f32,
+    show_resize_handles: bool,
     edit_visual: Option<&EditVisualState>,
     skin: &Skin,
 ) {
@@ -2175,52 +2209,54 @@ fn draw_edit_indicator(
         );
     }
 
-    // 两侧胶囊调宽把手（竖向任务栏置于顶/底内沿）。
+    // 两侧胶囊调宽把手（仅物种 A 可拉宽岛绘制；物种 B 固定结构岛隐藏左右无极拉宽把手）。
     let vertical = body.h > body.w;
-    let (start_rect, end_rect, pill_radius) = if vertical {
-        let pill_h = 3.0_f32.min(body.h * 0.08);
-        let pill_w = (body.w * 0.48).clamp(8.0, 22.0).min(body.w);
-        let pill_x = body.x + (body.w - pill_w) * 0.5;
-        (
-            DipRect::new(pill_x, body.y + 2.5, pill_w, pill_h),
-            DipRect::new(pill_x, body.y + body.h - pill_h - 2.5, pill_w, pill_h),
-            pill_h * 0.5,
-        )
-    } else {
-        let pill_w = 3.0_f32.min(body.w * 0.08);
-        let pill_h = (body.h * 0.48).clamp(8.0, 22.0).min(body.h);
-        let pill_y = body.y + (body.h - pill_h) * 0.5;
-        (
-            DipRect::new(body.x + 2.5, pill_y, pill_w, pill_h),
-            DipRect::new(body.x + body.w - pill_w - 2.5, pill_y, pill_w, pill_h),
-            pill_w * 0.5,
-        )
-    };
-    for (edge, rect) in [(EditEdge::Left, start_rect), (EditEdge::Right, end_rect)] {
-        if rect.w <= 0.0 || rect.h <= 0.0 {
-            continue;
-        }
-        if !skin.high_contrast {
-            let halo = DipRect::new(rect.x - 0.5, rect.y - 0.5, rect.w + 1.0, rect.h + 1.0);
-            canvas.quad(
-                halo,
-                pill_radius + 0.5,
-                Paint::Solid(with_alpha(skin.colors.background, 96)),
-            );
-        }
-        let color = if active_edge == Some(edge) {
-            if invalid {
-                skin.colors.danger
-            } else {
-                skin.colors.accent
-            }
+    if show_resize_handles {
+        let (start_rect, end_rect, pill_radius) = if vertical {
+            let pill_h = 3.0_f32.min(body.h * 0.08);
+            let pill_w = (body.w * 0.48).clamp(8.0, 22.0).min(body.w);
+            let pill_x = body.x + (body.w - pill_w) * 0.5;
+            (
+                DipRect::new(pill_x, body.y + 2.5, pill_w, pill_h),
+                DipRect::new(pill_x, body.y + body.h - pill_h - 2.5, pill_w, pill_h),
+                pill_h * 0.5,
+            )
         } else {
-            with_alpha(
-                skin.colors.foreground,
-                if skin.high_contrast { 255 } else { 170 },
+            let pill_w = 3.0_f32.min(body.w * 0.08);
+            let pill_h = (body.h * 0.48).clamp(8.0, 22.0).min(body.h);
+            let pill_y = body.y + (body.h - pill_h) * 0.5;
+            (
+                DipRect::new(body.x + 2.5, pill_y, pill_w, pill_h),
+                DipRect::new(body.x + body.w - pill_w - 2.5, pill_y, pill_w, pill_h),
+                pill_w * 0.5,
             )
         };
-        canvas.quad(rect, pill_radius, Paint::Solid(color));
+        for (edge, rect) in [(EditEdge::Left, start_rect), (EditEdge::Right, end_rect)] {
+            if rect.w <= 0.0 || rect.h <= 0.0 {
+                continue;
+            }
+            if !skin.high_contrast {
+                let halo = DipRect::new(rect.x - 0.5, rect.y - 0.5, rect.w + 1.0, rect.h + 1.0);
+                canvas.quad(
+                    halo,
+                    pill_radius + 0.5,
+                    Paint::Solid(with_alpha(skin.colors.background, 96)),
+                );
+            }
+            let color = if active_edge == Some(edge) {
+                if invalid {
+                    skin.colors.danger
+                } else {
+                    skin.colors.accent
+                }
+            } else {
+                with_alpha(
+                    skin.colors.foreground,
+                    if skin.high_contrast { 255 } else { 170 },
+                )
+            };
+            canvas.quad(rect, pill_radius, Paint::Solid(color));
+        }
     }
 
     // 组件重排插入指示线与两端端帽（HUD 文案由 edit_toolbar/ 承担，此处不画气泡）。
