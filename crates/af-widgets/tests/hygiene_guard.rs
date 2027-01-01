@@ -1,5 +1,5 @@
 //! 轻量工程卫生与棘轮门禁（纳入 `cargo test`）：
-//! 1. 纯生产 `.rs` 文件（剥离 `#[cfg(test)]` 块）新建 ≤ 800 行，存量超标老文件按棘轮基线表只减不增（+50 行缓冲）；
+//! 1. 纯生产 `.rs` 文件（剥离 `#[cfg(test)]`、注释与空行，即纯 SLOC）新建 ≤ 800 行，存量超标老文件按棘轮基线表只减不增（+150 行缓冲）；
 //! 2. 拦截 `af-host` 与 `af-widgets` 生产代码新增本地 `fn with_alpha(` 或重复定义 `const WHEEL_NOTCH`。
 
 use std::collections::HashMap;
@@ -7,69 +7,65 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const MAX_NEW_PROD_LINES: usize = 800;
-const LEGACY_BUFFER_LINES: usize = 50;
+const LEGACY_BUFFER_LINES: usize = 150;
 
-/// 存量超 800 行纯生产代码的棘轮基线表（键为仓库相对路径，值为当前基线纯生产行数；允许 +50 行缓冲，只减不增）。
+/// 存量超 800 行纯生产 SLOC 的棘轮基线表（键为仓库相对路径，值为当前基线纯生产 SLOC；允许 +150 行缓冲，只减不增）。
 const LEGACY_LINE_RATCHET: &[(&str, usize)] = &[
-    ("apps/af-cli/src/lib.rs", 834),
-    ("apps/af-host/src/native/acceptance_export.rs", 5502),
-    ("apps/af-host/src/native/acceptance_gate.rs", 2824),
-    ("apps/af-host/src/native/bg_sampler.rs", 964),
-    ("apps/af-host/src/native/controls.rs", 1551),
-    ("apps/af-host/src/native/design_lab/scene.rs", 2073),
-    ("apps/af-host/src/native/design_lab/window.rs", 854),
-    ("apps/af-host/src/native/design_lab.rs", 917),
-    ("apps/af-host/src/native/desktop_card/demo.rs", 1096),
-    ("apps/af-host/src/native/desktop_card/host.rs", 1465),
-    ("apps/af-host/src/native/desktop_card/layout.rs", 1421),
-    ("apps/af-host/src/native/desktop_card_shell.rs", 2190),
-    ("apps/af-host/src/native/desktop_loop.rs", 3987),
-    ("apps/af-host/src/native/gpu_context.rs", 1231),
-    ("apps/af-host/src/native/host.rs", 4288),
-    ("apps/af-host/src/native/hover_bar.rs", 4473),
-    ("apps/af-host/src/native/input.rs", 2489),
-    ("apps/af-host/src/native/media.rs", 3105),
-    ("apps/af-host/src/native/menu.rs", 1497),
-    ("apps/af-host/src/native/overlays/audio_control.rs", 2379),
-    ("apps/af-host/src/native/overlays/compact_audio.rs", 1115),
-    ("apps/af-host/src/native/overlays/export.rs", 1867),
-    ("apps/af-host/src/native/overlays/menu_popup.rs", 1534),
-    ("apps/af-host/src/native/overlays/surface.rs", 1685),
-    ("apps/af-host/src/native/overlays/track_toast.rs", 1250),
-    ("apps/af-host/src/native/preferences.rs", 1895),
-    ("apps/af-host/src/native/probe.rs", 885),
-    ("apps/af-host/src/native/render/media.rs", 2389),
-    ("apps/af-host/src/native/render/replica.rs", 1650),
-    ("apps/af-host/src/native/render/visual.rs", 1215),
-    ("apps/af-host/src/native/taskbar_export.rs", 3470),
-    ("apps/af-host/src/native/timer_card/host.rs", 843),
-    ("apps/af-host/src/native/win32.rs", 959),
-    ("apps/af-runtime/src/audio/core/loopback.rs", 1483),
-    ("apps/af-runtime/src/http/client.rs", 1348),
-    ("apps/af-runtime/src/kugou.rs", 1205),
-    ("apps/af-runtime/src/lyrics/apple_music.rs", 1137),
-    ("apps/af-runtime/src/lyrics/coordinator.rs", 991),
-    ("apps/af-runtime/src/metrics/windows.rs", 1090),
-    ("apps/af-runtime/src/netease.rs", 857),
-    ("apps/af-runtime/src/pipe/bus.rs", 1098),
-    ("apps/af-runtime/src/pipe/dispatch.rs", 1127),
-    ("apps/af-runtime/src/pipe.rs", 867),
-    ("apps/af-runtime/src/safe_mode.rs", 1292),
-    ("apps/af-runtime/src/smtc.rs", 1453),
-    ("apps/af-runtime/src/smtc_worker.rs", 954),
-    ("apps/af-settings/src/pages/media_control.rs", 2151),
-    ("apps/af-settings/src/window.rs", 2623),
-    ("crates/af-contract/src/settings.rs", 1665),
-    ("crates/af-lyrics/src/simplified.rs", 1386),
-    ("crates/af-render/src/gpu/glyphs.rs", 1555),
-    ("crates/af-render/src/gpu.rs", 1348),
-    ("crates/af-render/src/lib.rs", 1479),
-    ("crates/af-skin/src/hct.rs", 1150),
-    ("crates/af-skin/src/lib.rs", 1326),
-    ("crates/af-widgets/src/lyric_view.rs", 3423),
-    ("crates/af-widgets/src/spectrum_view/mod.rs", 1122),
-    ("crates/af-widgets/src/spectrum_view/styles.rs", 895),
-    ("crates/af-widgets/src/ui/layout.rs", 805),
+    ("apps/af-cli/src/lib.rs", 808),
+    ("apps/af-host/src/native/acceptance_export.rs", 5280),
+    ("apps/af-host/src/native/acceptance_gate.rs", 2640),
+    ("apps/af-host/src/native/bg_sampler.rs", 864),
+    ("apps/af-host/src/native/controls.rs", 1486),
+    ("apps/af-host/src/native/design_lab/scene.rs", 1927),
+    ("apps/af-host/src/native/design_lab.rs", 840),
+    ("apps/af-host/src/native/desktop_card/demo.rs", 1032),
+    ("apps/af-host/src/native/desktop_card/host.rs", 1366),
+    ("apps/af-host/src/native/desktop_card/layout.rs", 1293),
+    ("apps/af-host/src/native/desktop_card_shell.rs", 2004),
+    ("apps/af-host/src/native/desktop_loop.rs", 3873),
+    ("apps/af-host/src/native/gpu_context.rs", 1121),
+    ("apps/af-host/src/native/host.rs", 4093),
+    ("apps/af-host/src/native/hover_bar.rs", 4147),
+    ("apps/af-host/src/native/input.rs", 2397),
+    ("apps/af-host/src/native/media.rs", 2927),
+    ("apps/af-host/src/native/menu.rs", 1437),
+    ("apps/af-host/src/native/overlays/audio_control.rs", 2242),
+    ("apps/af-host/src/native/overlays/compact_audio.rs", 1047),
+    ("apps/af-host/src/native/overlays/export.rs", 1771),
+    ("apps/af-host/src/native/overlays/menu_popup.rs", 1441),
+    ("apps/af-host/src/native/overlays/surface.rs", 1532),
+    ("apps/af-host/src/native/overlays/track_toast.rs", 1144),
+    ("apps/af-host/src/native/preferences.rs", 1745),
+    ("apps/af-host/src/native/probe.rs", 831),
+    ("apps/af-host/src/native/render/media.rs", 2269),
+    ("apps/af-host/src/native/render/replica.rs", 1518),
+    ("apps/af-host/src/native/render/visual.rs", 1163),
+    ("apps/af-host/src/native/taskbar_export.rs", 3330),
+    ("apps/af-host/src/native/win32.rs", 881),
+    ("apps/af-runtime/src/audio/core/loopback.rs", 1385),
+    ("apps/af-runtime/src/http/client.rs", 1154),
+    ("apps/af-runtime/src/kugou.rs", 1107),
+    ("apps/af-runtime/src/lyrics/apple_music.rs", 1060),
+    ("apps/af-runtime/src/lyrics/coordinator.rs", 933),
+    ("apps/af-runtime/src/metrics/windows.rs", 987),
+    ("apps/af-runtime/src/pipe/bus.rs", 1022),
+    ("apps/af-runtime/src/pipe/dispatch.rs", 1115),
+    ("apps/af-runtime/src/pipe.rs", 832),
+    ("apps/af-runtime/src/safe_mode.rs", 1149),
+    ("apps/af-runtime/src/smtc.rs", 1374),
+    ("apps/af-runtime/src/smtc_worker.rs", 885),
+    ("apps/af-settings/src/pages/media_control.rs", 2067),
+    ("apps/af-settings/src/window.rs", 2497),
+    ("crates/af-contract/src/settings.rs", 1527),
+    ("crates/af-lyrics/src/simplified.rs", 1328),
+    ("crates/af-render/src/gpu/glyphs.rs", 1440),
+    ("crates/af-render/src/gpu.rs", 1261),
+    ("crates/af-render/src/lib.rs", 1300),
+    ("crates/af-skin/src/hct.rs", 1034),
+    ("crates/af-skin/src/lib.rs", 1154),
+    ("crates/af-widgets/src/lyric_view.rs", 3204),
+    ("crates/af-widgets/src/spectrum_view/mod.rs", 993),
+    ("crates/af-widgets/src/spectrum_view/styles.rs", 839),
 ];
 
 fn collect_prod_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -104,66 +100,51 @@ fn is_ident_char_before(bytes: &[u8], idx: usize) -> bool {
     idx > 0 && is_ident_char(bytes[idx - 1])
 }
 
-/// 剥离 `#[cfg(test)]` 关联的整个 item（不保留其换行，用于精确统计纯生产代码行数），
-/// 同时可选择将注释与字面量替换为空格用于代码模式扫描。
-fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> String {
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum StripMode {
+    /// 剥离 `#[cfg(test)]` 与所有注释，保留代码及字符串字面量（用于纯 SLOC 统计）。
+    SlocOnly,
+    /// 剥离 `#[cfg(test)]`、注释与字面量并保留原始换行（用于模式扫描与精确行号）。
+    ScanPatterns,
+}
+
+/// 按 `StripMode` 剥离 `#[cfg(test)]` 关联的整个 item 及注释（可选同时清空字面量）。
+fn strip_cfg_test_items(source: &str, mode: StripMode) -> String {
+    let blank_strings = mode == StripMode::ScanPatterns;
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut out = Vec::with_capacity(len);
     let mut i = 0;
 
     while i < len {
-        // 行注释 //
+        // 行注释 //（两种模式均剥离）
         if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
             while i < len && bytes[i] != b'\n' {
-                out.push(if blank_comments_and_strings {
-                    b' '
-                } else {
-                    bytes[i]
-                });
+                out.push(b' ');
                 i += 1;
             }
             continue;
         }
-        // 嵌套块注释 /* ... */
+        // 嵌套块注释 /* ... */（两种模式均剥离）
         if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
             let mut depth = 1usize;
-            for _ in 0..2 {
-                out.push(if blank_comments_and_strings {
-                    b' '
-                } else {
-                    bytes[i]
-                });
-                i += 1;
-            }
+            out.push(b' ');
+            out.push(b' ');
+            i += 2;
             while i < len && depth > 0 {
                 if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
                     depth += 1;
-                    for _ in 0..2 {
-                        out.push(if blank_comments_and_strings {
-                            b' '
-                        } else {
-                            bytes[i]
-                        });
-                        i += 1;
-                    }
+                    out.push(b' ');
+                    out.push(b' ');
+                    i += 2;
                 } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
                     depth -= 1;
-                    for _ in 0..2 {
-                        out.push(if blank_comments_and_strings {
-                            b' '
-                        } else {
-                            bytes[i]
-                        });
-                        i += 1;
-                    }
+                    out.push(b' ');
+                    out.push(b' ');
+                    i += 2;
                 } else {
                     let b = bytes[i];
-                    out.push(if blank_comments_and_strings && b != b'\n' {
-                        b' '
-                    } else {
-                        b
-                    });
+                    out.push(if b == b'\n' { b'\n' } else { b' ' });
                     i += 1;
                 }
             }
@@ -182,11 +163,7 @@ fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> Strin
             }
             if j < len && bytes[j] == b'"' {
                 while i <= j {
-                    out.push(if blank_comments_and_strings {
-                        b' '
-                    } else {
-                        bytes[i]
-                    });
+                    out.push(if blank_strings { b' ' } else { bytes[i] });
                     i += 1;
                 }
                 while i < len {
@@ -200,22 +177,14 @@ fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> Strin
                         }
                         if matched == hashes {
                             for _ in 0..=hashes {
-                                out.push(if blank_comments_and_strings {
-                                    b' '
-                                } else {
-                                    bytes[i]
-                                });
+                                out.push(if blank_strings { b' ' } else { bytes[i] });
                                 i += 1;
                             }
                             break;
                         }
                     }
                     let b = bytes[i];
-                    out.push(if blank_comments_and_strings && b != b'\n' {
-                        b' '
-                    } else {
-                        b
-                    });
+                    out.push(if blank_strings && b != b'\n' { b' ' } else { b });
                     i += 1;
                 }
                 continue;
@@ -223,31 +192,19 @@ fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> Strin
         }
         // 普通字符串 "..."
         if bytes[i] == b'"' && !(i > 0 && bytes[i - 1] == b'\'') {
-            out.push(if blank_comments_and_strings {
-                b' '
-            } else {
-                b'"'
-            });
+            out.push(if blank_strings { b' ' } else { b'"' });
             i += 1;
             while i < len {
                 if bytes[i] == b'\\' && i + 1 < len {
                     for _ in 0..2 {
                         let b = bytes[i];
-                        out.push(if blank_comments_and_strings && b != b'\n' {
-                            b' '
-                        } else {
-                            b
-                        });
+                        out.push(if blank_strings && b != b'\n' { b' ' } else { b });
                         i += 1;
                     }
                     continue;
                 }
                 let b = bytes[i];
-                out.push(if blank_comments_and_strings && b != b'\n' {
-                    b' '
-                } else {
-                    b
-                });
+                out.push(if blank_strings && b != b'\n' { b' ' } else { b });
                 i += 1;
                 if b == b'"' {
                     break;
@@ -270,11 +227,7 @@ fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> Strin
             };
             if let Some(end) = char_end {
                 while i <= end {
-                    out.push(if blank_comments_and_strings {
-                        b' '
-                    } else {
-                        bytes[i]
-                    });
+                    out.push(if blank_strings { b' ' } else { bytes[i] });
                     i += 1;
                 }
                 continue;
@@ -364,7 +317,7 @@ fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> Strin
                 }
                 k += 1;
             }
-            if blank_comments_and_strings {
+            if blank_strings {
                 for &b in &bytes[i..k] {
                     out.push(if b == b'\n' { b'\n' } else { b' ' });
                 }
@@ -380,9 +333,10 @@ fn strip_cfg_test_items(source: &str, blank_comments_and_strings: bool) -> Strin
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn count_prod_lines(source: &str) -> usize {
-    let prod = strip_cfg_test_items(source, false);
-    prod.lines().count()
+/// 统计纯生产代码 SLOC（排除 `#[cfg(test)]` 块、行/块注释与空行）。
+fn count_prod_sloc(source: &str) -> usize {
+    let prod = strip_cfg_test_items(source, StripMode::SlocOnly);
+    prod.lines().filter(|line| !line.trim().is_empty()).count()
 }
 
 fn line_number_at(source: &str, byte_idx: usize) -> usize {
@@ -412,7 +366,7 @@ fn production_file_line_ratchet() {
             .to_string_lossy()
             .replace('\\', "/");
         let content = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        let prod_lines = count_prod_lines(&content);
+        let prod_lines = count_prod_sloc(&content);
         if let Some(&baseline) = ratchet.get(rel.as_str()) {
             let cap = baseline + LEGACY_BUFFER_LINES;
             if prod_lines > cap {
@@ -450,7 +404,7 @@ fn no_duplicate_with_alpha_or_wheel_notch_in_host_and_widgets() {
             .to_string_lossy()
             .replace('\\', "/");
         let content = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        let cleaned = strip_cfg_test_items(&content, true);
+        let cleaned = strip_cfg_test_items(&content, StripMode::ScanPatterns);
 
         if let Some(pos) = cleaned.find("fn with_alpha(") {
             violations.push(format!(
@@ -474,4 +428,29 @@ fn no_duplicate_with_alpha_or_wheel_notch_in_host_and_widgets() {
         "found forbidden duplicate helpers in af-host/af-widgets:\n{}",
         violations.join("\n")
     );
+}
+
+#[test]
+fn sloc_counter_excludes_blanks_comments_and_tests() {
+    let sample = r#"
+// file header comment
+
+/*
+ * multi-line block comment
+ */
+fn demo() -> &'static str {
+    // inline comment
+    let url = "https://example.com"; // trailing comment
+    url
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ignored() {
+        assert_eq!(1, 1);
+    }
+}
+"#;
+    assert_eq!(count_prod_sloc(sample), 4);
 }

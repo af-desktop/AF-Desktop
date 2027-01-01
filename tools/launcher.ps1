@@ -164,7 +164,39 @@ function Wait-RuntimeReady([string] $BinDir) {
     }
 }
 
-function Start-Suite([string] $BuildMode) {
+function Get-StaleDesktopReason([string] $BinDir, [string] $DesktopExe) {
+    $desktopTime = (Get-Item -LiteralPath $DesktopExe).LastWriteTimeUtc
+    $reasons = [System.Collections.Generic.List[string]]::new()
+
+    $hostExe = Join-Path $BinDir 'af-host.exe'
+    if (Test-Path -LiteralPath $hostExe -PathType Leaf) {
+        $hostTime = (Get-Item -LiteralPath $hostExe).LastWriteTimeUtc
+        if ($desktopTime -lt $hostTime) {
+            $reasons.Add("早于同目录 af-host.exe（$($hostTime.ToLocalTime().ToString('HH:mm:ss'))）")
+        }
+    }
+
+    try {
+        $gitEpochRaw = (& git -C $repoRoot log -1 --format=%ct 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitEpochRaw)) {
+            $commitTime = [DateTimeOffset]::FromUnixTimeSeconds([long]$gitEpochRaw.Trim()).UtcDateTime
+            if ($desktopTime -lt $commitTime) {
+                $shortHash = (& git -C $repoRoot rev-parse --short HEAD 2>$null)
+                $tag = if ($LASTEXITCODE -eq 0 -and $shortHash) { $shortHash.Trim() } else { 'HEAD' }
+                $reasons.Add("早于最新提交 $tag（$($commitTime.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss'))）")
+            }
+        }
+    } catch {
+        # git 不可用时跳过提交时间对比
+    }
+
+    if ($reasons.Count -gt 0) {
+        return ($reasons -join '，且')
+    }
+    return $null
+}
+
+function Start-Suite([string] $BuildMode, [switch] $SkipStaleCheck) {
     $binDir = Get-BinDir -BuildMode $BuildMode
     $desktopExe = Join-Path $binDir 'AF-Desktop.exe'
 
@@ -173,6 +205,18 @@ function Start-Suite([string] $BuildMode) {
         Build-Packages -BuildMode $BuildMode -Packages @('af-desktop')
         $binDir = Get-BinDir -BuildMode $BuildMode
         $desktopExe = Join-Path $binDir 'AF-Desktop.exe'
+    } elseif (-not $SkipStaleCheck) {
+        $staleReason = Get-StaleDesktopReason -BinDir $binDir -DesktopExe $desktopExe
+        if ($staleReason) {
+            Write-Host "检测到当前 $BuildMode 版 AF-Desktop.exe 可能为旧包：$staleReason。" -ForegroundColor Yellow
+            $ans = Read-Host '是否先增量编译 af-desktop 再启动？[Y/n]（默认 Y）'
+            if ([string]::IsNullOrWhiteSpace($ans) -or $ans.Trim() -match '^[Yy]$') {
+                Stop-AllAfdProcesses
+                Build-Packages -BuildMode $BuildMode -Packages @('af-desktop')
+                $binDir = Get-BinDir -BuildMode $BuildMode
+                $desktopExe = Join-Path $binDir 'AF-Desktop.exe'
+            }
+        }
     }
 
     Stop-AllAfdProcesses
@@ -430,7 +474,7 @@ while ($true) {
             '^5$' {
                 Stop-AllAfdProcesses
                 Build-Packages -BuildMode $script:Mode -Packages @('af-desktop')
-                Start-Suite -BuildMode $script:Mode
+                Start-Suite -BuildMode $script:Mode -SkipStaleCheck
                 Read-Host '按回车返回菜单' | Out-Null
             }
             '^6$' { Export-OffscreenShots -BuildMode $script:Mode; Read-Host '按回车返回菜单' | Out-Null }

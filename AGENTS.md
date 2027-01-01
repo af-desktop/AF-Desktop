@@ -14,6 +14,7 @@
 
 ## 3. 分层测试与验收
 - 局部改跑 `tools/dev.ps1 -Action Quick -Package <crate>`；收尾/合并前跑 `Docs` / `Check` / `Full`；测试选型与拆分遵守 [testing-guidelines.md](docs/testing-guidelines.md)。
+- 涉及桌面 UI/宿主/设置端改动待实机验收时，收尾须增量编 `cargo build --release -p af-desktop --locked`（不跑 `dist`）供 `tools/launcher.cmd` 直启；纯文档/底层单测免编。
 - 高频调试路径封装进 `af-cli --json` 静默运行；自动化不能替代任务栏、桌面层、DPI、输入、Explorer 重启的真实 Windows 验收，未实机写「待维护者验收」。
 - **视觉防复发铁律**：① 离屏自检（如 `--taskbar-export`）必须包含一张真实 `Default::default()` 开箱默认配置渲染图；② 任务栏尺寸与排版以真实 48px（48 DIP）任务栏物理比例为验收参照。
 - **视觉投入与特效研发节奏**：基础实用 UI 达 80 分（清晰、耐看、一致）即封板不无止境微调；高观赏性炫酷特效先用单文件 HTML + 参数滑块沙盒交互定调参数，再译入 `af-render`/`af-widgets`；频谱质量、`SpectrumStyleParams` 与 `Widget`/`Backdrop` 规范见 [ui-and-skins.md](docs/design/ui-and-skins.md)。
