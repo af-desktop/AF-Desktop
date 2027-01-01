@@ -13,7 +13,11 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2025-vs2026
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      RUSTUP_HOME: ${{ runner.temp }}\afd-rust-dev\rustup
+      CARGO_HOME: ${{ runner.temp }}\afd-rust-dev\cargo
+      CARGO_TARGET_DIR: ${{ runner.temp }}\afd-rust-dev\targets\AF-Desktop
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,7 +25,20 @@ jobs:
       - name: Install Windows SDK 28000
         run: ./.github/scripts/install-windows-sdk.ps1
       - name: Install pinned Rust
-        run: ./tools/dev.ps1 -Action Bootstrap
+        id: rust-bootstrap
+        run: |
+          ./tools/dev.ps1 -Action Bootstrap
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:CARGO_HOME 'bin')
+          $relTarget = [IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $env:CARGO_TARGET_DIR)
+          if ([IO.Path]::IsPathRooted($relTarget)) {
+            throw "CARGO_TARGET_DIR ($env:CARGO_TARGET_DIR) 与工作区不在同一驱动器，无法生成相对缓存路径。"
+          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "target_rel=$relTarget"
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          workspaces: ". -> ${{ steps.rust-bootstrap.outputs.target_rel }}"
       - name: Run PR checks
         if: github.event_name == 'pull_request'
         run: ./tools/dev.ps1 -Action Check
