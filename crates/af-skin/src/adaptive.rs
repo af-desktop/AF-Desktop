@@ -1,4 +1,4 @@
-//! 纯无状态前景指示器对比度适配与浮卡柔雾纱计算（零运行时状态，仅依赖 `hct` 数学原语）。
+//! 纯无状态前景指示器对比度适配与浮卡次级文字色计算（零运行时状态，仅依赖 `hct` 数学原语）。
 
 use crate::{
     Rgba8, Skin,
@@ -151,20 +151,6 @@ pub(crate) fn adaptive_contrast_halo(fg: Rgba8, high_contrast: bool, bg: Rgba8) 
         [14, 18, 26, 140]
     } else {
         [255, 255, 255, 168]
-    }
-}
-
-/// 浮卡/控制面板在 Win11 原生玻璃下的最小柔雾纱不透明度（浅色 `75%` / 深色 `78%`），抗壁纸串色。
-pub(crate) fn panel_glass_veil_opacity(skin: &Skin, user_opacity: f32) -> f32 {
-    let user = if user_opacity.is_finite() {
-        user_opacity.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    if skin.high_contrast {
-        1.0
-    } else {
-        user.max(if skin.is_dark { 0.78 } else { 0.75 })
     }
 }
 

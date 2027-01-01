@@ -169,9 +169,6 @@ pub(in crate::native) fn draw_edit_toolbar_into<'a>(
     backdrop_active: bool,
     overlay_opacity: f32,
 ) {
-    // Win11 控制中心级柔雾基底：浅色模式默认叠约 75% 亮白磨砂纱、深色模式叠约 78% 深炭纱，
-    // 防止 card_overlay_opacity == 0 在深色或花哨壁纸下串色发灰发脏。
-    let effective_opacity = skin.panel_glass_veil_opacity(overlay_opacity);
     let _ = draw_overlay_surface_padded(
         frame,
         bounds,
@@ -179,7 +176,7 @@ pub(in crate::native) fn draw_edit_toolbar_into<'a>(
         0.0,
         skin,
         backdrop_active,
-        effective_opacity,
+        overlay_opacity,
     );
     scene.paint(frame, skin);
 }

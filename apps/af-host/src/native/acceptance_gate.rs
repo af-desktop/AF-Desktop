@@ -720,6 +720,16 @@ impl GateCtx<'_> {
         skin: &Skin,
         state: &EditToolbarState,
     ) -> Result<RenderedImage, String> {
+        self.render_toolbar_with_backdrop(skin, state, false, 0.0)
+    }
+
+    fn render_toolbar_with_backdrop(
+        &mut self,
+        skin: &Skin,
+        state: &EditToolbarState,
+        backdrop_active: bool,
+        overlay_opacity: f32,
+    ) -> Result<RenderedImage, String> {
         let w_px = (TOOLBAR_CANVAS_DIP[0] * EXPORT_SCALE).round() as u32;
         let h_px = (TOOLBAR_CANVAS_DIP[1] * EXPORT_SCALE).round() as u32;
         let (bounds, scene) =
@@ -744,7 +754,14 @@ impl GateCtx<'_> {
             }
         }
         let mut frame = Frame::new(EXPORT_DPI, Duration::ZERO);
-        draw_edit_toolbar_into(&mut frame, bounds, &scene, skin, false, 0.0);
+        draw_edit_toolbar_into(
+            &mut frame,
+            bounds,
+            &scene,
+            skin,
+            backdrop_active,
+            overlay_opacity,
+        );
         let target = offscreen::try_target(self.device, [w_px, h_px])?;
         let encoder = self
             .renderer
@@ -1954,17 +1971,15 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         32,
     );
 
-    // 浅色编辑浮卡在暗壁纸（纯黑底）下走 75% 亮白磨砂柔雾纱，验证非零且高可读亮度对比。
+    // 浅色编辑浮卡保留高对比标签/控件文字（与桌面卡片共享同一原生玻璃底座及 0%..=100% card_overlay_opacity）。
     let light_skin = light_prefs_with(|_| {}).resolve_skin(None);
-    let light_veil = light_skin.panel_glass_veil_opacity(0.0);
     let light_label_fg = light_skin.toolbar_label_foreground();
-    let veil_rgb = (255.0_f32 * light_veil).round() as u8;
-    let light_on_dark_bg = [veil_rgb, veil_rgb, veil_rgb, 255];
+    let worst_glass_bg = [191, 191, 191, 255];
     ctx.summary.a11y_checks += 1;
-    let label_contrast = contrast_ratio(light_label_fg, light_on_dark_bg);
+    let label_contrast = contrast_ratio(light_label_fg, worst_glass_bg);
     if label_contrast < 4.5 {
         ctx.summary.a11y_failures.push(format!(
-            "a11y:light_edit_card_label_on_dark_wallpaper:ratio={label_contrast:.2}<4.5"
+            "a11y:light_edit_card_label_contrast:ratio={label_contrast:.2}<4.5"
         ));
     }
     let light_toolbar_img = ctx.render_toolbar(&light_skin, &cover_backdrop_state)?;
@@ -1973,6 +1988,16 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         &cover_backdrop_img,
         &light_toolbar_img,
         512,
+    );
+    let tb_glass_zero =
+        ctx.render_toolbar_with_backdrop(&light_skin, &cover_backdrop_state, true, 0.0)?;
+    let tb_glass_tinted =
+        ctx.render_toolbar_with_backdrop(&light_skin, &cover_backdrop_state, true, 0.35)?;
+    ctx.check_toggle(
+        "toolbar_card_overlay_opacity",
+        &tb_glass_zero,
+        &tb_glass_tinted,
+        256,
     );
 
     let hover_group_base = base_state

@@ -1075,11 +1075,6 @@ impl Skin {
         adaptive::adaptive_contrast_halo(fg, self.high_contrast, self.colors.background)
     }
 
-    /// 浮卡/控制面板在 Win11 原生玻璃下的最小柔雾纱不透明度，抗壁纸串色发脏。
-    pub fn panel_glass_veil_opacity(&self, user_opacity: f32) -> f32 {
-        adaptive::panel_glass_veil_opacity(self, user_opacity)
-    }
-
     /// 浮卡表单标签、未选中分段/芯片与幽灵按钮的高可读次级文字色。
     pub fn toolbar_label_foreground(&self) -> Rgba8 {
         adaptive::toolbar_label_foreground(self)
@@ -2787,24 +2782,13 @@ mod tests {
     }
 
     #[test]
-    fn panel_glass_veil_and_light_toolbar_label_contrast_hold_on_dark_wallpaper() {
+    fn light_toolbar_label_and_controls_maintain_high_contrast() {
         let light = Skin::builtin(BuiltinSkinId::LightMinimal);
         let dark = Skin::builtin(BuiltinSkinId::DarkFrosted);
         let hc = Skin::builtin(BuiltinSkinId::HighContrast);
 
-        let light_veil = light.panel_glass_veil_opacity(0.0);
-        assert!(
-            (0.72..=0.78).contains(&light_veil),
-            "light veil {light_veil}"
-        );
-        assert_eq!(light.panel_glass_veil_opacity(0.90), 0.90);
-
-        let dark_veil = dark.panel_glass_veil_opacity(0.0);
-        assert!((0.76..=0.82).contains(&dark_veil), "dark veil {dark_veil}");
-        assert_eq!(hc.panel_glass_veil_opacity(0.0), 1.0);
-
-        // 75% 亮白磨砂纱叠在纯黑壁纸上的合成底色 `[191, 191, 191]` 下，浅色浮卡标签/未选分段/幽灵按钮均需满足 WCAG >= 4.5:1。
-        let composite_bg = [191, 191, 191, 255];
+        // 浅色浮卡标签、未选中分段/芯片与幽灵按钮在亮底及最坏中灰玻璃合成底 `[191, 191, 191]` 下均需满足 WCAG >= 4.5:1。
+        let worst_glass_bg = [191, 191, 191, 255];
         let label_fg = light.toolbar_label_foreground();
         let well_fg = light.toolbar_well_colors(false, false).fg;
         let ghost_fg = light.toolbar_ghost_button_colors(false, false).fg;
@@ -2813,12 +2797,21 @@ mod tests {
             ("well_fg", well_fg),
             ("ghost_fg", ghost_fg),
         ] {
-            let ratio = contrast_ratio(fg, composite_bg);
+            let ratio = contrast_ratio(fg, worst_glass_bg);
             assert!(
                 ratio >= 4.5,
-                "light toolbar {name} {fg:?} vs dark-wallpaper veil bg contrast {ratio:.2} < 4.5"
+                "light toolbar {name} {fg:?} vs glass bg contrast {ratio:.2} < 4.5"
+            );
+            let card_ratio = contrast_ratio(fg, light.colors.card);
+            assert!(
+                card_ratio >= 4.5,
+                "light toolbar {name} {fg:?} vs card bg contrast {card_ratio:.2} < 4.5"
             );
         }
+
+        // 深色与高对比浮卡标签同样需保持高可读。
+        assert!(contrast_ratio(dark.toolbar_label_foreground(), dark.colors.card) >= 4.5);
+        assert_eq!(hc.toolbar_label_foreground(), hc.colors.foreground);
     }
 
     #[test]
