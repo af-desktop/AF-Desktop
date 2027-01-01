@@ -10,7 +10,7 @@ use std::{
 };
 
 use af_motion::MotionPolicy;
-use af_render::{Blend, Color, Frame, Layer, Rect as DipRect};
+use af_render::{Blend, DpiScale, Frame, Layer, Rect as DipRect};
 use af_skin::{Skin, SurfaceMaterial};
 use af_widgets::{SurfaceFrame, SurfaceFrameLayout};
 use windows::{
@@ -362,10 +362,8 @@ pub(super) fn draw_with_popup_opacity<'a>(
 }
 
 /// 仅替换 RGBA 颜色的 alpha 通道，避免业务层手写裸 `[r, g, b, a]` 字面量。
-#[allow(dead_code)]
-pub(in crate::native) const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
-}
+#[allow(unused_imports)]
+pub(in crate::native) use af_render::with_alpha;
 
 #[derive(Clone, Copy)]
 struct OutsideClickGuardState {
@@ -1125,9 +1123,9 @@ unsafe extern "system" fn wave3_overlay_wndproc(
                 WM_MOUSEMOVE => {
                     let (pt, need_track) = {
                         let mut q = queue.borrow_mut();
-                        let scale = q.active_dpi.max(96) as f32 / 96.0;
-                        let x = (lparam.0 as i16) as f32 / scale;
-                        let y = ((lparam.0 >> 16) as i16) as f32 / scale;
+                        let scale = DpiScale::from_dpi(q.active_dpi);
+                        let x = scale.px_to_dip(i32::from(lparam.0 as i16));
+                        let y = scale.px_to_dip(i32::from((lparam.0 >> 16) as i16));
                         let track = !q.tracking_leave;
                         q.tracking_leave = true;
                         ([x, y], track)
@@ -1154,25 +1152,25 @@ unsafe extern "system" fn wave3_overlay_wndproc(
                 }
                 WM_LBUTTONDOWN => {
                     let mut q = queue.borrow_mut();
-                    let scale = q.active_dpi.max(96) as f32 / 96.0;
-                    let x = (lparam.0 as i16) as f32 / scale;
-                    let y = ((lparam.0 >> 16) as i16) as f32 / scale;
+                    let scale = DpiScale::from_dpi(q.active_dpi);
+                    let x = scale.px_to_dip(i32::from(lparam.0 as i16));
+                    let y = scale.px_to_dip(i32::from((lparam.0 >> 16) as i16));
                     q.push(OverlayInputEvent::MouseDown([x, y]));
                     return LRESULT(0);
                 }
                 WM_LBUTTONUP => {
                     let mut q = queue.borrow_mut();
-                    let scale = q.active_dpi.max(96) as f32 / 96.0;
-                    let x = (lparam.0 as i16) as f32 / scale;
-                    let y = ((lparam.0 >> 16) as i16) as f32 / scale;
+                    let scale = DpiScale::from_dpi(q.active_dpi);
+                    let x = scale.px_to_dip(i32::from(lparam.0 as i16));
+                    let y = scale.px_to_dip(i32::from((lparam.0 >> 16) as i16));
                     q.push(OverlayInputEvent::MouseUp([x, y]));
                     return LRESULT(0);
                 }
                 WM_RBUTTONUP => {
                     let mut q = queue.borrow_mut();
-                    let scale = q.active_dpi.max(96) as f32 / 96.0;
-                    let x = (lparam.0 as i16) as f32 / scale;
-                    let y = ((lparam.0 >> 16) as i16) as f32 / scale;
+                    let scale = DpiScale::from_dpi(q.active_dpi);
+                    let x = scale.px_to_dip(i32::from(lparam.0 as i16));
+                    let y = scale.px_to_dip(i32::from((lparam.0 >> 16) as i16));
                     q.push(OverlayInputEvent::RightUp([x, y]));
                     return LRESULT(0);
                 }
@@ -1184,9 +1182,9 @@ unsafe extern "system" fn wave3_overlay_wndproc(
                     };
                     let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut pt);
                     let mut q = queue.borrow_mut();
-                    let scale = q.active_dpi.max(96) as f32 / 96.0;
+                    let scale = DpiScale::from_dpi(q.active_dpi);
                     q.push(OverlayInputEvent::Wheel {
-                        point_dip: [pt.x as f32 / scale, pt.y as f32 / scale],
+                        point_dip: [scale.px_to_dip(pt.x), scale.px_to_dip(pt.y)],
                         delta,
                     });
                     return LRESULT(0);

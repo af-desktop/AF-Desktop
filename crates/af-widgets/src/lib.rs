@@ -49,12 +49,8 @@ pub use timer_view::{
 pub use track_text::{TrackText, TrackTextLayout};
 
 use af_render::Color;
+pub(crate) use af_render::with_alpha;
 use af_skin::Skin;
-
-/// 替换颜色的 alpha 通道。
-pub(crate) const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
-}
 
 /// 按比例缩放颜色原有 alpha 通道。
 pub(crate) fn scale_alpha(color: Color, factor: f32) -> Color {

@@ -98,7 +98,7 @@ while let Ok(Ok(event)) = stream.next().await {
 
 ### 2.1 `af-render` 绘制原语与离屏导出
 
-- **核心约束**：`#![forbid(unsafe_code)]`；坐标/圆角/字号全为逻辑 DIP；输入颜色为直通 sRGB `[u8; 4]`（`Color`），中间层与合成器输出遵循预乘 sRGB alpha。
+- **核心约束**：`#![forbid(unsafe_code)]`；坐标/圆角/字号全为逻辑 DIP；输入颜色为直通 sRGB `[u8; 4]`（`Color`），统一通过 `af_render::with_alpha(color, alpha)` 调透明与 `DpiScale::from_dpi(dpi)`（`dip_to_px`/`px_to_dip`）做 DPI 换算；中间层与合成器输出遵循预乘 sRGB alpha。
 - **`Frame<'a>` 与 `Renderer`**：
   - 提交顺序：`clip(Option<Rect>)`、`damage(Rect)`、`show_damage(bool)`、`quad(rect, radius, paint)`、`shape(rect, Shape, paint)`、`ellipse(rect, paint)`、`mesh_paint(&Mesh, offset, paint)`、`text(Label)` / `text_spec(TextSpec)` / `text_spec_paint(spec, paint)`、`glyph_sprites(&[GlyphSprite])`、`layer(Layer, content, mask)`、`effect(Layer, content, mask, Effect)`。
   - `Shape`：`Rectangle { radius_dip }` · `Ellipse` · `Ring { width_dip }` · `Arc { width_dip, start, sweep, round }` · `Superellipse { exponent }`。
@@ -110,7 +110,7 @@ while let Ok(Ok(event)) = stream.next().await {
 ### 2.2 `af-skin` 语义 Token、HCT 取色与 `IconId`
 
 - **基础常量与皮肤解析**：`SCHEMA = 1` · `STEP_DIP = 40` · `FOLLOW_SYSTEM_ID = "af"`（兼容别名 `af-dark` / `af-light`）；内置 `BuiltinSkinId::{DarkFrosted, LightMinimal, HighContrast}`。`Skin::resolve(theme_id, SystemEnv)` 处理别名、回退、关透明与高对比度强降级；`Skin::from_seed(Rgba8, is_dark)` 按 HCT 动态派生 WCAG `>= 4.5:1` 色板；`Skin::apply_accent_seed(&mut self, Rgba8)` 注入强调色并保留中性底色与材质（高对比度跳过）。
-- **`Skin` 字段组**：`colors`（`background/foreground/surface/card/card_gradient/card_gradient_middle/popover/popover_foreground/muted/muted_foreground/primary/primary_foreground/secondary/secondary_foreground/accent/accent_foreground/border/border_focused/input/ring/selection/progress_track/success/warning/danger/info`）· `surface_card` / `surface_taskbar`（`SurfaceMaterial::{NativeGlass, Solid, ImageBackdrop, AudioShader}`）· `bloom` · `radius` · `spacing`（`xxs..xl_dip`）· `typography`（`size_dip(TextSize)` + `weights: FontWeightTokens`）· `controls`（`ControlTokens`）· `icon_pack`。
+- **`Skin` 字段组与派生填充**：`colors`（`background/foreground/surface/card/card_gradient/card_gradient_middle/popover/popover_foreground/muted/muted_foreground/primary/primary_foreground/secondary/secondary_foreground/accent/accent_foreground/border/border_focused/input/ring/selection/progress_track/success/warning/danger/info`）· `surface_card` / `surface_taskbar`（`SurfaceMaterial::{NativeGlass, Solid, ImageBackdrop, AudioShader}`）· `bloom` · `radius` · `spacing`（`xxs..xl_dip`）· `typography`（`size_dip(TextSize)` + `weights: FontWeightTokens`）· `controls`（`ControlTokens`）· `icon_pack`；公共派生色方法 `card_surface_fill`/`selected_row_fill`/`hover_row_fill`/`dropdown_fill`/`subtle_border`/`divider_color` 与预设色板 `ACCENT_SWATCH_HEXES`/`LYRIC_HIGHLIGHT_SWATCH_HEXES`。
 - **图标包 (`IconPackId`)**：`FluentRegular`（`fluent_regular`，默认）· `FluentFilled`（`fluent_filled`，高对比默认）· `Lucide`（`lucide`）；`resolve_icon_svg(pack, id, custom_dir)` 按「外部皮肤 `<dir>/<id>.svg` → 内置包」二级解析（统一 `24×24` viewBox、`#FFFFFF` 单色动态染色）。
 
 | `IconId` | `as_str()` | 中文 | `IconId` | `as_str()` | 中文 | `IconId` | `as_str()` | 中文 |
@@ -152,7 +152,7 @@ while let Ok(Ok(event)) = stream.next().await {
 
 ### 2.5 `af-widgets::ui` 声明式 UI + Token 速查
 
-> 无状态单帧 `taffy` Flexbox 声明式层（`#![forbid(unsafe_code)]`，无 `'a` 生命周期、无 `Rc<RefCell>`）。范例见 [examples.rs](../crates/af-widgets/src/ui/examples.rs)，离屏测试见 [ui_offscreen.rs](../crates/af-widgets/tests/ui_offscreen.rs)（设 `AF_UI_EXPORT_DIR=<dir>` 导出 PNG），门禁见 [token_guard.rs](../crates/af-widgets/tests/token_guard.rs)。
+> 无状态单帧 `taffy` Flexbox 声明式层（`#![forbid(unsafe_code)]`，无 `'a` 生命周期、无 `Rc<RefCell>`）。共享紧凑微控件位于 [controls.rs](../crates/af-widgets/src/ui/controls.rs)、[selectors.rs](../crates/af-widgets/src/ui/selectors.rs) 与 [interaction.rs](../crates/af-widgets/src/ui/interaction.rs)（`CompactSlider`、`CycleSelector`、`ToggleChip`、`SegmentedGroup`、`ColorSwatchRow`、`WheelAccumulator`/`WHEEL_NOTCH`、`DebouncedCommit`、`ValuePulse`）；范例见 [examples.rs](../crates/af-widgets/src/ui/examples.rs)，离屏测试见 [ui_offscreen.rs](../crates/af-widgets/tests/ui_offscreen.rs)（设 `AF_UI_EXPORT_DIR=<dir>` 导出 PNG），门禁见 [token_guard.rs](../crates/af-widgets/tests/token_guard.rs) 与 [hygiene_guard.rs](../crates/af-widgets/tests/hygiene_guard.rs)。
 
 - **三步闭环**：① 按当前状态与 `&Skin` 构造 `Element<MyHit>` → ② `let scene = tree.layout(&mut fonts, &skin, LayoutBounds::auto());`（或 `width_auto_height` / `fixed` / `from_rect` / `.at`） → ③ `scene.paint(&mut frame, &skin)` + `scene.hit_map().dispatch(PointerInput::*) -> Option<HitEvent<MyHit>>`。
 - **语义 Token 速查**：

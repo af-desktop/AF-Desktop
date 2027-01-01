@@ -11,7 +11,7 @@ use std::{
 
 use af_contract::settings::{BackdropPreference, DesktopCardPlacement};
 use af_motion::MotionClock;
-use af_render::{Color, Frame, Paint, Rect as DipRect};
+use af_render::{DpiScale, Frame, Paint, Rect as DipRect, with_alpha};
 use af_skin::Skin;
 use windows::{
     Win32::{
@@ -46,10 +46,6 @@ const SURFACE_RETRY_THRESHOLD: u32 = 4;
 const MAX_RECREATE_FAILURES: u32 = 2;
 const GPU_RECOVERY_RETRY_STEPS_MS: [u64; 5] = [500, 1_000, 2_000, 5_000, 15_000];
 pub(in crate::native) const DEFAULT_GPU_RECOVERY_POLL_MS: u32 = 500;
-
-const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::native) enum RecoveryClearReason {
@@ -299,8 +295,8 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                                 if GetCursorPos(&raw mut pt).is_ok()
                                     && ScreenToClient(hwnd, &raw mut pt).as_bool()
                                 {
-                                    let scale = shell.active_dpi.max(96) as f32 / 96.0;
-                                    let dip = [pt.x as f32 / scale, pt.y as f32 / scale];
+                                    let scale = DpiScale::from_dpi(shell.active_dpi);
+                                    let dip = [scale.px_to_dip(pt.x), scale.px_to_dip(pt.y)];
                                     if H::is_over_control(&extra, &shell, dip) {
                                         (None, false)
                                     } else if let Some(edge) =
@@ -347,8 +343,8 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                         let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
                         let mut shell_guard = (*ptr).shell.borrow_mut();
                         let shell = &mut *shell_guard;
-                        let scale = shell.active_dpi.max(96) as f32 / 96.0;
-                        let dip = [x / scale, y / scale];
+                        let scale = DpiScale::from_dpi(shell.active_dpi);
+                        let dip = [scale.px_to_dip_f32(x), scale.px_to_dip_f32(y)];
                         let was_outside = shell.pointer_dip.is_none();
                         shell.pointer_dip = Some(dip);
 
@@ -377,13 +373,13 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                                     resize.moved = true;
                                 }
                                 let alt_down = GetAsyncKeyState(VK_MENU.0 as i32) < 0;
-                                let dpi_scale = resize.dpi.max(96) as f32 / 96.0;
+                                let dpi_scale = DpiScale::from_dpi(resize.dpi);
                                 let threshold_px = if alt_down {
                                     0
                                 } else {
-                                    (EDGE_SNAP_THRESHOLD_DIP * dpi_scale).round() as i32
+                                    dpi_scale.dip_to_px(EDGE_SNAP_THRESHOLD_DIP)
                                 };
-                                let peer_gap_px = (PEER_CARD_GAP_DIP * dpi_scale).round() as i32;
+                                let peer_gap_px = dpi_scale.dip_to_px(PEER_CARD_GAP_DIP);
                                 let (snapped_rect, next_snapped) = apply_resize_rect_with_peers(
                                     resize.start_rect.into(),
                                     resize.edge,
@@ -422,14 +418,13 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                                             pt,
                                         );
                                     let alt_down = GetAsyncKeyState(VK_MENU.0 as i32) < 0;
-                                    let dpi_scale = mon_dpi.max(96) as f32 / 96.0;
+                                    let dpi_scale = DpiScale::from_dpi(mon_dpi);
                                     let threshold_px = if alt_down {
                                         0
                                     } else {
-                                        (EDGE_SNAP_THRESHOLD_DIP * dpi_scale).round() as i32
+                                        dpi_scale.dip_to_px(EDGE_SNAP_THRESHOLD_DIP)
                                     };
-                                    let peer_gap_px =
-                                        (PEER_CARD_GAP_DIP * dpi_scale).round() as i32;
+                                    let peer_gap_px = dpi_scale.dip_to_px(PEER_CARD_GAP_DIP);
                                     let (snapped, next_snapped) = snap_drag_rect_with_peers(
                                         PixelRect {
                                             left: raw_left,
@@ -507,8 +502,8 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                         };
                         if ScreenToClient(hwnd, &raw mut pt).as_bool() {
                             let mut shell = (*ptr).shell.borrow_mut();
-                            let scale = shell.active_dpi.max(96) as f32 / 96.0;
-                            let dip = [pt.x as f32 / scale, pt.y as f32 / scale];
+                            let scale = DpiScale::from_dpi(shell.active_dpi);
+                            let dip = [scale.px_to_dip(pt.x), scale.px_to_dip(pt.y)];
                             let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
                             if delta != 0 {
                                 shell.wheel_events.push((dip, delta));
@@ -525,8 +520,8 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                         let mut shell_guard = (*ptr).shell.borrow_mut();
                         let shell = &mut *shell_guard;
                         let mut extra = (*ptr).extra.borrow_mut();
-                        let scale = shell.active_dpi.max(96) as f32 / 96.0;
-                        let dip = [x / scale, y / scale];
+                        let scale = DpiScale::from_dpi(shell.active_dpi);
+                        let dip = [scale.px_to_dip_f32(x), scale.px_to_dip_f32(y)];
                         match H::on_left_down(&mut extra, shell, dip) {
                             LeftDownOutcome::ControlCaptured => {
                                 shell.pointer_dip = Some(dip);
@@ -582,8 +577,8 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                         let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
                         let mut shell = (*ptr).shell.borrow_mut();
                         let mut extra = (*ptr).extra.borrow_mut();
-                        let scale = shell.active_dpi.max(96) as f32 / 96.0;
-                        let dip = [x / scale, y / scale];
+                        let scale = DpiScale::from_dpi(shell.active_dpi);
+                        let dip = [scale.px_to_dip_f32(x), scale.px_to_dip_f32(y)];
                         match H::on_left_double_click(&mut extra, &mut shell, dip) {
                             DoubleClickOutcome::ControlCaptured => {
                                 shell.pointer_dip = Some(dip);
@@ -617,8 +612,8 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                         let mut shell_guard = (*ptr).shell.borrow_mut();
                         let shell = &mut *shell_guard;
                         let mut extra = (*ptr).extra.borrow_mut();
-                        let scale = shell.active_dpi.max(96) as f32 / 96.0;
-                        let dip = [x / scale, y / scale];
+                        let scale = DpiScale::from_dpi(shell.active_dpi);
+                        let dip = [scale.px_to_dip_f32(x), scale.px_to_dip_f32(y)];
                         if let Some(resize) = shell.resize.take()
                             && resize.moved
                         {
@@ -1605,7 +1600,7 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
         let current_rect = window_rect_of(hwnd)?;
         let mut clamped = clamp_fn(current_rect, work_area, self.dpi);
         if !self.peer_rects.is_empty() {
-            let peer_gap_px = (PEER_CARD_GAP_DIP * self.dpi.max(96) as f32 / 96.0).round() as i32;
+            let peer_gap_px = DpiScale::from_dpi(self.dpi).dip_to_px(PEER_CARD_GAP_DIP);
             let avoided =
                 avoid_peer_overlap_rect(clamped, &self.peer_rects, work_area, peer_gap_px, 0.85);
             clamped = clamp_fn(avoided, work_area, self.dpi);
@@ -1653,14 +1648,14 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
         work_area: PixelRect,
         show_lyrics: bool,
     ) -> DesktopCardPlacement {
-        let scale = self.dpi.max(96) as f32 / 96.0;
+        let scale = DpiScale::from_dpi(self.dpi);
         DesktopCardPlacement {
             card_id: self.card_id.into(),
             display_id: display_id.to_owned(),
-            x_dip: (clamped.left - work_area.left) as f32 / scale,
-            y_dip: (clamped.top - work_area.top) as f32 / scale,
-            width_dip: (clamped.right - clamped.left).max(1) as f32 / scale,
-            height_dip: (clamped.bottom - clamped.top).max(1) as f32 / scale,
+            x_dip: scale.px_to_dip(clamped.left - work_area.left),
+            y_dip: scale.px_to_dip(clamped.top - work_area.top),
+            width_dip: scale.px_to_dip((clamped.right - clamped.left).max(1)),
+            height_dip: scale.px_to_dip((clamped.bottom - clamped.top).max(1)),
             show_lyrics,
             pinned: self.pinned,
             theme_override: self.theme_override.clone(),
@@ -2156,14 +2151,14 @@ pub(in crate::native) fn dip_rect_to_screen_rect(
     rect_dip: DipRect,
     dpi: u32,
 ) -> Option<RECT> {
-    let scale = dpi.max(96) as f32 / 96.0;
+    let scale = DpiScale::from_dpi(dpi);
     let mut tl = POINT {
-        x: (rect_dip.x * scale).round() as i32,
-        y: (rect_dip.y * scale).round() as i32,
+        x: scale.dip_to_px(rect_dip.x),
+        y: scale.dip_to_px(rect_dip.y),
     };
     let mut br = POINT {
-        x: ((rect_dip.x + rect_dip.w) * scale).round() as i32,
-        y: ((rect_dip.y + rect_dip.h) * scale).round() as i32,
+        x: scale.dip_to_px(rect_dip.x + rect_dip.w),
+        y: scale.dip_to_px(rect_dip.y + rect_dip.h),
     };
     // SAFETY: 仅将当前存活窗口客户区坐标转换为屏幕坐标。
     unsafe {

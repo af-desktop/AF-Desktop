@@ -13,7 +13,8 @@ use std::{
 use af_contract::{notifications::Anchor, settings::NotificationSettings};
 use af_motion::{MotionClock, MotionPolicy, Spring, SpringSpec};
 use af_render::{
-    Color, FontFamily, FontSystem, Frame, Image, Paint, Rect as DipRect, TextAlign, TextSpec,
+    Color, DpiScale, FontFamily, FontSystem, Frame, Image, Paint, Rect as DipRect, TextAlign,
+    TextSpec, with_alpha,
 };
 use af_skin::{Skin, SurfaceMaterial};
 use af_widgets::{CoverBox, CoverFit};
@@ -34,7 +35,7 @@ use windows::{
 
 use super::surface::{
     OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions, PresentOutcome,
-    draw_overlay_surface, draw_with_popup_opacity, with_alpha,
+    draw_overlay_surface, draw_with_popup_opacity,
 };
 use crate::native::{
     media::{DecodedCover, Song},
@@ -1021,11 +1022,11 @@ impl TrackToastOverlay {
             return;
         }
 
-        let scale = dpi.max(96) as f32 / 96.0;
-        let w_px = (self.layout.width_dip * scale).round().max(1.0) as i32;
-        let h_px = (self.layout.height_dip * scale).round().max(1.0) as i32;
-        let margin_px = (TOAST_MARGIN_DIP * scale).round() as i32;
-        let slide_px = (sample.slide_dip * scale).round() as i32;
+        let scale = DpiScale::from_dpi(dpi);
+        let w_px = scale.dip_to_px_size(self.layout.width_dip);
+        let h_px = scale.dip_to_px_size(self.layout.height_dip);
+        let margin_px = scale.dip_to_px(TOAST_MARGIN_DIP);
+        let slide_px = scale.dip_to_px(sample.slide_dip);
         let target_rect =
             compute_toast_rect(settings.anchor, work_area, w_px, h_px, margin_px, slide_px);
 
@@ -1061,9 +1062,11 @@ impl TrackToastOverlay {
             self.last_hovered = hovered;
             let backdrop_active = self.window.backdrop_active();
             let placeholder_icon = if let Some(icon_id) = content.icon_override {
-                let px = (self.layout.cover_rect.w.min(self.layout.cover_rect.h) * 0.54 * scale)
-                    .round()
-                    .clamp(16.0, 96.0) as u32;
+                let px = (self.layout.cover_rect.w.min(self.layout.cover_rect.h)
+                    * 0.54
+                    * scale.factor())
+                .round()
+                .clamp(16.0, 96.0) as u32;
                 let quantized_alpha = ((sample.opacity * 4.0).round() / 4.0).clamp(0.25, 1.0);
                 gpu.rasterize_icon(
                     skin.icon_pack,
@@ -1079,9 +1082,11 @@ impl TrackToastOverlay {
                     ),
                 )
             } else if self.cover_cache.is_none() && sample.opacity >= 0.15 {
-                let px = (self.layout.cover_rect.w.min(self.layout.cover_rect.h) * 0.48 * scale)
-                    .round()
-                    .clamp(16.0, 96.0) as u32;
+                let px = (self.layout.cover_rect.w.min(self.layout.cover_rect.h)
+                    * 0.48
+                    * scale.factor())
+                .round()
+                .clamp(16.0, 96.0) as u32;
                 let quantized_alpha = ((sample.opacity * 4.0).round() / 4.0).clamp(0.25, 1.0);
                 gpu.rasterize_icon(
                     skin.icon_pack,
@@ -1093,7 +1098,7 @@ impl TrackToastOverlay {
                 None
             };
             let cover_img = self.cover_cache.as_ref().map(|c| &c.image);
-            let mut frame = Frame::new(dpi.max(96), Duration::ZERO);
+            let mut frame = Frame::new(scale.dpi(), Duration::ZERO);
             draw_track_toast_into_with_opacity(
                 &mut frame,
                 [0.0, 0.0],

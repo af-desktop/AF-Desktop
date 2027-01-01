@@ -894,6 +894,70 @@ pub(crate) fn resolve_shaping_weight(
 /// 直通 alpha 的 sRGB 颜色。
 pub type Color = [u8; 4];
 
+/// 替换 RGBA 颜色的 alpha 通道（保留 RGB 通道不变）。
+pub const fn with_alpha(color: Color, alpha: u8) -> Color {
+    [color[0], color[1], color[2], alpha]
+}
+
+/// 逻辑像素（DIP）与物理像素（PX）换算因子（以 96 DPI 为 1.0 基线）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DpiScale {
+    dpi: u32,
+    factor: f32,
+}
+
+impl DpiScale {
+    pub const BASE_DPI: u32 = 96;
+
+    pub const fn from_dpi(dpi: u32) -> Self {
+        let effective = if dpi < Self::BASE_DPI {
+            Self::BASE_DPI
+        } else {
+            dpi
+        };
+        Self {
+            dpi: effective,
+            factor: effective as f32 / Self::BASE_DPI as f32,
+        }
+    }
+
+    pub const fn dpi(self) -> u32 {
+        self.dpi
+    }
+
+    pub const fn factor(self) -> f32 {
+        self.factor
+    }
+
+    /// 将逻辑像素（DIP）按四舍五入换算为物理像素（PX）。
+    pub fn dip_to_px(self, dip: f32) -> i32 {
+        if dip.is_finite() {
+            (dip * self.factor).round() as i32
+        } else {
+            0
+        }
+    }
+
+    /// 将逻辑尺寸（DIP）换算为至少 `1 px` 的物理尺寸。
+    pub fn dip_to_px_size(self, dip: f32) -> i32 {
+        self.dip_to_px(dip).max(1)
+    }
+
+    /// 将整数物理像素（PX）换算为逻辑像素（DIP）。
+    pub fn px_to_dip(self, px: i32) -> f32 {
+        px as f32 / self.factor
+    }
+
+    /// 将浮点物理像素（PX）换算为逻辑像素（DIP）。
+    pub fn px_to_dip_f32(self, px: f32) -> f32 {
+        if px.is_finite() {
+            px / self.factor
+        } else {
+            0.0
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f32,

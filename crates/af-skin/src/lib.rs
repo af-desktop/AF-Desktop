@@ -935,7 +935,91 @@ pub struct ToolbarButtonColors {
     pub border: Rgba8,
 }
 
+/// 预设自定义强调色色板（供内联编辑条与控制中心共享）。
+pub const ACCENT_SWATCH_HEXES: [&str; 8] = [
+    "#0067C0", "#2563EB", "#7C3AED", "#DB2777", "#E11D48", "#EA580C", "#059669", "#0891B2",
+];
+
+/// 预设歌词高亮色色板（供内联编辑条与控制中心共享）。
+pub const LYRIC_HIGHLIGHT_SWATCH_HEXES: [&str; 7] = [
+    "#7CC0FF", "#38BDF8", "#A78BFA", "#F472B6", "#FB7185", "#FBBF24", "#34D399",
+];
+
 impl Skin {
+    /// 浮层内嵌卡片次级填充色（深/浅/高对比统一派生）。
+    pub const fn card_surface_fill(&self) -> Rgba8 {
+        if self.high_contrast {
+            self.colors.surface
+        } else {
+            with_alpha(self.colors.muted, if self.is_dark { 48 } else { 28 })
+        }
+    }
+
+    /// 列表/选项选中行填充色。
+    pub const fn selected_row_fill(&self, hovered: bool) -> Rgba8 {
+        if self.high_contrast {
+            if hovered {
+                self.colors.selection
+            } else {
+                self.colors.primary
+            }
+        } else {
+            with_alpha(
+                self.colors.primary,
+                match (self.is_dark, hovered) {
+                    (true, true) => 62,
+                    (true, false) => 46,
+                    (false, true) => 42,
+                    (false, false) => 30,
+                },
+            )
+        }
+    }
+
+    /// 列表/按钮轻悬停行填充色。
+    pub const fn hover_row_fill(&self) -> Rgba8 {
+        if self.high_contrast {
+            self.colors.selection
+        } else {
+            with_alpha(self.colors.accent, if self.is_dark { 40 } else { 24 })
+        }
+    }
+
+    /// 下拉触发器填充色。
+    pub const fn dropdown_fill(&self, hovered: bool, open: bool) -> Rgba8 {
+        if self.high_contrast {
+            if open || hovered {
+                self.colors.selection
+            } else {
+                self.colors.surface
+            }
+        } else if open {
+            with_alpha(self.colors.primary, if self.is_dark { 52 } else { 34 })
+        } else if hovered {
+            with_alpha(self.colors.accent, if self.is_dark { 40 } else { 24 })
+        } else {
+            with_alpha(self.colors.muted, if self.is_dark { 48 } else { 28 })
+        }
+    }
+
+    /// 浮层内嵌卡片与控件柔和描边色。
+    pub const fn subtle_border(&self) -> Rgba8 {
+        if self.high_contrast {
+            self.colors.border
+        } else {
+            with_alpha(self.colors.border, if self.is_dark { 36 } else { 28 })
+        }
+    }
+
+    /// 浮层内部分隔线柔和颜色。
+    pub const fn divider_color(&self) -> Rgba8 {
+        if self.high_contrast {
+            self.colors.border
+        } else {
+            with_alpha(self.colors.border, if self.is_dark { 44 } else { 32 })
+        }
+    }
+
     /// 为编辑微工具条等浮层普通分组/选项/模块按钮派生克制半透明胶囊底、高对比前景与描边。
     pub fn toolbar_chip_colors(
         &self,

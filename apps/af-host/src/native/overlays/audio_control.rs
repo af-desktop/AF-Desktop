@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use af_audio::device::{Choice as RouteChoice, Direction};
 use af_render::{
-    Blend, Color, FontFamily, FontSystem, Frame, Image, Layer, Paint, Rect as DipRect, TextAlign,
-    TextSpec,
+    Blend, Color, DpiScale, FontFamily, FontSystem, Frame, Image, Layer, Paint, Rect as DipRect,
+    TextAlign, TextSpec, with_alpha,
 };
 use af_skin::{FontWeight, IconId, Skin, TextSize};
 use af_widgets::ui::{CustomDraw, Element, LayoutBounds, LayoutScene, custom, div, icon, text};
@@ -23,16 +23,15 @@ use windows::{
 use super::{
     audio_shared::{
         AppIconBitmap, AudioAction, AudioControlSnapshot, AudioDeviceItem, SLIDER_DEBOUNCE,
-        VOLUME_SETTLE_PROTECT, VOLUME_WHEEL_STEP, app_initial, card_surface_fill, combo_trigger,
-        device_option_row, divider_color, draw_scrollbar, hover_row_fill, icon_ghost_button,
-        percent_str, rect_contains, slider_percent_horizontal, subtle_border, wheel_notches,
-        win11_slider,
+        VOLUME_SETTLE_PROTECT, VOLUME_WHEEL_STEP, app_initial, combo_trigger, device_option_row,
+        draw_scrollbar, icon_ghost_button, percent_str, rect_contains, slider_percent_horizontal,
+        wheel_notches, win11_slider,
     },
     surface::{
         OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions, PopupAnchor,
         PopupMotion, PopupPlacement, PresentOutcome, compute_popup_rect, draw_overlay_surface,
         draw_with_popup_opacity, monitor_work_area_and_dpi, offset_rect, popup_motion_policy,
-        slide_offset_for_placement, with_alpha,
+        slide_offset_for_placement,
     },
 };
 
@@ -126,9 +125,13 @@ pub(in crate::native) fn rasterize_audio_control_icons(
     dpi: u32,
     mut rasterize: impl FnMut(IconId, u32, Color) -> Option<Image>,
 ) -> AudioControlIcons {
-    let scale = dpi.max(96) as f32 / 96.0;
-    let icon_px = (skin.controls.popover_icon_dip * scale).round().max(12.0) as u32;
-    let mute_px = ((APP_MUTE_BADGE_DIP - 2.0) * scale).round().max(10.0) as u32;
+    let scale = DpiScale::from_dpi(dpi);
+    let icon_px = (skin.controls.popover_icon_dip * scale.factor())
+        .round()
+        .max(12.0) as u32;
+    let mute_px = ((APP_MUTE_BADGE_DIP - 2.0) * scale.factor())
+        .round()
+        .max(10.0) as u32;
     let fg = skin.colors.popover_foreground;
     let muted = skin.colors.muted_foreground;
     let mute_color = if skin.high_contrast {
@@ -442,9 +445,9 @@ fn build_header_element(
 
     let spatial_hovered = state.hovered == Some(ControlHit::SpatialCard);
     let spatial_bg = if spatial_hovered {
-        hover_row_fill(skin)
+        skin.hover_row_fill()
     } else {
-        card_surface_fill(skin)
+        skin.card_surface_fill()
     };
     let spatial_border_w = if skin.high_contrast && spatial_hovered {
         skin.radius.focus_border_width_dip
@@ -454,7 +457,7 @@ fn build_header_element(
     let spatial_border = if skin.high_contrast && spatial_hovered {
         skin.colors.border_focused
     } else {
-        subtle_border(skin)
+        skin.subtle_border()
     };
     let spatial_fg = if skin.high_contrast && spatial_hovered {
         skin.colors.accent_foreground
@@ -570,7 +573,7 @@ fn build_apps_element(
             .justify_center()
             .rounded(skin.radius.md_dip)
             .when(mute_hovered, |el| {
-                el.bg(hover_row_fill(skin)).when(skin.high_contrast, |el| {
+                el.bg(skin.hover_row_fill()).when(skin.high_contrast, |el| {
                     el.border(skin.radius.border_width_dip, skin.colors.border_focused)
                 })
             })
@@ -684,7 +687,7 @@ fn build_apps_element(
                         .w_full()
                         .h(skin.controls.divider_thickness_dip)
                         .shrink_0()
-                        .bg(divider_color(skin)),
+                        .bg(skin.divider_color()),
                 )
                 .child(
                     div()
@@ -721,8 +724,8 @@ fn build_apps_element(
             .flex_col()
             .w_full()
             .rounded(skin.radius.md_dip)
-            .bg(card_surface_fill(skin))
-            .border(skin.radius.border_width_dip, subtle_border(skin))
+            .bg(skin.card_surface_fill())
+            .border(skin.radius.border_width_dip, skin.subtle_border())
             .overflow_hidden()
             .child(main_row)
             .child_opt(expanded_panel)
@@ -1246,10 +1249,10 @@ impl AudioControlOverlay {
     }
 
     fn root_animated_rect(&self, dpi: u32) -> RECT {
-        let scale = dpi.max(96) as f32 / 96.0;
+        let scale = DpiScale::from_dpi(dpi);
         let offset = self
             .root_motion
-            .slide_offset_px(self.root_motion.current_slide_dip(), scale);
+            .slide_offset_px(self.root_motion.current_slide_dip(), scale.factor());
         let anchor_y = self.placement.map_or(self.root_base_rect.bottom, |p| {
             p.trigger_rect
                 .top
@@ -1261,10 +1264,10 @@ impl AudioControlOverlay {
     }
 
     fn dropdown_animated_rect(&self, dpi: u32) -> RECT {
-        let scale = dpi.max(96) as f32 / 96.0;
+        let scale = DpiScale::from_dpi(dpi);
         let offset = self
             .dropdown_motion
-            .slide_offset_px(self.dropdown_motion.current_slide_dip(), scale);
+            .slide_offset_px(self.dropdown_motion.current_slide_dip(), scale.factor());
         let dy = if self.dropdown_base_rect.top >= self.dropdown_trigger_rect.bottom - 4 {
             -offset
         } else {
@@ -2122,14 +2125,13 @@ impl AudioControlOverlay {
             return;
         }
 
-        let dpi = self.root_win.dpi().max(96);
-        let scale = dpi as f32 / 96.0;
+        let scale = DpiScale::from_dpi(self.root_win.dpi());
         let root_rect = self.root_base_rect;
         let trigger_rect = RECT {
-            left: root_rect.left + (trigger_dip.x * scale).round() as i32,
-            top: root_rect.top + (trigger_dip.y * scale).round() as i32,
-            right: root_rect.left + ((trigger_dip.x + trigger_dip.w) * scale).round() as i32,
-            bottom: root_rect.top + ((trigger_dip.y + trigger_dip.h) * scale).round() as i32,
+            left: root_rect.left + scale.dip_to_px(trigger_dip.x),
+            top: root_rect.top + scale.dip_to_px(trigger_dip.y),
+            right: root_rect.left + scale.dip_to_px(trigger_dip.x + trigger_dip.w),
+            bottom: root_rect.top + scale.dip_to_px(trigger_dip.y + trigger_dip.h),
         };
 
         self.state.open_dropdown = Some(target);
@@ -2226,11 +2228,11 @@ impl AudioControlOverlay {
             .clamp(0.0, scenes.max_apps_scroll_dip);
 
         if let Some(placement) = self.placement {
-            let scale = dpi as f32 / 96.0;
-            let w_px = (scenes.total_size_dip[0] * scale).round().max(1.0) as i32;
-            let h_px = (scenes.total_size_dip[1] * scale).round().max(1.0) as i32;
-            let gap_px = (skin.controls.popover_anchor_gap_dip * scale).round() as i32;
-            let margin_px = (skin.controls.popover_screen_margin_dip * scale).round() as i32;
+            let scale = DpiScale::from_dpi(dpi);
+            let w_px = scale.dip_to_px_size(scenes.total_size_dip[0]);
+            let h_px = scale.dip_to_px_size(scenes.total_size_dip[1]);
+            let gap_px = scale.dip_to_px(skin.controls.popover_anchor_gap_dip);
+            let margin_px = scale.dip_to_px(skin.controls.popover_screen_margin_dip);
             let target = compute_popup_rect(
                 PopupAnchor::TaskbarEdge { placement, gap_px },
                 w_px,
@@ -2296,8 +2298,8 @@ impl AudioControlOverlay {
         let Some(target) = self.state.open_dropdown else {
             return;
         };
-        let dpi = self.root_win.dpi().max(96);
-        let scale = dpi as f32 / 96.0;
+        let scale = DpiScale::from_dpi(self.root_win.dpi());
+        let dpi = scale.dpi();
         let scenes = solve_dropdown_layout(
             [0.0, 0.0],
             self.dropdown_width_dip,
@@ -2311,10 +2313,10 @@ impl AudioControlOverlay {
             .state
             .dropdown_scroll_dip
             .clamp(0.0, scenes.max_scroll_dip);
-        let w_px = (scenes.total_size_dip[0] * scale).round().max(1.0) as i32;
-        let h_px = (scenes.total_size_dip[1] * scale).round().max(1.0) as i32;
-        let gap_px = (DROPDOWN_GAP_DIP * scale).round() as i32;
-        let margin_px = (skin.controls.popover_screen_margin_dip * scale).round() as i32;
+        let w_px = scale.dip_to_px_size(scenes.total_size_dip[0]);
+        let h_px = scale.dip_to_px_size(scenes.total_size_dip[1]);
+        let gap_px = scale.dip_to_px(DROPDOWN_GAP_DIP);
+        let margin_px = scale.dip_to_px(skin.controls.popover_screen_margin_dip);
         let rect = compute_popup_rect(
             PopupAnchor::Dropdown {
                 trigger_rect: self.dropdown_trigger_rect,

@@ -15,7 +15,7 @@ use af_contract::settings::{CoverHoverMode, QuickControlButton};
 use af_motion::MotionPolicy;
 use af_render::{
     Blend, Color, Effect, EffectSource, FontFamily, FontSystem, Frame, Image, Layer, Paint,
-    Rect as DipRect, Renderer, TextAlign, TextSpec, shape_line,
+    Rect as DipRect, Renderer, TextAlign, TextSpec, shape_line, with_alpha,
 };
 use af_skin::{
     BuiltinSkinId, ControlState, FontWeight, IconId, IconPackId, Skin, TextSize, resolve_icon_svg,
@@ -71,7 +71,7 @@ const HOVER_HIDE_DEBOUNCE: Duration = Duration::from_millis(220);
 const TOOLTIP_DURATION: Duration = Duration::from_millis(1100);
 const HOVER_CLUSTER_DESTROY_AFTER: Duration = Duration::from_secs(20);
 const CORRIDOR_MARGIN_PX: i32 = 6;
-const WHEEL_NOTCH: i32 = 120;
+use af_widgets::ui::WHEEL_NOTCH;
 const HOVER_ACTION_COUNT: usize = 7;
 const PREVIEW_WIDTH_DIP: f32 = 220.0;
 const PREVIEW_ART_SIDE_DIP: f32 = 162.0;
@@ -4289,10 +4289,6 @@ const fn rect_equal(a: RECT, b: RECT) -> bool {
 #[allow(dead_code)]
 const fn rects_intersect_win32(a: RECT, b: RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-}
-
-const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
 }
 
 unsafe extern "system" fn overlay_wndproc(

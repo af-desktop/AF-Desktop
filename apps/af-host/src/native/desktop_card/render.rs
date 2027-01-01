@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use af_render::{Color, FontSystem, Frame, Image, Paint, Rect as DipRect, Renderer};
+use af_render::{FontSystem, Frame, Image, Paint, Rect as DipRect, Renderer, with_alpha};
 use af_skin::{IconId, Skin, resolve_icon_svg};
 use af_widgets::{ButtonMotion, CoverBox, IconButton, LyricView, TrackText};
 use windows::Win32::Foundation::HWND;
@@ -12,10 +12,6 @@ use super::layout::{
 };
 pub(super) use crate::native::gpu_context::{PresentOutcome, SharedGpuContext, SharedSurface};
 use crate::native::media::DecodedCover;
-
-const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
-}
 
 fn intersect_clip(outer: Option<DipRect>, inner: DipRect) -> Option<DipRect> {
     if inner.w <= 0.0 || inner.h <= 0.0 {

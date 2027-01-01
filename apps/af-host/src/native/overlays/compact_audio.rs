@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use af_audio::device::Direction;
-use af_render::{FontSystem, Frame, Layer, Rect as DipRect, TextAlign};
+use af_render::{DpiScale, FontSystem, Frame, Layer, Rect as DipRect, TextAlign};
 use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{Element, LayoutBounds, LayoutScene, div, text};
 use windows::{
@@ -521,10 +521,10 @@ impl CompactAudioOverlay {
     }
 
     fn animated_rect(&self, dpi: u32) -> RECT {
-        let scale = dpi.max(96) as f32 / 96.0;
+        let scale = DpiScale::from_dpi(dpi);
         let offset = self
             .motion
-            .slide_offset_px(self.motion.current_slide_dip(), scale);
+            .slide_offset_px(self.motion.current_slide_dip(), scale.factor());
         let anchor_y = self
             .placement
             .map_or(self.base_rect.bottom, |p| rect_center(p.trigger_rect).y);
@@ -1011,11 +1011,11 @@ impl CompactAudioOverlay {
         let Some(placement) = self.placement else {
             return;
         };
-        let scale = dpi.max(96) as f32 / 96.0;
-        let w_px = (size_dip[0] * scale).round().max(1.0) as i32;
-        let h_px = (size_dip[1] * scale).round().max(1.0) as i32;
-        let gap_px = (skin.controls.popover_anchor_gap_dip * scale).round() as i32;
-        let margin_px = (skin.controls.popover_screen_margin_dip * scale).round() as i32;
+        let scale = DpiScale::from_dpi(dpi);
+        let w_px = scale.dip_to_px_size(size_dip[0]);
+        let h_px = scale.dip_to_px_size(size_dip[1]);
+        let gap_px = scale.dip_to_px(skin.controls.popover_anchor_gap_dip);
+        let margin_px = scale.dip_to_px(skin.controls.popover_screen_margin_dip);
         let target = compute_popup_rect(
             PopupAnchor::TaskbarEdge { placement, gap_px },
             w_px,

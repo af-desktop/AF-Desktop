@@ -3,16 +3,14 @@
 use std::{sync::Arc, time::Duration};
 
 use af_audio::device::{Choice as RouteChoice, Direction};
-use af_render::{Color, Frame, Image, Paint, Rect as DipRect, Shape};
+use af_render::{Color, Frame, Image, Paint, Rect as DipRect, Shape, with_alpha};
 use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{Element, custom, div, icon, text};
-
-use super::surface::with_alpha;
 
 pub(in crate::native) const VOLUME_WHEEL_STEP: i32 = 2;
 pub(in crate::native) const SLIDER_DEBOUNCE: Duration = Duration::from_millis(65);
 pub(in crate::native) const VOLUME_SETTLE_PROTECT: Duration = Duration::from_millis(600);
-pub(in crate::native) const WHEEL_NOTCH: i32 = 120;
+pub(in crate::native) use af_widgets::ui::WHEEL_NOTCH;
 
 const SYSTEM_SOUNDS_APP_ID: &str = "system-sounds";
 const BATTERY_LOW_THRESHOLD: u8 = 20;
@@ -196,84 +194,7 @@ pub(in crate::native) fn slider_percent_vertical(rect: DipRect, y_dip: f32, skin
 }
 
 pub(in crate::native) fn wheel_notches(delta: i16) -> i32 {
-    let steps = i32::from(delta) / WHEEL_NOTCH;
-    if steps != 0 {
-        steps
-    } else if delta > 0 {
-        1
-    } else if delta < 0 {
-        -1
-    } else {
-        0
-    }
-}
-
-pub(in crate::native) fn card_surface_fill(skin: &Skin) -> Color {
-    if skin.high_contrast {
-        skin.colors.surface
-    } else {
-        with_alpha(skin.colors.muted, if skin.is_dark { 48 } else { 28 })
-    }
-}
-
-pub(in crate::native) fn selected_row_fill(skin: &Skin, hovered: bool) -> Color {
-    if skin.high_contrast {
-        if hovered {
-            skin.colors.selection
-        } else {
-            skin.colors.primary
-        }
-    } else {
-        with_alpha(
-            skin.colors.primary,
-            match (skin.is_dark, hovered) {
-                (true, true) => 62,
-                (true, false) => 46,
-                (false, true) => 42,
-                (false, false) => 30,
-            },
-        )
-    }
-}
-
-pub(in crate::native) fn hover_row_fill(skin: &Skin) -> Color {
-    if skin.high_contrast {
-        skin.colors.selection
-    } else {
-        with_alpha(skin.colors.accent, if skin.is_dark { 40 } else { 24 })
-    }
-}
-
-pub(in crate::native) fn dropdown_fill(skin: &Skin, hovered: bool, open: bool) -> Color {
-    if skin.high_contrast {
-        if open || hovered {
-            skin.colors.selection
-        } else {
-            skin.colors.surface
-        }
-    } else if open {
-        with_alpha(skin.colors.primary, if skin.is_dark { 52 } else { 34 })
-    } else if hovered {
-        with_alpha(skin.colors.accent, if skin.is_dark { 40 } else { 24 })
-    } else {
-        with_alpha(skin.colors.muted, if skin.is_dark { 48 } else { 28 })
-    }
-}
-
-pub(in crate::native) fn subtle_border(skin: &Skin) -> Color {
-    if skin.high_contrast {
-        skin.colors.border
-    } else {
-        with_alpha(skin.colors.border, if skin.is_dark { 36 } else { 28 })
-    }
-}
-
-pub(in crate::native) fn divider_color(skin: &Skin) -> Color {
-    if skin.high_contrast {
-        skin.colors.border
-    } else {
-        with_alpha(skin.colors.border, if skin.is_dark { 44 } else { 32 })
-    }
+    af_widgets::ui::wheel_notches_immediate(delta)
 }
 
 pub(in crate::native) fn app_initial(name: &str) -> String {
@@ -663,9 +584,9 @@ pub(in crate::native) fn device_option_row<Id>(
         skin.colors.primary
     };
     let bg = if selected {
-        Some(selected_row_fill(skin, hovered))
+        Some(skin.selected_row_fill(hovered))
     } else if hovered {
-        Some(hover_row_fill(skin))
+        Some(skin.hover_row_fill())
     } else {
         None
     };
@@ -751,7 +672,7 @@ pub(in crate::native) fn combo_trigger<Id>(
     } else if active_open {
         with_alpha(skin.colors.primary, if skin.is_dark { 160 } else { 140 })
     } else {
-        subtle_border(skin)
+        skin.subtle_border()
     };
 
     div()
@@ -762,7 +683,7 @@ pub(in crate::native) fn combo_trigger<Id>(
         .h(skin.controls.popover_dropdown_height_dip)
         .px(skin.controls.popover_item_padding_x_dip)
         .rounded(skin.radius.md_dip)
-        .bg(dropdown_fill(skin, active_hover, active_open))
+        .bg(skin.dropdown_fill(active_hover, active_open))
         .border(border_w, border_color)
         .overflow_hidden()
         .child(
@@ -801,7 +722,7 @@ pub(in crate::native) fn icon_ghost_button<Id>(
         .justify_center()
         .rounded(skin.radius.md_dip)
         .when(hovered, |el| {
-            el.bg(hover_row_fill(skin)).when(skin.high_contrast, |el| {
+            el.bg(skin.hover_row_fill()).when(skin.high_contrast, |el| {
                 el.border(skin.radius.border_width_dip, skin.colors.border_focused)
             })
         })

@@ -510,6 +510,9 @@ fn overlay_popups_have_no_bare_style_tokens() {
         "apps/af-host/src/native/overlays/edit_toolbar/mod.rs",
         "apps/af-host/src/native/overlays/edit_toolbar/shell.rs",
         "apps/af-host/src/native/overlays/edit_toolbar/media_bar.rs",
+        "apps/af-host/src/native/overlays/edit_toolbar/media_bar_tabs.rs",
+        "apps/af-host/src/native/overlays/edit_toolbar/media_bar_tabs_ext.rs",
+        "apps/af-host/src/native/overlays/edit_toolbar/apply.rs",
         "apps/af-host/src/native/overlays/edit_toolbar/timer.rs",
         "apps/af-host/src/native/overlays/edit_toolbar/metrics.rs",
         "apps/af-host/src/native/desktop_card/render.rs",
@@ -706,7 +709,6 @@ fn no_primary_blue_fill_on_playback_buttons() {
         "apps/af-host/src/native/timer_card/render.rs",
         "apps/af-host/src/native/hover_bar.rs",
         "apps/af-host/src/native/render/media.rs",
-        "apps/af-host/src/native/overlays/full_panel.rs",
     ] {
         let cleaned = read_prod_source(rel);
         assert!(

@@ -8,7 +8,7 @@ use af_contract::settings::{
 use af_motion::MotionPolicy;
 use af_render::{
     Blend, Color, Effect, EffectSource, FontFamily, FontSystem, Frame, Gradient, Image, Layer,
-    Paint, Rect as DipRect, ShaderEffect,
+    Paint, Rect as DipRect, ShaderEffect, with_alpha,
 };
 use af_skin::{IconId, Skin, SurfaceMaterial};
 use af_widgets::{
@@ -1363,10 +1363,6 @@ fn draw_hover_block_plate(
             );
         }
     }
-}
-
-const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
 }
 
 fn draw_top_highlight_line(

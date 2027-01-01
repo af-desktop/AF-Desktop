@@ -1154,9 +1154,7 @@ fn draw_spectrum(
     }
 }
 
-pub(super) const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
-}
+pub(super) use af_render::with_alpha;
 
 pub(super) const fn transparent(color: Color) -> Color {
     with_alpha(color, 0)

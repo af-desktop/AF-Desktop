@@ -25,7 +25,7 @@ use af_contract::{
     bus::{Payload as BusPayload, SubscriptionOptions, Topic as BusTopic},
     lyrics::State as LyricsState,
     media::{MediaAction, MediaSession, MediaTarget, Playback, Timeline, Track},
-    settings::{ApplyStatus, DesktopCardPlacement, Mutation, PreferenceChanges, SurfaceMode},
+    settings::{ApplyStatus, DesktopCardPlacement, Mutation, PreferenceChanges},
     spectrum::Target as SpectrumTarget,
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -704,6 +704,7 @@ enum Interaction {
     SaveMediaBarQuick(super::preferences::MediaBarQuickPatch),
     SaveMetricsQuick(super::preferences::MetricsQuickPatch),
     SaveMetricsSettings(af_contract::settings::MetricsSettings),
+    SaveTimerQuick(super::preferences::TimerQuickPatch),
     PublishLayoutEdit(bool),
 }
 
@@ -1107,6 +1108,13 @@ impl Client {
     /// 异步保存或重置性能监控设置。
     pub(super) fn save_metrics_settings(&self, settings: af_contract::settings::MetricsSettings) {
         self.enqueue_interaction(Interaction::SaveMetricsSettings(settings));
+    }
+
+    /// 异步局部持久化计时器插件快捷设置补丁。
+    pub(super) fn save_timer_quick_patch(&self, patch: super::preferences::TimerQuickPatch) {
+        if !patch.is_empty() {
+            self.enqueue_interaction(Interaction::SaveTimerQuick(patch));
+        }
     }
 
     pub fn publish_layout_edit(&self, active: bool) {
@@ -1783,6 +1791,9 @@ async fn interaction_worker(
             Interaction::SaveMetricsSettings(settings) => {
                 save_metrics_settings_remote(settings).await;
             }
+            Interaction::SaveTimerQuick(patch) => {
+                save_timer_quick_remote(patch).await;
+            }
             Interaction::PublishLayoutEdit(active) => {
                 publish_layout_edit_remote(active).await;
             }
@@ -2378,189 +2389,133 @@ async fn save_media_bar_placement_remote(
     );
 }
 
-async fn save_media_bar_quick_remote(patch: super::preferences::MediaBarQuickPatch) {
-    if patch.is_empty() {
+async fn mutate_preferences_remote(
+    tags: [&'static str; 5],
+    build: impl FnOnce(af_contract::settings::Settings) -> Option<PreferenceChanges>,
+) {
+    let (instance_id, revision, current) = match query_async(Command::SettingsGet).await {
+        Ok(Ok(Reply::SettingsSnapshot {
+            instance_id,
+            snapshot,
+        })) => (instance_id, snapshot.revision, snapshot.current),
+        Ok(Ok(_)) => return,
+        Ok(Err(failure)) => {
+            af_diagnostics::warning(failure.code().as_str(), tags[0]);
+            return;
+        }
+        Err(_) => {
+            af_diagnostics::warning("AF-IPC-004", tags[1]);
+            return;
+        }
+    };
+    let Some(changes) = build(current) else {
         return;
-    }
-    let (instance_id, revision, mut next_appearance, mut next_mb) =
-        match query_async(Command::SettingsGet).await {
-            Ok(Ok(Reply::SettingsSnapshot {
-                instance_id,
-                snapshot,
-            })) => (
-                instance_id,
-                snapshot.revision,
-                snapshot.current.appearance,
-                snapshot.current.components.media_bar,
-            ),
-            Ok(Ok(_)) => return,
-            Ok(Err(failure)) => {
-                af_diagnostics::warning(failure.code().as_str(), "media_bar_quick_read_rejected");
-                return;
-            }
-            Err(_) => {
-                af_diagnostics::warning("AF-IPC-004", "media_bar_quick_read_unavailable");
-                return;
-            }
-        };
-    let mut app_dirty = false;
-    if let Some(mode) = patch.surface_mode {
-        next_appearance.surface_mode = mode;
-        next_appearance.taskbar_background = mode == SurfaceMode::Frosted;
-        app_dirty = true;
-    }
-    if let Some(enabled) = patch.blurred_cover_backdrop {
-        next_appearance.blurred_cover_backdrop = enabled;
-        app_dirty = true;
-    }
-    if let Some(enabled) = patch.taskbar_border {
-        next_appearance.taskbar_border = enabled;
-        app_dirty = true;
-    }
-    let mut mb_dirty = false;
-    if let Some(enabled) = patch.bottom_progress_bar {
-        next_mb.bottom_progress_bar = enabled;
-        mb_dirty = true;
-    }
-    if let Some(mode) = patch.hover_mode {
-        next_mb.hover_controls_mode = mode;
-        mb_dirty = true;
-    }
-    if let Some(mode) = patch.cover_hover {
-        next_mb.cover_hover = mode;
-        mb_dirty = true;
-    }
-    if let Some(enabled) = patch.tooltip_enabled {
-        next_mb.tooltip_enabled = enabled;
-        mb_dirty = true;
-    }
-    if let Some(mut units) = patch.no_media_main_units {
-        af_contract::settings::normalize_no_media_main_units(&mut units);
-        next_mb.no_media_main_units = units;
-        mb_dirty = true;
-    }
-    if !app_dirty && !mb_dirty {
-        return;
-    }
+    };
     let result = query_async(Command::SettingsApply {
         instance_id,
         revision,
         mutation: Mutation::SetPreferences {
-            changes: Box::new(PreferenceChanges {
-                appearance: app_dirty.then_some(next_appearance),
-                media_bar: mb_dirty.then_some(next_mb),
-                ..Default::default()
-            }),
+            changes: Box::new(changes),
         },
     })
     .await;
-    log_settings_apply_result(
-        result,
-        "media_bar_quick_save_conflict",
-        "media_bar_quick_save_rejected",
-        "media_bar_quick_save_unavailable",
-    );
+    log_settings_apply_result(result, tags[2], tags[3], tags[4]);
+}
+
+async fn save_media_bar_quick_remote(patch: super::preferences::MediaBarQuickPatch) {
+    if patch.is_empty() {
+        return;
+    }
+    mutate_preferences_remote(
+        [
+            "media_bar_quick_read_rejected",
+            "media_bar_quick_read_unavailable",
+            "media_bar_quick_save_conflict",
+            "media_bar_quick_save_rejected",
+            "media_bar_quick_save_unavailable",
+        ],
+        |mut current| {
+            let (app_dirty, mb_dirty, notif_dirty) = patch.apply_to(
+                &mut current.appearance,
+                &mut current.components.media_bar,
+                &mut current.media_and_notifications.notifications,
+            );
+            (app_dirty || mb_dirty || notif_dirty).then_some(PreferenceChanges {
+                appearance: app_dirty.then_some(current.appearance),
+                media_bar: mb_dirty.then_some(current.components.media_bar),
+                media_and_notifications: notif_dirty.then_some(current.media_and_notifications),
+                ..Default::default()
+            })
+        },
+    )
+    .await;
 }
 
 async fn save_metrics_quick_remote(patch: super::preferences::MetricsQuickPatch) {
     if patch.is_empty() {
         return;
     }
-    let (instance_id, revision, mut next_metrics) = match query_async(Command::SettingsGet).await {
-        Ok(Ok(Reply::SettingsSnapshot {
-            instance_id,
-            snapshot,
-        })) => (instance_id, snapshot.revision, snapshot.current.metrics),
-        Ok(Ok(_)) => return,
-        Ok(Err(failure)) => {
-            af_diagnostics::warning(failure.code().as_str(), "metrics_quick_read_rejected");
-            return;
-        }
-        Err(_) => {
-            af_diagnostics::warning("AF-IPC-004", "metrics_quick_read_unavailable");
-            return;
-        }
-    };
-    let mut dirty = false;
-    if let Some(mode) = patch.mode
-        && next_metrics.mode != mode
-    {
-        next_metrics.mode = mode;
-        dirty = true;
-    }
-    if let Some(style) = patch.style
-        && next_metrics.style != style
-    {
-        next_metrics.style = style;
-        dirty = true;
-    }
-    if let Some(enabled) = patch.enabled_metrics {
-        let mut dedup = Vec::with_capacity(enabled.len());
-        for kind in enabled {
-            if !dedup.contains(&kind) {
-                dedup.push(kind);
-            }
-        }
-        if !dedup.is_empty() && next_metrics.enabled_metrics != dedup {
-            next_metrics.enabled_metrics = dedup;
-            dirty = true;
-        }
-    }
-    if !dirty {
-        return;
-    }
-    let result = query_async(Command::SettingsApply {
-        instance_id,
-        revision,
-        mutation: Mutation::SetPreferences {
-            changes: Box::new(PreferenceChanges {
-                metrics: Some(next_metrics),
-                ..Default::default()
-            }),
+    mutate_preferences_remote(
+        [
+            "metrics_quick_read_rejected",
+            "metrics_quick_read_unavailable",
+            "metrics_quick_save_conflict",
+            "metrics_quick_save_rejected",
+            "metrics_quick_save_unavailable",
+        ],
+        |mut current| {
+            patch
+                .apply_to(&mut current.metrics)
+                .then_some(PreferenceChanges {
+                    metrics: Some(current.metrics),
+                    ..Default::default()
+                })
         },
-    })
+    )
     .await;
-    log_settings_apply_result(
-        result,
-        "metrics_quick_save_conflict",
-        "metrics_quick_save_rejected",
-        "metrics_quick_save_unavailable",
-    );
 }
 
 async fn save_metrics_settings_remote(next_metrics: af_contract::settings::MetricsSettings) {
-    let (instance_id, revision) = match query_async(Command::SettingsGet).await {
-        Ok(Ok(Reply::SettingsSnapshot {
-            instance_id,
-            snapshot,
-        })) => (instance_id, snapshot.revision),
-        Ok(Ok(_)) => return,
-        Ok(Err(failure)) => {
-            af_diagnostics::warning(failure.code().as_str(), "metrics_save_read_rejected");
-            return;
-        }
-        Err(_) => {
-            af_diagnostics::warning("AF-IPC-004", "metrics_save_read_unavailable");
-            return;
-        }
-    };
-    let result = query_async(Command::SettingsApply {
-        instance_id,
-        revision,
-        mutation: Mutation::SetPreferences {
-            changes: Box::new(PreferenceChanges {
+    mutate_preferences_remote(
+        [
+            "metrics_save_read_rejected",
+            "metrics_save_read_unavailable",
+            "metrics_save_conflict",
+            "metrics_save_rejected",
+            "metrics_save_unavailable",
+        ],
+        |_| {
+            Some(PreferenceChanges {
                 metrics: Some(next_metrics),
                 ..Default::default()
-            }),
+            })
         },
-    })
+    )
     .await;
-    log_settings_apply_result(
-        result,
-        "metrics_save_conflict",
-        "metrics_save_rejected",
-        "metrics_save_unavailable",
-    );
+}
+
+async fn save_timer_quick_remote(patch: super::preferences::TimerQuickPatch) {
+    if patch.is_empty() {
+        return;
+    }
+    mutate_preferences_remote(
+        [
+            "timer_quick_read_rejected",
+            "timer_quick_read_unavailable",
+            "timer_quick_save_conflict",
+            "timer_quick_save_rejected",
+            "timer_quick_save_unavailable",
+        ],
+        |mut current| {
+            patch
+                .apply_to(&mut current.timer)
+                .then_some(PreferenceChanges {
+                    timer: Some(current.timer),
+                    ..Default::default()
+                })
+        },
+    )
+    .await;
 }
 
 async fn publish_layout_edit_remote(active: bool) {

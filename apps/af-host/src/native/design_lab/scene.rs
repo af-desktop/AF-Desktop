@@ -5,7 +5,7 @@ use std::{collections::HashMap, time::Duration};
 use af_motion::{FrameRequest, MotionPolicy};
 use af_render::{
     Color, Effect, FontFamily, FontSystem, Frame, Gradient, Image, Layer, Paint, Rect, Renderer,
-    TextAlign, TextSpec,
+    TextAlign, TextSpec, with_alpha,
 };
 use af_skin::{IconId, IconPackId, NativeBackdropKind, Skin, contrast_ratio, resolve_icon_svg};
 use af_widgets::{
@@ -2048,10 +2048,6 @@ impl<'a> LabCanvas<'a> {
             bx += w + btn_gap;
         }
     }
-}
-
-fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
 }
 
 fn chip_width(label: &str) -> f32 {

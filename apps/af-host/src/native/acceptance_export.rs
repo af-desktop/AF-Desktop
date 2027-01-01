@@ -74,7 +74,7 @@ use super::{
             CompactAudioMode, CompactDrawState, paint_compact_scenes, solve_compact_layout_at,
         },
         edit_toolbar::{
-            EditToolbarHit, EditToolbarState, EditUnitToggle, apply_unit_toggle,
+            EditToolbarGroup, EditToolbarHit, EditToolbarState, EditUnitToggle, apply_unit_toggle,
             build_edit_toolbar_scene, draw_edit_toolbar_into,
         },
         menu_popup::{
@@ -3680,7 +3680,8 @@ fn export_sheet_04_overlays_and_edit(
         SurfaceMode::Frosted,
         HoverControlsMode::InlineBlur,
         None,
-    );
+    )
+    .with_active_group(Some(EditToolbarGroup::Layout));
     let tb_state_3 = EditToolbarState::from_layout_and_prefs(
         &base_layout,
         TaskbarPlacementMode::Auto,

@@ -1,13 +1,10 @@
-//! Wave 3 Win11 原生 Acrylic 磨砂浮层集群（共享底座、自绘菜单、任务栏轻弹窗、托盘音频控制、切歌通知）。
-//!
-//! 注：`full_panel` 当前暂时下线全部用户入口，源码保留并维持类型检查，备后续按需恢复。
+//! Wave 3 Win11 原生 Acrylic 磨砂浮层集群（共享底座、自绘菜单、任务栏轻弹窗、托盘音频控制、切歌通知、编辑微工具条）。
 
 pub(super) mod audio_control;
 pub(super) mod audio_shared;
 pub(super) mod compact_audio;
 pub(super) mod edit_toolbar;
 pub(super) mod export;
-pub(super) mod full_panel;
 pub(super) mod menu_popup;
 pub(super) mod surface;
 pub(super) mod track_toast;

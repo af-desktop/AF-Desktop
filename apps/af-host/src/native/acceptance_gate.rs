@@ -65,7 +65,7 @@ const BAR_WIDTH_SPECTRUM_DIP: f32 = 320.0;
 const BAR_WIDTH_METRICS_DIP: f32 = 320.0;
 const BAR_WIDTH_OVERLAY_DIP: f32 = 420.0;
 const BAR_WIDTH_NO_MEDIA_DIP: f32 = 48.0;
-const TOOLBAR_CANVAS_DIP: [f32; 2] = [920.0, 120.0];
+const TOOLBAR_CANVAS_DIP: [f32; 2] = [700.0, 140.0];
 const TOOLBAR_ORIGIN_DIP: [f32; 2] = [8.0, 8.0];
 const CUSTOM_ACCENT_HEX: &str = "#E85D75";
 const FROZEN_PROGRESS: f32 = 0.62;
@@ -721,6 +721,25 @@ impl GateCtx<'_> {
         let h_px = (TOOLBAR_CANVAS_DIP[1] * EXPORT_SCALE).round() as u32;
         let (bounds, scene) =
             build_edit_toolbar_scene(TOOLBAR_ORIGIN_DIP, state, None, None, skin, self.fonts);
+        if bounds.w > 640.0 + 0.5
+            || bounds.x + bounds.w > TOOLBAR_CANVAS_DIP[0]
+            || bounds.y + bounds.h > TOOLBAR_CANVAS_DIP[1]
+        {
+            return Err(format!(
+                "edit_toolbar_bounds_overflow:w={:.1},h={:.1}",
+                bounds.w, bounds.h
+            ));
+        }
+        let entries = scene.hit_map().entries();
+        for (i, (id_a, a)) in entries.iter().enumerate() {
+            for (id_b, b) in &entries[i + 1..] {
+                let ox = a.x < b.x + b.w && a.x + a.w > b.x;
+                let oy = a.y < b.y + b.h && a.y + a.h > b.y;
+                if ox && oy {
+                    return Err(format!("edit_toolbar_hit_overlap:{id_a:?}_vs_{id_b:?}"));
+                }
+            }
+        }
         let mut frame = Frame::new(EXPORT_DPI, Duration::ZERO);
         draw_edit_toolbar_into(&mut frame, bounds, &scene, skin, false, 0.0);
         let target = offscreen::try_target(self.device, [w_px, h_px])?;
@@ -1979,9 +1998,10 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     );
 
     let metrics_gpu_state = base_state
+        .clone()
         .with_metrics(&af_contract::settings::MetricsSettings {
             enabled_metrics: vec![MetricKind::Cpu, MetricKind::Memory, MetricKind::Gpu],
-            ..metrics_base
+            ..metrics_base.clone()
         })
         .with_target(EditTarget::Metrics);
     let metrics_gpu_img = ctx.render_toolbar(&skin, &metrics_gpu_state)?;
@@ -1989,6 +2009,110 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         "toolbar_metrics_toggle_gpu",
         &metrics_img,
         &metrics_gpu_img,
+        32,
+    );
+
+    // 新标签与共享微控件单因子像素探针：外观自定义色点/磨砂滑块、歌词预设/高亮色点/4 轴滑块、
+    // 频谱样式循环选/柱数滑块、交互切歌通知/快捷按钮、性能样式/间隔、计时器滑块/开关。
+    let mut appearance_custom = surface_state.clone();
+    appearance_custom.accent_source = AccentSource::Custom;
+    appearance_custom.custom_accent_hex = Some(af_skin::ACCENT_SWATCH_HEXES[2].into());
+    appearance_custom.frost_strength = 85;
+    let appearance_custom_img = ctx.render_toolbar(&skin, &appearance_custom)?;
+    ctx.check_toggle(
+        "toolbar_appearance_custom_accent_swatches",
+        &surface_img,
+        &appearance_custom_img,
+        32,
+    );
+
+    let lyrics_base = base_state
+        .clone()
+        .with_active_group(Some(EditToolbarGroup::Lyrics));
+    let lyrics_base_img = ctx.render_toolbar(&skin, &lyrics_base)?;
+    ctx.check_toggle(
+        "toolbar_group_expand_lyrics",
+        &base_img,
+        &lyrics_base_img,
+        128,
+    );
+    let mut lyrics_toggled = lyrics_base;
+    lyrics_toggled.lyrics_auto_color = false;
+    lyrics_toggled.lyrics_custom_highlight_hex =
+        Some(af_skin::LYRIC_HIGHLIGHT_SWATCH_HEXES[3].into());
+    lyrics_toggled.lyrics_effect_customized = true;
+    lyrics_toggled.lyrics_word_glow = true;
+    lyrics_toggled.lyrics_glow_strength = 95;
+    let lyrics_toggled_img = ctx.render_toolbar(&skin, &lyrics_toggled)?;
+    ctx.check_toggle(
+        "toolbar_lyrics_swatches_and_glow_slider",
+        &lyrics_base_img,
+        &lyrics_toggled_img,
+        32,
+    );
+
+    let spectrum_base = base_state
+        .clone()
+        .with_active_group(Some(EditToolbarGroup::Spectrum));
+    let spectrum_base_img = ctx.render_toolbar(&skin, &spectrum_base)?;
+    ctx.check_toggle(
+        "toolbar_group_expand_spectrum",
+        &base_img,
+        &spectrum_base_img,
+        128,
+    );
+    let mut spectrum_toggled = spectrum_base;
+    spectrum_toggled.spectrum_style = SpectrumStyle::SiriWave;
+    spectrum_toggled.spectrum_bands = 30;
+    let spectrum_toggled_img = ctx.render_toolbar(&skin, &spectrum_toggled)?;
+    ctx.check_toggle(
+        "toolbar_spectrum_cycle_and_bands_slider",
+        &spectrum_base_img,
+        &spectrum_toggled_img,
+        32,
+    );
+
+    let mut interaction_toggled = hover_group_base;
+    interaction_toggled.track_toast_enabled = true;
+    interaction_toggled.track_toast_anchor = af_contract::notifications::Anchor::BottomRight;
+    interaction_toggled.quick_control_buttons.pop();
+    let interaction_toggled_img = ctx.render_toolbar(&skin, &interaction_toggled)?;
+    ctx.check_toggle(
+        "toolbar_interaction_toast_and_quick_controls",
+        &hover_group_base_img,
+        &interaction_toggled_img,
+        32,
+    );
+
+    let metrics_style_state = base_state
+        .clone()
+        .with_metrics(&af_contract::settings::MetricsSettings {
+            style: MetricsVisualStyle::Ring,
+            cycle_interval_secs: 20,
+            ..metrics_base
+        })
+        .with_target(EditTarget::Metrics);
+    let metrics_style_img = ctx.render_toolbar(&skin, &metrics_style_state)?;
+    ctx.check_toggle(
+        "toolbar_metrics_style_cycle_and_interval_slider",
+        &metrics_img,
+        &metrics_style_img,
+        32,
+    );
+
+    let timer_tuned_state = base_state
+        .with_timer(&af_contract::settings::TimerSettings {
+            focus_minutes: 45,
+            auto_advance: true,
+            show_desktop_card: false,
+            ..Default::default()
+        })
+        .with_target(EditTarget::Timer);
+    let timer_tuned_img = ctx.render_toolbar(&skin, &timer_tuned_state)?;
+    ctx.check_toggle(
+        "toolbar_timer_sliders_and_toggles",
+        &timer_img,
+        &timer_tuned_img,
         32,
     );
 

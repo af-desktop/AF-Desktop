@@ -4,7 +4,10 @@
 
 use std::time::{Duration, Instant};
 
-use af_render::{Color, FontFamily, FontSystem, Frame, Image, Paint, Rect as DipRect, TextAlign};
+use af_render::{
+    Color, DpiScale, FontFamily, FontSystem, Frame, Image, Paint, Rect as DipRect, TextAlign,
+    with_alpha,
+};
 use af_skin::{FontWeight, IconId, Skin, TextSize};
 use af_widgets::{
     measure_text_width_dip,
@@ -27,7 +30,7 @@ use super::surface::{
     OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions, PopupAnchor,
     PopupMotion, PopupPlacement, PresentOutcome, compute_popup_rect, draw_overlay_surface,
     draw_with_popup_opacity, monitor_work_area_and_dpi, offset_rect, popup_motion_policy,
-    slide_offset_for_placement, with_alpha,
+    slide_offset_for_placement,
 };
 use crate::native::menu::{Choice, Entry, Origin};
 
@@ -275,8 +278,10 @@ pub(in crate::native) fn rasterize_menu_icons(
     dpi: u32,
     mut rasterize: impl FnMut(IconId, u32, Color) -> Option<Image>,
 ) -> Vec<Option<Image>> {
-    let scale = dpi.max(96) as f32 / 96.0;
-    let icon_px = (skin.controls.popover_icon_dip * scale).round().max(12.0) as u32;
+    let scale = DpiScale::from_dpi(dpi);
+    let icon_px = (skin.controls.popover_icon_dip * scale.factor())
+        .round()
+        .max(12.0) as u32;
     items
         .iter()
         .enumerate()
@@ -755,10 +760,10 @@ impl MenuPopupOverlay {
     }
 
     fn root_animated_rect(&self, dpi: u32) -> RECT {
-        let scale = dpi.max(96) as f32 / 96.0;
+        let scale = DpiScale::from_dpi(dpi);
         let offset = self
             .root_motion
-            .slide_offset_px(self.root_motion.current_slide_dip(), scale);
+            .slide_offset_px(self.root_motion.current_slide_dip(), scale.factor());
         let (dx, dy) = slide_offset_for_placement(
             self.placement,
             self.root_base_rect,
@@ -769,10 +774,10 @@ impl MenuPopupOverlay {
     }
 
     fn sub_animated_rect(&self, dpi: u32) -> RECT {
-        let scale = dpi.max(96) as f32 / 96.0;
+        let scale = DpiScale::from_dpi(dpi);
         let offset = self
             .sub_motion
-            .slide_offset_px(self.sub_motion.current_slide_dip(), scale);
+            .slide_offset_px(self.sub_motion.current_slide_dip(), scale.factor());
         offset_rect(
             self.sub_base_rect,
             offset.saturating_mul(self.sub_slide_dir_x),
@@ -805,12 +810,12 @@ impl MenuPopupOverlay {
             return false;
         }
         let (_mon, work_area, dpi) = monitor_work_area_and_dpi(point);
-        let scale = dpi as f32 / 96.0;
+        let scale = DpiScale::from_dpi(dpi);
         let level = OpenMenuLevel::new(entries, skin, fonts);
-        let w_px = (level.layout.width_dip * scale).round().max(1.0) as i32;
-        let h_px = (level.layout.height_dip * scale).round().max(1.0) as i32;
-        let gap_px = (skin.controls.popover_anchor_gap_dip * scale).round() as i32;
-        let margin_px = (skin.controls.popover_screen_margin_dip * scale).round() as i32;
+        let w_px = scale.dip_to_px_size(level.layout.width_dip);
+        let h_px = scale.dip_to_px_size(level.layout.height_dip);
+        let gap_px = scale.dip_to_px(skin.controls.popover_anchor_gap_dip);
+        let margin_px = scale.dip_to_px(skin.controls.popover_screen_margin_dip);
         let target = compute_menu_rect(point, placement, w_px, h_px, work_area, gap_px, margin_px);
 
         self.root_base_rect = target;
@@ -902,16 +907,16 @@ impl MenuPopupOverlay {
             self.root_win
                 .sync_backdrop(&skin.surface_card, skin.is_dark, true);
             if skin_changed {
-                let dpi = self.root_win.dpi().max(96);
-                let scale = dpi as f32 / 96.0;
-                let margin_px = (skin.controls.popover_screen_margin_dip * scale).round() as i32;
+                let scale = DpiScale::from_dpi(self.root_win.dpi());
+                let dpi = scale.dpi();
+                let margin_px = scale.dip_to_px(skin.controls.popover_screen_margin_dip);
                 let mut parent_row_layout = None;
                 let mut next_root_target = None;
                 if let Some(root) = self.root.as_mut() {
                     root.layout = MenuLayout::compute(&root.models, skin, fonts);
-                    let w_px = (root.layout.width_dip * scale).round().max(1.0) as i32;
-                    let h_px = (root.layout.height_dip * scale).round().max(1.0) as i32;
-                    let gap_px = (skin.controls.popover_anchor_gap_dip * scale).round() as i32;
+                    let w_px = scale.dip_to_px_size(root.layout.width_dip);
+                    let h_px = scale.dip_to_px_size(root.layout.height_dip);
+                    let gap_px = scale.dip_to_px(skin.controls.popover_anchor_gap_dip);
                     next_root_target = Some(compute_menu_rect(
                         self.anchor_point,
                         self.placement,
@@ -939,16 +944,16 @@ impl MenuPopupOverlay {
                     if let Some(row_layout) = parent_row_layout {
                         let root_rect = self.root_base_rect;
                         let parent_item_rect = RECT {
-                            left: root_rect.left + (row_layout.rect.x * scale).round() as i32,
-                            top: root_rect.top + (row_layout.rect.y * scale).round() as i32,
+                            left: root_rect.left + scale.dip_to_px(row_layout.rect.x),
+                            top: root_rect.top + scale.dip_to_px(row_layout.rect.y),
                             right: root_rect.left
-                                + ((row_layout.rect.x + row_layout.rect.w) * scale).round() as i32,
+                                + scale.dip_to_px(row_layout.rect.x + row_layout.rect.w),
                             bottom: root_rect.top
-                                + ((row_layout.rect.y + row_layout.rect.h) * scale).round() as i32,
+                                + scale.dip_to_px(row_layout.rect.y + row_layout.rect.h),
                         };
-                        let w_px = (sub.layout.width_dip * scale).round().max(1.0) as i32;
-                        let h_px = (sub.layout.height_dip * scale).round().max(1.0) as i32;
-                        let overlap_px = (SUBMENU_OVERLAP_DIP * scale).round() as i32;
+                        let w_px = scale.dip_to_px_size(sub.layout.width_dip);
+                        let h_px = scale.dip_to_px_size(sub.layout.height_dip);
+                        let overlap_px = scale.dip_to_px(SUBMENU_OVERLAP_DIP);
                         next_sub_target = Some((
                             parent_item_rect,
                             compute_popup_rect(
@@ -1365,25 +1370,23 @@ impl MenuPopupOverlay {
             }
             return;
         }
-        let dpi = self.root_win.dpi().max(96);
-        let scale = dpi as f32 / 96.0;
+        let scale = DpiScale::from_dpi(self.root_win.dpi());
+        let dpi = scale.dpi();
         let root_rect = self.root_base_rect;
         let parent_item_rect = RECT {
-            left: root_rect.left + (row_layout.rect.x * scale).round() as i32,
-            top: root_rect.top + (row_layout.rect.y * scale).round() as i32,
-            right: root_rect.left
-                + ((row_layout.rect.x + row_layout.rect.w) * scale).round() as i32,
-            bottom: root_rect.top
-                + ((row_layout.rect.y + row_layout.rect.h) * scale).round() as i32,
+            left: root_rect.left + scale.dip_to_px(row_layout.rect.x),
+            top: root_rect.top + scale.dip_to_px(row_layout.rect.y),
+            right: root_rect.left + scale.dip_to_px(row_layout.rect.x + row_layout.rect.w),
+            bottom: root_rect.top + scale.dip_to_px(row_layout.rect.y + row_layout.rect.h),
         };
         let mut sub_level = OpenMenuLevel::new(child_entries, skin, fonts);
         if focus_first {
             sub_level.active_index = first_selectable(&sub_level.models);
         }
-        let w_px = (sub_level.layout.width_dip * scale).round().max(1.0) as i32;
-        let h_px = (sub_level.layout.height_dip * scale).round().max(1.0) as i32;
-        let overlap_px = (SUBMENU_OVERLAP_DIP * scale).round() as i32;
-        let margin_px = (skin.controls.popover_screen_margin_dip * scale).round() as i32;
+        let w_px = scale.dip_to_px_size(sub_level.layout.width_dip);
+        let h_px = scale.dip_to_px_size(sub_level.layout.height_dip);
+        let overlap_px = scale.dip_to_px(SUBMENU_OVERLAP_DIP);
+        let margin_px = scale.dip_to_px(skin.controls.popover_screen_margin_dip);
         let target = compute_popup_rect(
             PopupAnchor::Submenu {
                 parent_item_rect,

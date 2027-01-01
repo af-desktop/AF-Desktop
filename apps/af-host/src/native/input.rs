@@ -39,7 +39,7 @@ use super::{
     win32::{Event, axis},
 };
 
-const WHEEL_NOTCH: i32 = 120;
+use af_widgets::ui::WHEEL_NOTCH;
 const VOLUME_STEP_PERCENT: i32 = 2;
 const TRACK_SKIP_QUIET_PERIOD: Duration = Duration::from_millis(500);
 const CHORD_SUPPRESS_WINDOW: Duration = Duration::from_millis(750);

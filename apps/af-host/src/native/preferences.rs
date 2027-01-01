@@ -11,11 +11,13 @@ use af_contract::{
     bus::{Cursor, Payload, Topic},
     plugins::{PluginInstallState, PluginManifest, PluginSettings, builtin_catalog},
     settings::{
-        AccentSource, AppearanceSettings, BackdropPreference, CoverHoverMode, DesktopCardPlacement,
-        DisplaySettings, FloatingBarSettings, FrostTint, HoverControlsMode, InteractionSettings,
-        MediaBarVisualSettings, MetricKind, MetricsLayoutMode, MetricsSettings, MetricsVisualStyle,
-        NotificationSettings, QuickLaunchMode, QuickLaunchSettings, SurfaceMode,
-        TaskbarPlacementMode, TimerSettings,
+        AccentSource, AppearanceSettings, BackdropPreference, BlurredCoverStyle, CoverHoverMode,
+        CoverProgressMode, DesktopCardPlacement, DisplaySettings, FloatingBarSettings, FrostTint,
+        HoverControlsMode, InteractionSettings, LyricFillStyle, LyricHighlightGranularity,
+        LyricMotionStyle, LyricWordEffect, MediaBarVisualSettings, MetricKind, MetricsLayoutMode,
+        MetricsSettings, MetricsVisualStyle, NotificationSettings, QuickControlButton,
+        QuickLaunchMode, QuickLaunchSettings, SpectrumColorMode, SpectrumSourceMode, SpectrumStyle,
+        SurfaceMode, TaskbarPlacementMode, TextAlignMode, TextLayoutMode, TimerSettings,
     },
 };
 use af_skin::{
@@ -161,6 +163,7 @@ pub(super) fn system_contrast() -> Option<([u8; 3], [u8; 3])> {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Preferences {
     display: DisplaySettings,
     pub palette: Palette,
@@ -402,25 +405,13 @@ impl Preferences {
             contrast: snap.contrast,
             accent: snap.accent,
         };
-        Self {
-            display: self.display.clone(),
-            palette: Palette::resolve(&self.appearance, system),
-            quick_launch: self.quick_launch.clone(),
-            appearance: self.appearance.clone(),
-            media_bar: self.media_bar.clone(),
-            interaction: self.interaction.clone(),
-            notifications: self.notifications.clone(),
-            plugins: self.plugins.clone(),
-            timer: self.timer.clone(),
-            metrics: self.metrics.clone(),
-            plugins_enabled: self.plugins_enabled,
-            desktop_cards: self.desktop_cards.clone(),
-            floating_bar: self.floating_bar.clone(),
-            system_light: snap.light,
-            system_transparency: snap.transparency,
-            system_contrast: snap.contrast,
-            system_accent: snap.accent,
-        }
+        let mut next = self.clone();
+        next.palette = Palette::resolve(&next.appearance, system);
+        next.system_light = snap.light;
+        next.system_transparency = snap.transparency;
+        next.system_contrast = snap.contrast;
+        next.system_accent = snap.accent;
+        next
     }
 
     fn plugin_state(&self, plugin_id: &str) -> Option<PluginInstallState> {
@@ -895,53 +886,412 @@ impl Preferences {
     }
 
     pub fn with_taskbar_layout(&self, display: &str, layout: Option<Layout>) -> Self {
-        let mut next_display = self.display.clone();
-        let _ = next_display.set_layout(display.to_owned(), Mode::Taskbar, layout);
-        Self {
-            display: next_display,
-            palette: self.palette,
-            quick_launch: self.quick_launch.clone(),
-            appearance: self.appearance.clone(),
-            media_bar: self.media_bar.clone(),
-            interaction: self.interaction.clone(),
-            notifications: self.notifications.clone(),
-            plugins: self.plugins.clone(),
-            timer: self.timer.clone(),
-            metrics: self.metrics.clone(),
-            plugins_enabled: self.plugins_enabled,
-            desktop_cards: self.desktop_cards.clone(),
-            floating_bar: self.floating_bar.clone(),
-            system_light: self.system_light,
-            system_transparency: self.system_transparency,
-            system_contrast: self.system_contrast,
-            system_accent: self.system_accent,
+        let mut next = self.clone();
+        let _ = next
+            .display
+            .set_layout(display.to_owned(), Mode::Taskbar, layout);
+        next
+    }
+}
+
+macro_rules! merge_opts {
+    ($dst:expr, $src:expr, $($field:ident),+ $(,)?) => {
+        $(if let Some(val) = $src.$field {
+            $dst.$field = Some(val);
+        })+
+    };
+}
+
+macro_rules! apply_fields {
+    ($dirty:expr; $($dst:expr => $val:expr),+ $(,)?) => {
+        $(apply_opt(&mut $dst, $val, &mut $dirty);)+
+    };
+}
+
+fn apply_opt<T: PartialEq>(dst: &mut T, value: Option<T>, dirty: &mut bool) {
+    if let Some(v) = value
+        && *dst != v
+    {
+        *dst = v;
+        *dirty = true;
+    }
+}
+
+fn apply_trimmed_text(dst: &mut String, value: Option<&str>, dirty: &mut bool) {
+    if let Some(raw) = value {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) && dst.as_str() != trimmed
+        {
+            *dst = trimmed.to_owned();
+            *dirty = true;
         }
     }
 }
 
-/// 媒体栏编辑微工具条一键快捷补丁（外观与交互高频开关）。
+fn apply_opt_hex(dst: &mut Option<String>, value: &Option<Option<String>>, dirty: &mut bool) {
+    let Some(inner) = value else { return };
+    let next = match inner.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(hex)
+            if hex.strip_prefix('#').is_some_and(|d| {
+                (d.len() == 6 || d.len() == 8) && d.bytes().all(|b| b.is_ascii_hexdigit())
+            }) =>
+        {
+            Some(hex.to_owned())
+        }
+        Some(_) => return,
+    };
+    if *dst != next {
+        *dst = next;
+        *dirty = true;
+    }
+}
+
+fn apply_opt_text(dst: &mut Option<String>, value: &Option<Option<String>>, dirty: &mut bool) {
+    let Some(inner) = value else { return };
+    let next = match inner.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(s) if !s.chars().any(char::is_control) => Some(s.to_owned()),
+        Some(_) => return,
+    };
+    if *dst != next {
+        *dst = next;
+        *dirty = true;
+    }
+}
+
+/// 媒体栏内联编辑栏高频快捷补丁（覆盖布局/外观/歌词/频谱/交互/切歌通知 6 标签）。
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(in crate::native) struct MediaBarQuickPatch {
+    // 布局
+    pub taskbar_placement: Option<TaskbarPlacementMode>,
+    pub auto_width: Option<bool>,
+    pub auto_width_min_dip: Option<u16>,
+    pub auto_width_max_dip: Option<u16>,
+    pub text_layout: Option<TextLayoutMode>,
+    pub text_align: Option<TextAlignMode>,
+    pub marquee_enabled: Option<bool>,
+    pub cover_progress: Option<CoverProgressMode>,
+    pub cover_compact: Option<bool>,
+    pub no_media_main_units: Option<Vec<af_components::Unit>>,
+    // 外观
+    pub theme: Option<String>,
     pub surface_mode: Option<SurfaceMode>,
+    pub frost_tint: Option<FrostTint>,
+    pub frost_strength: Option<u8>,
     pub blurred_cover_backdrop: Option<bool>,
+    pub blurred_cover_style: Option<BlurredCoverStyle>,
     pub taskbar_border: Option<bool>,
     pub bottom_progress_bar: Option<bool>,
+    pub accent_source: Option<AccentSource>,
+    pub custom_accent_hex: Option<Option<String>>,
+    pub icon_pack: Option<String>,
+    pub button_icon_size_dip: Option<u8>,
+    pub font_family: Option<Option<String>>,
+    pub font_weight: Option<u16>,
+    pub text_scale_percent: Option<u8>,
+    // 歌词
+    pub lyrics_lines: Option<u8>,
+    pub lyrics_word_by_word: Option<bool>,
+    pub lyrics_word_effect_preset: Option<LyricWordEffect>,
+    pub lyrics_translation: Option<bool>,
+    pub lyrics_romanization: Option<bool>,
+    pub lyrics_simplified: Option<bool>,
+    pub lyrics_auto_color: Option<bool>,
+    pub lyrics_custom_highlight_hex: Option<Option<String>>,
+    pub lyrics_highlight_granularity: Option<LyricHighlightGranularity>,
+    pub lyrics_fill_style: Option<LyricFillStyle>,
+    pub lyrics_motion_style: Option<LyricMotionStyle>,
+    pub lyrics_spring_lift_tenths_px: Option<u8>,
+    pub lyrics_word_glow: Option<bool>,
+    pub lyrics_glow_strength: Option<u8>,
+    pub lyrics_unsung_defocus: Option<bool>,
+    pub lyrics_inactive_blur_tenths_px: Option<u8>,
+    // 频谱
+    pub spectrum_style: Option<SpectrumStyle>,
+    pub spectrum_color_mode: Option<SpectrumColorMode>,
+    pub spectrum_source: Option<SpectrumSourceMode>,
+    pub spectrum_ignore_endpoint_mute: Option<bool>,
+    pub spectrum_bands: Option<u8>,
+    pub spectrum_fps: Option<u8>,
+    pub spectrum_sensitivity: Option<u16>,
+    // 交互与切歌通知
     pub hover_mode: Option<HoverControlsMode>,
     pub cover_hover: Option<CoverHoverMode>,
     pub tooltip_enabled: Option<bool>,
-    pub no_media_main_units: Option<Vec<af_components::Unit>>,
+    pub quick_control_buttons: Option<Vec<QuickControlButton>>,
+    pub notifications_enabled: Option<bool>,
+    pub notifications_anchor: Option<af_contract::notifications::Anchor>,
 }
 
 impl MediaBarQuickPatch {
     pub(in crate::native) fn is_empty(&self) -> bool {
-        self.surface_mode.is_none()
-            && self.blurred_cover_backdrop.is_none()
-            && self.taskbar_border.is_none()
-            && self.bottom_progress_bar.is_none()
-            && self.hover_mode.is_none()
-            && self.cover_hover.is_none()
-            && self.tooltip_enabled.is_none()
-            && self.no_media_main_units.is_none()
+        *self == Self::default()
+    }
+
+    /// 按字段 later-wins 合并补丁；歌词预设与单轴覆盖互斥。
+    pub(in crate::native) fn merge(&mut self, other: Self) {
+        let other_has_axis = other.lyrics_highlight_granularity.is_some()
+            || other.lyrics_fill_style.is_some()
+            || other.lyrics_motion_style.is_some()
+            || other.lyrics_word_glow.is_some()
+            || other.lyrics_unsung_defocus.is_some();
+        if other.lyrics_word_effect_preset.is_some() {
+            self.lyrics_highlight_granularity = None;
+            self.lyrics_fill_style = None;
+            self.lyrics_motion_style = None;
+            self.lyrics_word_glow = None;
+            self.lyrics_unsung_defocus = None;
+            self.lyrics_word_by_word = None;
+        } else if other_has_axis {
+            self.lyrics_word_effect_preset = None;
+        }
+        merge_opts!(
+            self,
+            other,
+            taskbar_placement,
+            auto_width,
+            auto_width_min_dip,
+            auto_width_max_dip,
+            text_layout,
+            text_align,
+            marquee_enabled,
+            cover_progress,
+            cover_compact,
+            no_media_main_units,
+            theme,
+            surface_mode,
+            frost_tint,
+            frost_strength,
+            blurred_cover_backdrop,
+            blurred_cover_style,
+            taskbar_border,
+            bottom_progress_bar,
+            accent_source,
+            custom_accent_hex,
+            icon_pack,
+            button_icon_size_dip,
+            font_family,
+            font_weight,
+            text_scale_percent,
+            lyrics_lines,
+            lyrics_word_by_word,
+            lyrics_word_effect_preset,
+            lyrics_translation,
+            lyrics_romanization,
+            lyrics_simplified,
+            lyrics_auto_color,
+            lyrics_custom_highlight_hex,
+            lyrics_highlight_granularity,
+            lyrics_fill_style,
+            lyrics_motion_style,
+            lyrics_spring_lift_tenths_px,
+            lyrics_word_glow,
+            lyrics_glow_strength,
+            lyrics_unsung_defocus,
+            lyrics_inactive_blur_tenths_px,
+            spectrum_style,
+            spectrum_color_mode,
+            spectrum_source,
+            spectrum_ignore_endpoint_mute,
+            spectrum_bands,
+            spectrum_fps,
+            spectrum_sensitivity,
+            hover_mode,
+            cover_hover,
+            tooltip_enabled,
+            quick_control_buttons,
+            notifications_enabled,
+            notifications_anchor,
+        );
+    }
+
+    /// 统一将补丁应用并夹紧到目标设置，返回 `(appearance_dirty, media_bar_dirty, notifications_dirty)`。
+    pub(in crate::native) fn apply_to(
+        &self,
+        appearance: &mut AppearanceSettings,
+        media_bar: &mut MediaBarVisualSettings,
+        notifications: &mut NotificationSettings,
+    ) -> (bool, bool, bool) {
+        let (mut app_dirty, mut mb_dirty, mut notif_dirty) = (false, false, false);
+
+        // 外观
+        apply_trimmed_text(&mut appearance.theme, self.theme.as_deref(), &mut app_dirty);
+        apply_trimmed_text(
+            &mut appearance.icon_pack,
+            self.icon_pack.as_deref(),
+            &mut app_dirty,
+        );
+        apply_opt_hex(
+            &mut appearance.custom_accent_hex,
+            &self.custom_accent_hex,
+            &mut app_dirty,
+        );
+        apply_opt_text(
+            &mut appearance.font_family,
+            &self.font_family,
+            &mut app_dirty,
+        );
+        if let Some(mode) = self.surface_mode {
+            let bg = mode == SurfaceMode::Frosted;
+            if appearance.surface_mode != mode || appearance.taskbar_background != bg {
+                appearance.surface_mode = mode;
+                appearance.taskbar_background = bg;
+                app_dirty = true;
+            }
+        }
+        apply_fields!(app_dirty;
+            appearance.frost_tint => self.frost_tint,
+            appearance.frost_strength => self.frost_strength.map(|v| v.min(100)),
+            appearance.blurred_cover_backdrop => self.blurred_cover_backdrop,
+            appearance.blurred_cover_style => self.blurred_cover_style,
+            appearance.taskbar_border => self.taskbar_border,
+            appearance.accent_source => self.accent_source,
+            appearance.button_icon_size_dip => self.button_icon_size_dip.map(|v| v.clamp(14, 26)),
+            appearance.font_weight => self.font_weight.filter(|w| matches!(*w, 400 | 500 | 600 | 700)),
+            appearance.text_scale_percent => self.text_scale_percent.map(|v| v.clamp(80, 125)),
+        );
+
+        // 布局 + 频谱 + 交互
+        apply_fields!(mb_dirty;
+            media_bar.taskbar_placement => self.taskbar_placement,
+            media_bar.auto_width => self.auto_width,
+            media_bar.text_layout => self.text_layout,
+            media_bar.text_align => self.text_align,
+            media_bar.marquee_enabled => self.marquee_enabled,
+            media_bar.cover_progress => self.cover_progress,
+            media_bar.cover_compact => self.cover_compact,
+            media_bar.bottom_progress_bar => self.bottom_progress_bar,
+            media_bar.lyrics_lines => self.lyrics_lines.map(|v| v.clamp(1, 2)),
+            media_bar.lyrics_translation => self.lyrics_translation,
+            media_bar.lyrics_romanization => self.lyrics_romanization,
+            media_bar.lyrics_simplified => self.lyrics_simplified,
+            media_bar.lyrics_auto_color => self.lyrics_auto_color,
+            media_bar.lyrics_spring_lift_tenths_px => self.lyrics_spring_lift_tenths_px.map(|v| v.clamp(10, 90)),
+            media_bar.lyrics_glow_strength => self.lyrics_glow_strength.map(|v| v.min(100)),
+            media_bar.lyrics_inactive_blur_tenths_px => self.lyrics_inactive_blur_tenths_px.map(|v| v.min(40)),
+            media_bar.spectrum_style => self.spectrum_style,
+            media_bar.spectrum_color_mode => self.spectrum_color_mode,
+            media_bar.spectrum_source => self.spectrum_source,
+            media_bar.spectrum_ignore_endpoint_mute => self.spectrum_ignore_endpoint_mute,
+            media_bar.spectrum_bands => self.spectrum_bands.map(|v| v.clamp(9, 32)),
+            media_bar.spectrum_fps => self.spectrum_fps.map(|v| v.clamp(5, 30)),
+            media_bar.spectrum_sensitivity => self.spectrum_sensitivity.map(|v| v.clamp(10, 400)),
+            media_bar.hover_controls_mode => self.hover_mode,
+            media_bar.cover_hover => self.cover_hover,
+            media_bar.tooltip_enabled => self.tooltip_enabled,
+        );
+        if self.auto_width_min_dip.is_some() || self.auto_width_max_dip.is_some() {
+            let mut next_min = self
+                .auto_width_min_dip
+                .map_or(media_bar.auto_width_min_dip, |v| v.clamp(120, 1600));
+            let mut next_max = self
+                .auto_width_max_dip
+                .map_or(media_bar.auto_width_max_dip, |v| v.clamp(120, 1600));
+            if next_min > next_max {
+                if self.auto_width_min_dip.is_some() {
+                    next_max = next_min;
+                } else {
+                    next_min = next_max;
+                }
+            }
+            if media_bar.auto_width_min_dip != next_min || media_bar.auto_width_max_dip != next_max
+            {
+                media_bar.auto_width_min_dip = next_min;
+                media_bar.auto_width_max_dip = next_max;
+                mb_dirty = true;
+            }
+        }
+        if let Some(units) = &self.no_media_main_units {
+            let mut normalized = units.clone();
+            af_contract::settings::normalize_no_media_main_units(&mut normalized);
+            if media_bar.no_media_main_units != normalized {
+                media_bar.no_media_main_units = normalized;
+                mb_dirty = true;
+            }
+        }
+        apply_opt_hex(
+            &mut media_bar.lyrics_custom_highlight_hex,
+            &self.lyrics_custom_highlight_hex,
+            &mut mb_dirty,
+        );
+        if let Some(preset) = self.lyrics_word_effect_preset {
+            let snap = |mb: &MediaBarVisualSettings| {
+                (
+                    mb.lyrics_word_effect,
+                    mb.lyrics_highlight_granularity,
+                    mb.lyrics_fill_style,
+                    mb.lyrics_motion_style,
+                    mb.lyrics_word_glow,
+                    mb.lyrics_unsung_defocus,
+                    mb.lyrics_effect_customized,
+                    mb.lyrics_word_by_word,
+                )
+            };
+            let before = snap(media_bar);
+            media_bar.apply_lyric_effect_preset(preset);
+            if snap(media_bar) != before {
+                mb_dirty = true;
+            }
+        }
+        apply_opt(
+            &mut media_bar.lyrics_word_by_word,
+            self.lyrics_word_by_word,
+            &mut mb_dirty,
+        );
+        let has_axis = self.lyrics_highlight_granularity.is_some()
+            || self.lyrics_fill_style.is_some()
+            || self.lyrics_motion_style.is_some()
+            || self.lyrics_word_glow.is_some()
+            || self.lyrics_unsung_defocus.is_some();
+        if has_axis {
+            if !media_bar.lyrics_effect_customized {
+                let (g, f, m, glow, defocus) = media_bar.lyrics_word_effect.preset_axes();
+                media_bar.lyrics_highlight_granularity = g;
+                media_bar.lyrics_fill_style = f;
+                media_bar.lyrics_motion_style = m;
+                media_bar.lyrics_word_glow = glow;
+                media_bar.lyrics_unsung_defocus = defocus;
+                media_bar.lyrics_effect_customized = true;
+                mb_dirty = true;
+            }
+            if let Some(g) = self.lyrics_highlight_granularity {
+                let wbw = g != LyricHighlightGranularity::Line;
+                if media_bar.lyrics_highlight_granularity != g
+                    || media_bar.lyrics_word_by_word != wbw
+                {
+                    media_bar.lyrics_highlight_granularity = g;
+                    media_bar.lyrics_word_by_word = wbw;
+                    mb_dirty = true;
+                }
+            }
+            apply_fields!(mb_dirty;
+                media_bar.lyrics_fill_style => self.lyrics_fill_style,
+                media_bar.lyrics_motion_style => self.lyrics_motion_style,
+                media_bar.lyrics_word_glow => self.lyrics_word_glow,
+                media_bar.lyrics_unsung_defocus => self.lyrics_unsung_defocus,
+            );
+        }
+        if let Some(buttons) = &self.quick_control_buttons {
+            let mut dedup = Vec::with_capacity(buttons.len());
+            for &btn in buttons {
+                if !dedup.contains(&btn) {
+                    dedup.push(btn);
+                }
+            }
+            if media_bar.quick_control_buttons != dedup {
+                media_bar.quick_control_buttons = dedup;
+                mb_dirty = true;
+            }
+        }
+
+        // 切歌通知
+        apply_fields!(notif_dirty;
+            notifications.enabled => self.notifications_enabled,
+            notifications.anchor => self.notifications_anchor,
+        );
+
+        (app_dirty, mb_dirty, notif_dirty)
     }
 }
 
@@ -950,139 +1300,136 @@ impl MediaBarQuickPatch {
 pub(in crate::native) struct MetricsQuickPatch {
     pub mode: Option<MetricsLayoutMode>,
     pub style: Option<MetricsVisualStyle>,
+    pub cycle_interval_secs: Option<u8>,
     pub enabled_metrics: Option<Vec<MetricKind>>,
 }
 
 impl MetricsQuickPatch {
     pub(in crate::native) fn is_empty(&self) -> bool {
-        self.mode.is_none() && self.style.is_none() && self.enabled_metrics.is_none()
+        *self == Self::default()
     }
-}
 
-impl Preferences {
-    /// 应用性能监控快捷补丁（供实时预览与持久化闭环共享）。
-    pub(in crate::native) fn with_metrics_quick_patch(&self, patch: &MetricsQuickPatch) -> Self {
-        let mut next_metrics = self.metrics.clone();
-        if let Some(mode) = patch.mode {
-            next_metrics.mode = mode;
-        }
-        if let Some(style) = patch.style {
-            next_metrics.style = style;
-        }
-        if let Some(enabled) = &patch.enabled_metrics {
+    pub(in crate::native) fn merge(&mut self, other: Self) {
+        merge_opts!(
+            self,
+            other,
+            mode,
+            style,
+            cycle_interval_secs,
+            enabled_metrics
+        );
+    }
+
+    pub(in crate::native) fn apply_to(&self, metrics: &mut MetricsSettings) -> bool {
+        let mut dirty = false;
+        apply_opt(&mut metrics.mode, self.mode, &mut dirty);
+        apply_opt(&mut metrics.style, self.style, &mut dirty);
+        apply_opt(
+            &mut metrics.cycle_interval_secs,
+            self.cycle_interval_secs.map(|v| v.clamp(2, 30)),
+            &mut dirty,
+        );
+        if let Some(enabled) = &self.enabled_metrics {
             let mut dedup = Vec::with_capacity(enabled.len());
             for &kind in enabled {
                 if !dedup.contains(&kind) {
                     dedup.push(kind);
                 }
             }
-            if !dedup.is_empty() {
-                next_metrics.enabled_metrics = dedup;
+            if !dedup.is_empty() && metrics.enabled_metrics != dedup {
+                metrics.enabled_metrics = dedup;
+                dirty = true;
             }
         }
-        Self {
-            display: self.display.clone(),
-            palette: self.palette,
-            quick_launch: self.quick_launch.clone(),
-            appearance: self.appearance.clone(),
-            media_bar: self.media_bar.clone(),
-            interaction: self.interaction.clone(),
-            notifications: self.notifications.clone(),
-            plugins: self.plugins.clone(),
-            timer: self.timer.clone(),
-            metrics: next_metrics,
-            plugins_enabled: self.plugins_enabled,
-            desktop_cards: self.desktop_cards.clone(),
-            floating_bar: self.floating_bar.clone(),
-            system_light: self.system_light,
-            system_transparency: self.system_transparency,
-            system_contrast: self.system_contrast,
-            system_accent: self.system_accent,
-        }
+        dirty
+    }
+}
+
+/// 计时器内联编辑栏高频快捷补丁。
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(in crate::native) struct TimerQuickPatch {
+    pub focus_minutes: Option<u16>,
+    pub short_break_minutes: Option<u16>,
+    pub long_break_minutes: Option<u16>,
+    pub auto_advance: Option<bool>,
+    pub notify_on_complete: Option<bool>,
+    pub show_desktop_card: Option<bool>,
+}
+
+impl TimerQuickPatch {
+    pub(in crate::native) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub(in crate::native) fn merge(&mut self, other: Self) {
+        merge_opts!(
+            self,
+            other,
+            focus_minutes,
+            short_break_minutes,
+            long_break_minutes,
+            auto_advance,
+            notify_on_complete,
+            show_desktop_card,
+        );
+    }
+
+    pub(in crate::native) fn apply_to(&self, timer: &mut TimerSettings) -> bool {
+        let mut dirty = false;
+        apply_fields!(dirty;
+            timer.focus_minutes => self.focus_minutes.map(|v| v.clamp(1, 120)),
+            timer.short_break_minutes => self.short_break_minutes.map(|v| v.clamp(1, 60)),
+            timer.long_break_minutes => self.long_break_minutes.map(|v| v.clamp(1, 90)),
+            timer.auto_advance => self.auto_advance,
+            timer.notify_on_complete => self.notify_on_complete,
+            timer.show_desktop_card => self.show_desktop_card,
+        );
+        dirty
+    }
+}
+
+impl Preferences {
+    /// 应用性能监控快捷补丁（供实时预览与持久化闭环共享）。
+    pub(in crate::native) fn with_metrics_quick_patch(&self, patch: &MetricsQuickPatch) -> Self {
+        let mut next = self.clone();
+        patch.apply_to(&mut next.metrics);
+        next
     }
 
     /// 替换当前性能监控配置（用于重置或单次更新）。
     pub(in crate::native) fn with_metrics_settings(&self, metrics: MetricsSettings) -> Self {
-        Self {
-            display: self.display.clone(),
-            palette: self.palette,
-            quick_launch: self.quick_launch.clone(),
-            appearance: self.appearance.clone(),
-            media_bar: self.media_bar.clone(),
-            interaction: self.interaction.clone(),
-            notifications: self.notifications.clone(),
-            plugins: self.plugins.clone(),
-            timer: self.timer.clone(),
-            metrics,
-            plugins_enabled: self.plugins_enabled,
-            desktop_cards: self.desktop_cards.clone(),
-            floating_bar: self.floating_bar.clone(),
-            system_light: self.system_light,
-            system_transparency: self.system_transparency,
-            system_contrast: self.system_contrast,
-            system_accent: self.system_accent,
-        }
+        let mut next = self.clone();
+        next.metrics = metrics;
+        next
+    }
+
+    /// 应用计时器快捷补丁（供实时预览与持久化闭环共享）。
+    pub(in crate::native) fn with_timer_quick_patch(&self, patch: &TimerQuickPatch) -> Self {
+        let mut next = self.clone();
+        patch.apply_to(&mut next.timer);
+        next
     }
 
     /// 应用微工具条快捷补丁（供实时预览与持久化闭环共享）。
     pub(in crate::native) fn with_media_bar_quick_patch(&self, patch: &MediaBarQuickPatch) -> Self {
-        let mut next_appearance = self.appearance.clone();
-        if let Some(mode) = patch.surface_mode {
-            next_appearance.surface_mode = mode;
-            next_appearance.taskbar_background = mode == SurfaceMode::Frosted;
-        }
-        if let Some(enabled) = patch.blurred_cover_backdrop {
-            next_appearance.blurred_cover_backdrop = enabled;
-        }
-        if let Some(enabled) = patch.taskbar_border {
-            next_appearance.taskbar_border = enabled;
-        }
-        let mut next_media_bar = self.media_bar.clone();
-        if let Some(enabled) = patch.bottom_progress_bar {
-            next_media_bar.bottom_progress_bar = enabled;
-        }
-        if let Some(mode) = patch.hover_mode {
-            next_media_bar.hover_controls_mode = mode;
-        }
-        if let Some(mode) = patch.cover_hover {
-            next_media_bar.cover_hover = mode;
-        }
-        if let Some(enabled) = patch.tooltip_enabled {
-            next_media_bar.tooltip_enabled = enabled;
-        }
-        if let Some(units) = &patch.no_media_main_units {
-            let mut normalized = units.clone();
-            af_contract::settings::normalize_no_media_main_units(&mut normalized);
-            next_media_bar.no_media_main_units = normalized;
-        }
-        let palette = Palette::resolve(
-            &next_appearance,
-            SystemAppearance {
-                light: self.system_light,
-                transparency: self.system_transparency,
-                contrast: self.system_contrast,
-                accent: self.system_accent,
-            },
+        let mut next = self.clone();
+        let (app_dirty, _, _) = patch.apply_to(
+            &mut next.appearance,
+            &mut next.media_bar,
+            &mut next.notifications,
         );
-        Self {
-            display: self.display.clone(),
-            palette,
-            quick_launch: self.quick_launch.clone(),
-            appearance: next_appearance,
-            media_bar: next_media_bar,
-            interaction: self.interaction.clone(),
-            notifications: self.notifications.clone(),
-            plugins: self.plugins.clone(),
-            timer: self.timer.clone(),
-            metrics: self.metrics.clone(),
-            plugins_enabled: self.plugins_enabled,
-            desktop_cards: self.desktop_cards.clone(),
-            floating_bar: self.floating_bar.clone(),
-            system_light: self.system_light,
-            system_transparency: self.system_transparency,
-            system_contrast: self.system_contrast,
-            system_accent: self.system_accent,
+        if app_dirty {
+            next.palette = Palette::resolve(
+                &next.appearance,
+                SystemAppearance {
+                    light: next.system_light,
+                    transparency: next.system_transparency,
+                    contrast: next.system_contrast,
+                    accent: next.system_accent,
+                },
+            );
         }
+        next
     }
 
     /// 局部更新任务栏外观模式与悬停控制模式（供编辑微工具条一键切换）。
@@ -1105,32 +1452,14 @@ impl Preferences {
         placement: Option<TaskbarPlacementMode>,
         auto_width: Option<bool>,
     ) -> Self {
-        let mut next_media_bar = self.media_bar.clone();
+        let mut next = self.clone();
         if let Some(p) = placement {
-            next_media_bar.taskbar_placement = p;
+            next.media_bar.taskbar_placement = p;
         }
         if let Some(v) = auto_width {
-            next_media_bar.auto_width = v;
+            next.media_bar.auto_width = v;
         }
-        Self {
-            display: self.display.clone(),
-            palette: self.palette,
-            quick_launch: self.quick_launch.clone(),
-            appearance: self.appearance.clone(),
-            media_bar: next_media_bar,
-            interaction: self.interaction.clone(),
-            notifications: self.notifications.clone(),
-            plugins: self.plugins.clone(),
-            timer: self.timer.clone(),
-            metrics: self.metrics.clone(),
-            plugins_enabled: self.plugins_enabled,
-            desktop_cards: self.desktop_cards.clone(),
-            floating_bar: self.floating_bar.clone(),
-            system_light: self.system_light,
-            system_transparency: self.system_transparency,
-            system_contrast: self.system_contrast,
-            system_accent: self.system_accent,
-        }
+        next
     }
 
     pub(super) fn all_taskbar_island_blocks(&self, display: &str) -> Vec<(String, Vec<Block>)> {
@@ -2769,6 +3098,7 @@ mod tests {
             cover_hover: Some(CoverHoverMode::Preview),
             tooltip_enabled: Some(false),
             no_media_main_units: None,
+            ..Default::default()
         };
         let patched_prefs = base_prefs.with_media_bar_quick_patch(&patch);
 
@@ -3080,5 +3410,198 @@ mod tests {
                 .iter()
                 .any(|b| b.visible && b.unit == af_components::Unit::Metrics)
         );
+    }
+
+    #[test]
+    fn media_bar_quick_patch_merge_and_apply_to_clamps_and_syncs_lyric_axes() {
+        let mut p1 = MediaBarQuickPatch {
+            theme: Some(" af-dark ".into()),
+            frost_strength: Some(150),
+            button_icon_size_dip: Some(40),
+            text_scale_percent: Some(60),
+            font_weight: Some(600),
+            custom_accent_hex: Some(Some(" #E11D48 ".into())),
+            font_family: Some(Some(" Sarasa UI SC ".into())),
+            auto_width_min_dip: Some(900),
+            auto_width_max_dip: Some(400),
+            lyrics_lines: Some(9),
+            lyrics_word_effect_preset: Some(LyricWordEffect::FocusDepth),
+            lyrics_spring_lift_tenths_px: Some(5),
+            lyrics_glow_strength: Some(180),
+            lyrics_inactive_blur_tenths_px: Some(99),
+            spectrum_bands: Some(2),
+            spectrum_fps: Some(60),
+            spectrum_sensitivity: Some(999),
+            quick_control_buttons: Some(vec![
+                QuickControlButton::PlayPause,
+                QuickControlButton::Next,
+                QuickControlButton::PlayPause,
+            ]),
+            notifications_enabled: Some(true),
+            notifications_anchor: Some(af_contract::notifications::Anchor::BottomRight),
+            ..Default::default()
+        };
+        assert!(!p1.is_empty());
+
+        // 单轴覆盖合并到含预设的补丁时，必须清掉旧 preset。
+        p1.merge(MediaBarQuickPatch {
+            font_weight: Some(550), // 非法字重（仅接受 400/500/600/700）在 apply_to 时应忽略
+            lyrics_highlight_granularity: Some(LyricHighlightGranularity::Line),
+            lyrics_word_glow: Some(true),
+            ..Default::default()
+        });
+        assert_eq!(p1.lyrics_word_effect_preset, None);
+        assert_eq!(
+            p1.lyrics_highlight_granularity,
+            Some(LyricHighlightGranularity::Line)
+        );
+        assert_eq!(p1.lyrics_word_glow, Some(true));
+
+        let mut settings = af_contract::settings::Settings::default();
+        let (app_dirty, mb_dirty, notif_dirty) = p1.apply_to(
+            &mut settings.appearance,
+            &mut settings.components.media_bar,
+            &mut settings.media_and_notifications.notifications,
+        );
+        assert_eq!((app_dirty, mb_dirty, notif_dirty), (true, true, true));
+        assert_eq!(settings.appearance.theme, "af-dark");
+        assert_eq!(settings.appearance.frost_strength, 100);
+        assert_eq!(settings.appearance.button_icon_size_dip, 26);
+        assert_eq!(settings.appearance.text_scale_percent, 80);
+        assert_eq!(settings.appearance.font_weight, 500); // 550 被忽略，保留默认 500
+        assert_eq!(
+            settings.appearance.custom_accent_hex.as_deref(),
+            Some("#E11D48")
+        );
+        assert_eq!(
+            settings.appearance.font_family.as_deref(),
+            Some("Sarasa UI SC")
+        );
+        assert_eq!(settings.components.media_bar.auto_width_min_dip, 900);
+        assert_eq!(settings.components.media_bar.auto_width_max_dip, 900);
+        assert_eq!(settings.components.media_bar.lyrics_lines, 2);
+        assert!(settings.components.media_bar.lyrics_effect_customized);
+        assert_eq!(
+            settings.components.media_bar.lyrics_highlight_granularity,
+            LyricHighlightGranularity::Line
+        );
+        assert!(!settings.components.media_bar.lyrics_word_by_word);
+        assert!(settings.components.media_bar.lyrics_word_glow);
+        assert_eq!(
+            settings.components.media_bar.lyrics_spring_lift_tenths_px,
+            10
+        );
+        assert_eq!(settings.components.media_bar.lyrics_glow_strength, 100);
+        assert_eq!(
+            settings.components.media_bar.lyrics_inactive_blur_tenths_px,
+            40
+        );
+        assert_eq!(settings.components.media_bar.spectrum_bands, 9);
+        assert_eq!(settings.components.media_bar.spectrum_fps, 30);
+        assert_eq!(settings.components.media_bar.spectrum_sensitivity, 400);
+        assert_eq!(
+            settings.components.media_bar.quick_control_buttons,
+            vec![QuickControlButton::PlayPause, QuickControlButton::Next]
+        );
+        assert!(settings.media_and_notifications.notifications.enabled);
+        assert_eq!(
+            settings.media_and_notifications.notifications.anchor,
+            af_contract::notifications::Anchor::BottomRight
+        );
+        assert_eq!(settings.normalize(), Ok(()));
+
+        // 预设覆盖合并到含单轴的补丁时，必须清掉单轴覆盖并重新应用预设。
+        let mut p2 = MediaBarQuickPatch {
+            lyrics_fill_style: Some(LyricFillStyle::SoftFeather),
+            lyrics_word_glow: Some(true),
+            lyrics_word_by_word: Some(false),
+            ..Default::default()
+        };
+        p2.merge(MediaBarQuickPatch {
+            lyrics_word_effect_preset: Some(LyricWordEffect::SpringLift),
+            custom_accent_hex: Some(None),
+            font_family: Some(Some("   ".into())),
+            ..Default::default()
+        });
+        assert_eq!(p2.lyrics_fill_style, None);
+        assert_eq!(p2.lyrics_word_glow, None);
+        assert_eq!(p2.lyrics_word_by_word, None);
+        assert_eq!(
+            p2.lyrics_word_effect_preset,
+            Some(LyricWordEffect::SpringLift)
+        );
+        let (app_dirty, mb_dirty, notif_dirty) = p2.apply_to(
+            &mut settings.appearance,
+            &mut settings.components.media_bar,
+            &mut settings.media_and_notifications.notifications,
+        );
+        assert_eq!((app_dirty, mb_dirty, notif_dirty), (true, true, false));
+        assert_eq!(settings.appearance.custom_accent_hex, None);
+        assert_eq!(settings.appearance.font_family, None);
+        assert!(!settings.components.media_bar.lyrics_effect_customized);
+        assert_eq!(
+            settings.components.media_bar.lyrics_motion_style,
+            LyricMotionStyle::SpringLift
+        );
+        assert!(settings.components.media_bar.lyrics_word_by_word);
+        assert!(!settings.components.media_bar.lyrics_word_glow);
+        assert_eq!(settings.normalize(), Ok(()));
+    }
+
+    #[test]
+    fn metrics_and_timer_quick_patches_merge_clamp_and_update_preferences() {
+        let mut mp = MetricsQuickPatch {
+            mode: Some(MetricsLayoutMode::Split),
+            cycle_interval_secs: Some(1),
+            enabled_metrics: Some(vec![MetricKind::Cpu, MetricKind::Gpu, MetricKind::Cpu]),
+            ..Default::default()
+        };
+        mp.merge(MetricsQuickPatch {
+            style: Some(MetricsVisualStyle::Ring),
+            cycle_interval_secs: Some(99),
+            ..Default::default()
+        });
+        assert!(!mp.is_empty());
+        let mut metrics = MetricsSettings::default();
+        assert!(mp.apply_to(&mut metrics));
+        assert_eq!(metrics.mode, MetricsLayoutMode::Split);
+        assert_eq!(metrics.style, MetricsVisualStyle::Ring);
+        assert_eq!(metrics.cycle_interval_secs, 30);
+        assert_eq!(
+            metrics.enabled_metrics,
+            vec![MetricKind::Cpu, MetricKind::Gpu]
+        );
+        // 空列表不清空已有指标且不标脏。
+        let empty_list = MetricsQuickPatch {
+            enabled_metrics: Some(Vec::new()),
+            ..Default::default()
+        };
+        assert!(!empty_list.apply_to(&mut metrics));
+        assert_eq!(metrics.enabled_metrics.len(), 2);
+
+        let mut tp = TimerQuickPatch {
+            focus_minutes: Some(0),
+            short_break_minutes: Some(99),
+            long_break_minutes: Some(200),
+            auto_advance: Some(true),
+            ..Default::default()
+        };
+        tp.merge(TimerQuickPatch {
+            focus_minutes: Some(45),
+            notify_on_complete: Some(false),
+            show_desktop_card: Some(false),
+            ..Default::default()
+        });
+        assert!(!tp.is_empty());
+        let prefs = Preferences::default()
+            .with_metrics_quick_patch(&mp)
+            .with_timer_quick_patch(&tp);
+        assert_eq!(prefs.metrics.cycle_interval_secs, 30);
+        assert_eq!(prefs.timer.focus_minutes, 45);
+        assert_eq!(prefs.timer.short_break_minutes, 60);
+        assert_eq!(prefs.timer.long_break_minutes, 90);
+        assert!(prefs.timer.auto_advance);
+        assert!(!prefs.timer.notify_on_complete);
+        assert!(!prefs.timer.show_desktop_card);
     }
 }

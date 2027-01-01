@@ -3,10 +3,23 @@
 //! 典型用法：`div()` / `text()` / `icon()` / `custom()` 链式拼树 → `layout(fonts, skin, bounds)`
 //! 一次求解同时产出 `LayoutScene` 绘制指令与 `HitMap<Id>` 命中矩形表。
 
+pub mod controls;
 pub mod examples;
+pub mod interaction;
 mod layout;
+pub mod selectors;
 
+pub use controls::{
+    CompactSlider, SegmentedGroup, TOOLBAR_CHIP_PADDING_X_DIP, TOOLBAR_COMPACT_PADDING_X_DIP,
+    TOOLBAR_CONTROL_HEIGHT_DIP, ToggleChip, group_label, primary_action_button, subtle_button,
+    toolbar_v_divider,
+};
+pub use interaction::{
+    DEFAULT_UI_DEBOUNCE, DebouncedCommit, VALUE_PULSE_DURATION, ValuePulse, WHEEL_NOTCH,
+    WheelAccumulator, wheel_notches_immediate,
+};
 pub use layout::{HitEvent, HitMap, LayoutBounds, LayoutScene, PointerInput};
+pub use selectors::{ColorSwatchRow, CyclePart, CycleSelector};
 
 use af_render::{Color, Frame, Image, Rect, TextAlign};
 use af_skin::{FontWeight, Skin, TextSize};

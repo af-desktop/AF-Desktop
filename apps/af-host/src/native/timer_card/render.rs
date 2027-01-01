@@ -4,7 +4,7 @@ use std::{borrow::Cow, time::Duration};
 
 use af_render::{
     Color, FontFamily, FontSystem, Frame, Image, Paint, Rect as DipRect, Renderer, TextAlign,
-    TextSpec,
+    TextSpec, with_alpha,
 };
 use af_skin::{ControlState, IconPackId, Skin, resolve_icon_svg};
 use af_widgets::{ButtonMotion, IconButton, TimerDisplayData, timer_status_color};
@@ -18,10 +18,6 @@ use crate::native::{
     desktop_card::SnappedEdges,
     gpu_context::{PresentOutcome, SharedGpuContext, SharedSurface},
 };
-
-const fn with_alpha(color: Color, alpha: u8) -> Color {
-    [color[0], color[1], color[2], alpha]
-}
 
 /// 桌面计时器卡片当前帧内容快照。
 pub(in crate::native) struct TimerCardContent<'a> {

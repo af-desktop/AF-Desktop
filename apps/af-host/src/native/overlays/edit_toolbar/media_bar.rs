@@ -1,42 +1,23 @@
-//! 媒体栏专属内联编辑条（纯净 `模块 / 布局 / 外观 / 交互`，已彻底剥离监控与计时器）。
+//! 媒体栏专属内联编辑条（6 个 2 字短标签：`模块 / 布局 / 外观 / 歌词 / 频谱 / 交互`）。
 
 use af_components::{Block, Layout as ComponentLayout, Mode, Surface as LayoutSurface, Unit};
-use af_contract::settings::{CoverHoverMode, HoverControlsMode, SurfaceMode, TaskbarPlacementMode};
+use af_contract::settings::{
+    AccentSource, BlurredCoverStyle, CoverHoverMode, CoverProgressMode, FrostTint,
+    HoverControlsMode, LyricFillStyle, LyricHighlightGranularity, LyricMotionStyle,
+    MetricsLayoutMode, SpectrumColorMode, SpectrumSourceMode, SurfaceMode, TaskbarPlacementMode,
+    TextAlignMode, TextLayoutMode,
+};
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::Skin;
-use af_widgets::ui::{LayoutBounds, LayoutScene, div, h_divider};
-
-use super::{
-    EditToolbarHit, EditToolbarState,
-    shell::{
-        ChipStyle, TOOLBAR_CHIP_PADDING_X_DIP, TOOLBAR_SEGMENT_PADDING_X_DIP, build_action_button,
-        build_chip, build_group_label, build_subtle_text_button, toolbar_v_divider,
-    },
+use af_widgets::ui::{
+    CyclePart, LayoutBounds, LayoutScene, ToggleChip, div, h_divider, primary_action_button,
+    subtle_button, toolbar_v_divider,
 };
 
-const PLACEMENT_OPTIONS: [(TaskbarPlacementMode, &str); 4] = [
-    (TaskbarPlacementMode::Auto, "自动"),
-    (TaskbarPlacementMode::Left, "左"),
-    (TaskbarPlacementMode::CenterAdjacent, "中"),
-    (TaskbarPlacementMode::Right, "右"),
-];
-
-const SURFACE_MODE_OPTIONS: [(SurfaceMode, &str); 2] = [
-    (SurfaceMode::Transparent, "透明"),
-    (SurfaceMode::Frosted, "磨砂"),
-];
-
-const HOVER_MODE_OPTIONS: [(HoverControlsMode, &str); 3] = [
-    (HoverControlsMode::External, "栏外"),
-    (HoverControlsMode::InlineBlur, "栏内"),
-    (HoverControlsMode::Off, "关"),
-];
-
-const COVER_HOVER_OPTIONS: [(CoverHoverMode, &str); 3] = [
-    (CoverHoverMode::Zoom, "放大"),
-    (CoverHoverMode::Preview, "预览"),
-    (CoverHoverMode::None, "无"),
-];
+use super::{
+    EditToolbarAction, EditToolbarHit, EditToolbarState, ToolbarPulses, media_bar_tabs,
+    media_bar_tabs_ext,
+};
 
 /// 模块分组中当前编辑的媒体显示态（有媒体态 / 无媒体态独立配置主岛显示模块）。
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -46,31 +27,24 @@ pub(in crate::native) enum EditModulesScope {
     NoMedia,
 }
 
-impl EditModulesScope {
-    pub(in crate::native) const ALL: [Self; 2] = [Self::HasMedia, Self::NoMedia];
-
-    pub(in crate::native) const fn label_zh(self) -> &'static str {
-        match self {
-            Self::HasMedia => "有媒体",
-            Self::NoMedia => "无媒体",
-        }
-    }
-}
-
 /// 媒体栏编辑微工具条原地展开分组（默认 `None` 为极简单行主条）。
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(in crate::native) enum EditToolbarGroup {
     Modules,
     Layout,
     Appearance,
+    Lyrics,
+    Spectrum,
     Interaction,
 }
 
 impl EditToolbarGroup {
-    pub(in crate::native) const ALL: [Self; 4] = [
+    pub(in crate::native) const ALL: [Self; 6] = [
         Self::Modules,
         Self::Layout,
         Self::Appearance,
+        Self::Lyrics,
+        Self::Spectrum,
         Self::Interaction,
     ];
 
@@ -79,6 +53,8 @@ impl EditToolbarGroup {
             Self::Modules => "模块",
             Self::Layout => "布局",
             Self::Appearance => "外观",
+            Self::Lyrics => "歌词",
+            Self::Spectrum => "频谱",
             Self::Interaction => "交互",
         }
     }
@@ -346,6 +322,7 @@ pub(super) fn build_scene(
     state: &EditToolbarState,
     hovered: Option<EditToolbarHit>,
     pressed: Option<EditToolbarHit>,
+    pulses: Option<ToolbarPulses<'_>>,
     skin: &Skin,
     fonts: &mut FontSystem,
 ) -> (DipRect, LayoutScene<EditToolbarHit>) {
@@ -353,7 +330,7 @@ pub(super) fn build_scene(
     let group_gap = skin.spacing.sm_dip;
     let bounds = LayoutBounds::auto().at(origin[0], origin[1]);
 
-    // 极简单行主条：[模块] [布局] [外观] [交互] | [更多设置…] [完成编辑]
+    // 极简单行主条：[模块][布局][外观][歌词][频谱][交互] | [更多设置…][完成编辑]
     let mut group_tabs = div()
         .flex_row()
         .items_center()
@@ -361,18 +338,14 @@ pub(super) fn build_scene(
         .shrink_0();
     for group in EditToolbarGroup::ALL {
         let hit = EditToolbarHit::Group(group);
-        group_tabs = group_tabs.child(build_chip(
-            group.label_zh(),
-            hit,
-            ChipStyle {
-                active: state.active_group == Some(group),
-                disabled: false,
-                hovered: hovered == Some(hit),
-                pressed: pressed == Some(hit),
-                padding_x_dip: TOOLBAR_CHIP_PADDING_X_DIP,
-            },
-            skin,
-        ));
+        group_tabs = group_tabs.child(
+            ToggleChip::new(group.label_zh(), hit)
+                .active(state.active_group == Some(group))
+                .hovered(hovered == Some(hit))
+                .pressed(pressed == Some(hit))
+                .compact(true)
+                .build(skin),
+        );
     }
 
     let actions_group = div()
@@ -380,14 +353,14 @@ pub(super) fn build_scene(
         .items_center()
         .gap(item_gap)
         .shrink_0()
-        .child(build_subtle_text_button(
+        .child(subtle_button(
             "更多设置…",
             EditToolbarHit::MoreSettings,
             hovered == Some(EditToolbarHit::MoreSettings),
             pressed == Some(EditToolbarHit::MoreSettings),
             skin,
         ))
-        .child(build_action_button(
+        .child(primary_action_button(
             "完成编辑",
             EditToolbarHit::Done,
             hovered == Some(EditToolbarHit::Done),
@@ -400,270 +373,258 @@ pub(super) fn build_scene(
         .items_center()
         .gap(group_gap)
         .child(group_tabs)
-        .child(toolbar_v_divider(skin, item_gap))
+        .child(toolbar_v_divider(skin))
         .child(actions_group);
 
     let mut root = div()
         .flex_col()
         .gap(item_gap)
-        .px(skin.spacing.md_dip)
+        .px(skin.spacing.sm_dip)
         .py(skin.spacing.sm_dip)
         .child(main_row);
 
     if let Some(active_group) = state.active_group {
-        let expanded_row = match active_group {
+        let rows = match active_group {
             EditToolbarGroup::Modules => {
-                let mut scope_group = div()
-                    .flex_row()
-                    .items_center()
-                    .gap(skin.spacing.xxs_dip)
-                    .shrink_0();
-                for scope in EditModulesScope::ALL {
-                    let hit = EditToolbarHit::ModulesScope(scope);
-                    scope_group = scope_group.child(build_chip(
-                        scope.label_zh(),
-                        hit,
-                        ChipStyle {
-                            active: state.modules_scope == scope,
-                            disabled: false,
-                            hovered: hovered == Some(hit),
-                            pressed: pressed == Some(hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ));
-                }
-                let mut units_group = div().flex_row().items_center().gap(item_gap).shrink_0();
-                match state.modules_scope {
-                    EditModulesScope::HasMedia => {
-                        for &toggle in &EditUnitToggle::ALL {
-                            let hit = EditToolbarHit::Toggle(toggle);
-                            units_group = units_group.child(build_chip(
-                                toggle.label_zh(),
-                                hit,
-                                ChipStyle {
-                                    active: state.is_visible(toggle),
-                                    disabled: !state.can_toggle(toggle),
-                                    hovered: hovered == Some(hit),
-                                    pressed: pressed == Some(hit),
-                                    padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                                },
-                                skin,
-                            ));
-                        }
-                    }
-                    EditModulesScope::NoMedia => {
-                        for &toggle in &EditUnitToggle::NO_MEDIA_ALL {
-                            let hit = EditToolbarHit::NoMediaToggle(toggle);
-                            units_group = units_group.child(build_chip(
-                                toggle.label_zh(),
-                                hit,
-                                ChipStyle {
-                                    active: state.is_no_media_visible(toggle),
-                                    disabled: !state.can_toggle_no_media(toggle),
-                                    hovered: hovered == Some(hit),
-                                    pressed: pressed == Some(hit),
-                                    padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                                },
-                                skin,
-                            ));
-                        }
-                    }
-                }
-                div()
-                    .flex_row()
-                    .items_center()
-                    .gap(item_gap)
-                    .child(scope_group)
-                    .child(toolbar_v_divider(skin, item_gap))
-                    .child(units_group)
+                media_bar_tabs::build_modules_rows(state, hovered, pressed, skin)
             }
             EditToolbarGroup::Layout => {
-                let mut placement_group = div()
-                    .flex_row()
-                    .items_center()
-                    .gap(skin.spacing.xxs_dip)
-                    .shrink_0()
-                    .child(build_group_label("对齐", skin));
-                for (mode, label) in PLACEMENT_OPTIONS {
-                    let hit = EditToolbarHit::Placement(mode);
-                    placement_group = placement_group.child(build_chip(
-                        label,
-                        hit,
-                        ChipStyle {
-                            active: state.placement == mode,
-                            disabled: false,
-                            hovered: hovered == Some(hit),
-                            pressed: pressed == Some(hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ));
-                }
-                let auto_hit = EditToolbarHit::AutoWidth;
-                div()
-                    .flex_row()
-                    .items_center()
-                    .gap(group_gap)
-                    .child(placement_group)
-                    .child(build_chip(
-                        "自动宽",
-                        auto_hit,
-                        ChipStyle {
-                            active: state.auto_width,
-                            disabled: false,
-                            hovered: hovered == Some(auto_hit),
-                            pressed: pressed == Some(auto_hit),
-                            padding_x_dip: TOOLBAR_CHIP_PADDING_X_DIP,
-                        },
-                        skin,
-                    ))
-                    .child(toolbar_v_divider(skin, item_gap))
-                    .child(build_subtle_text_button(
-                        "恢复默认",
-                        EditToolbarHit::ResetDefault,
-                        hovered == Some(EditToolbarHit::ResetDefault),
-                        pressed == Some(EditToolbarHit::ResetDefault),
-                        skin,
-                    ))
+                media_bar_tabs::build_layout_rows(state, hovered, pressed, pulses, skin)
             }
             EditToolbarGroup::Appearance => {
-                let mut surface_group = div()
-                    .flex_row()
-                    .items_center()
-                    .gap(skin.spacing.xxs_dip)
-                    .shrink_0()
-                    .child(build_group_label("材质", skin));
-                for (mode, label) in SURFACE_MODE_OPTIONS {
-                    let hit = EditToolbarHit::SurfaceMode(mode);
-                    surface_group = surface_group.child(build_chip(
-                        label,
-                        hit,
-                        ChipStyle {
-                            active: state.surface_mode == mode,
-                            disabled: false,
-                            hovered: hovered == Some(hit),
-                            pressed: pressed == Some(hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ));
-                }
-                let bg_hit = EditToolbarHit::BlurredCoverBackdrop;
-                let border_hit = EditToolbarHit::TaskbarBorder;
-                let bp_hit = EditToolbarHit::BottomProgressBar;
-                div()
-                    .flex_row()
-                    .items_center()
-                    .gap(item_gap)
-                    .child(surface_group)
-                    .child(toolbar_v_divider(skin, item_gap))
-                    .child(build_chip(
-                        "封面底纹",
-                        bg_hit,
-                        ChipStyle {
-                            active: state.blurred_cover_backdrop,
-                            disabled: false,
-                            hovered: hovered == Some(bg_hit),
-                            pressed: pressed == Some(bg_hit),
-                            padding_x_dip: TOOLBAR_CHIP_PADDING_X_DIP,
-                        },
-                        skin,
-                    ))
-                    .child(build_chip(
-                        "边框",
-                        border_hit,
-                        ChipStyle {
-                            active: state.taskbar_border,
-                            disabled: false,
-                            hovered: hovered == Some(border_hit),
-                            pressed: pressed == Some(border_hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ))
-                    .child(build_chip(
-                        "底进度条",
-                        bp_hit,
-                        ChipStyle {
-                            active: state.bottom_progress_bar,
-                            disabled: false,
-                            hovered: hovered == Some(bp_hit),
-                            pressed: pressed == Some(bp_hit),
-                            padding_x_dip: TOOLBAR_CHIP_PADDING_X_DIP,
-                        },
-                        skin,
-                    ))
+                media_bar_tabs::build_appearance_rows(state, hovered, pressed, pulses, skin)
+            }
+            EditToolbarGroup::Lyrics => {
+                media_bar_tabs_ext::build_lyrics_rows(state, hovered, pressed, pulses, skin)
+            }
+            EditToolbarGroup::Spectrum => {
+                media_bar_tabs_ext::build_spectrum_rows(state, hovered, pressed, pulses, skin)
             }
             EditToolbarGroup::Interaction => {
-                let mut hover_group = div()
-                    .flex_row()
-                    .items_center()
-                    .gap(skin.spacing.xxs_dip)
-                    .shrink_0()
-                    .child(build_group_label("控制", skin));
-                for (mode, label) in HOVER_MODE_OPTIONS {
-                    let hit = EditToolbarHit::HoverMode(mode);
-                    hover_group = hover_group.child(build_chip(
-                        label,
-                        hit,
-                        ChipStyle {
-                            active: state.hover_mode == mode,
-                            disabled: false,
-                            hovered: hovered == Some(hit),
-                            pressed: pressed == Some(hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ));
-                }
-                let mut cover_group = div()
-                    .flex_row()
-                    .items_center()
-                    .gap(skin.spacing.xxs_dip)
-                    .shrink_0()
-                    .child(build_group_label("封面", skin));
-                for (mode, label) in COVER_HOVER_OPTIONS {
-                    let hit = EditToolbarHit::CoverHover(mode);
-                    cover_group = cover_group.child(build_chip(
-                        label,
-                        hit,
-                        ChipStyle {
-                            active: state.cover_hover == mode,
-                            disabled: false,
-                            hovered: hovered == Some(hit),
-                            pressed: pressed == Some(hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ));
-                }
-                let tip_hit = EditToolbarHit::TooltipEnabled;
-                div()
-                    .flex_row()
-                    .items_center()
-                    .gap(group_gap)
-                    .child(hover_group)
-                    .child(toolbar_v_divider(skin, item_gap))
-                    .child(cover_group)
-                    .child(build_chip(
-                        "提示",
-                        tip_hit,
-                        ChipStyle {
-                            active: state.tooltip_enabled,
-                            disabled: false,
-                            hovered: hovered == Some(tip_hit),
-                            pressed: pressed == Some(tip_hit),
-                            padding_x_dip: TOOLBAR_SEGMENT_PADDING_X_DIP,
-                        },
-                        skin,
-                    ))
+                media_bar_tabs_ext::build_interaction_rows(state, hovered, pressed, pulses, skin)
             }
         };
-        root = root.child(h_divider(skin)).child(expanded_row);
+        let mut panel = div().flex_col().gap(item_gap);
+        for row in rows {
+            panel = panel.child(row);
+        }
+        root = root.child(h_divider(skin)).child(panel);
     }
 
     let scene = root.layout(fonts, skin, bounds);
     let rect = scene.root_rect();
     (rect, scene)
+}
+
+impl EditToolbarHit {
+    /// 将 `CycleSelector` 的 `Prev`/`Body`/`Next` 归一化为同一轮询与脉冲键。
+    pub(super) const fn canonical_key(self) -> Self {
+        match self {
+            Self::FontFamilyCycle(_) => Self::FontFamilyCycle(CyclePart::Body),
+            Self::FontWeightCycle(_) => Self::FontWeightCycle(CyclePart::Body),
+            Self::LyricsPresetCycle(_) => Self::LyricsPresetCycle(CyclePart::Body),
+            Self::SpectrumStyleCycle(_) => Self::SpectrumStyleCycle(CyclePart::Body),
+            Self::TrackToastAnchorCycle(_) => Self::TrackToastAnchorCycle(CyclePart::Body),
+            Self::MetricsStyleCycle(_) => Self::MetricsStyleCycle(CyclePart::Body),
+            other => other,
+        }
+    }
+
+    pub(super) const fn cycle_part(self) -> Option<CyclePart> {
+        match self {
+            Self::FontFamilyCycle(p)
+            | Self::FontWeightCycle(p)
+            | Self::LyricsPresetCycle(p)
+            | Self::SpectrumStyleCycle(p)
+            | Self::TrackToastAnchorCycle(p)
+            | Self::MetricsStyleCycle(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn is_cycle(self) -> bool {
+        self.cycle_part().is_some()
+    }
+}
+
+impl std::hash::Hash for EditToolbarHit {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match *self {
+            Self::Group(v) => v.hash(state),
+            Self::ModulesScope(v) => v.hash(state),
+            Self::Toggle(v) | Self::NoMediaToggle(v) => v.hash(state),
+            Self::ThemePreset(v) => v.hash(state),
+            Self::IconPack(v) => v.hash(state),
+            Self::QuickControl(v) => v.hash(state),
+            Self::MetricKind(v) => v.hash(state),
+            Self::AccentSwatch(v) | Self::LyricsHighlightSwatch(v) | Self::LyricsLines(v) => {
+                v.hash(state);
+            }
+            Self::FontFamilyCycle(p)
+            | Self::FontWeightCycle(p)
+            | Self::LyricsPresetCycle(p)
+            | Self::SpectrumStyleCycle(p)
+            | Self::TrackToastAnchorCycle(p)
+            | Self::MetricsStyleCycle(p) => p.hash(state),
+            Self::Placement(v) => match v {
+                TaskbarPlacementMode::Auto => 0u8,
+                TaskbarPlacementMode::Left => 1,
+                TaskbarPlacementMode::CenterAdjacent => 2,
+                TaskbarPlacementMode::Right => 3,
+            }
+            .hash(state),
+            Self::TextLayout(v) => match v {
+                TextLayoutMode::TwoLineAdaptive => 0u8,
+                TextLayoutMode::SingleLine => 1,
+                TextLayoutMode::TwoLineCenter => 2,
+            }
+            .hash(state),
+            Self::TextAlign(v) => match v {
+                TextAlignMode::Left => 0u8,
+                TextAlignMode::Center => 1,
+                TextAlignMode::Right => 2,
+            }
+            .hash(state),
+            Self::CoverProgress(v) => match v {
+                CoverProgressMode::None => 0u8,
+                CoverProgressMode::Line => 1,
+                CoverProgressMode::Fill => 2,
+            }
+            .hash(state),
+            Self::SurfaceMode(v) => matches!(v, SurfaceMode::Frosted).hash(state),
+            Self::FrostTint(v) => match v {
+                FrostTint::Neutral => 0u8,
+                FrostTint::Cool => 1,
+                FrostTint::Warm => 2,
+            }
+            .hash(state),
+            Self::BlurredCoverStyle(v) => matches!(v, BlurredCoverStyle::CrispEdge).hash(state),
+            Self::AccentSource(v) => match v {
+                AccentSource::System => 0u8,
+                AccentSource::FromCover => 1,
+                AccentSource::Custom => 2,
+            }
+            .hash(state),
+            Self::LyricsGranularity(v) => match v {
+                LyricHighlightGranularity::Char => 0u8,
+                LyricHighlightGranularity::Word => 1,
+                LyricHighlightGranularity::Line => 2,
+            }
+            .hash(state),
+            Self::LyricsFill(v) => match v {
+                LyricFillStyle::SharpSweep => 0u8,
+                LyricFillStyle::SoftFeather => 1,
+                LyricFillStyle::WordFade => 2,
+            }
+            .hash(state),
+            Self::LyricsMotion(v) => match v {
+                LyricMotionStyle::None => 0u8,
+                LyricMotionStyle::SpringLift => 1,
+                LyricMotionStyle::GentleScale => 2,
+            }
+            .hash(state),
+            Self::SpectrumColorMode(v) => matches!(v, SpectrumColorMode::Monochrome).hash(state),
+            Self::SpectrumSourceMode(v) => match v {
+                SpectrumSourceMode::FollowMedia => 0u8,
+                SpectrumSourceMode::MediaApplication => 1,
+                SpectrumSourceMode::AllApplications => 2,
+            }
+            .hash(state),
+            Self::HoverMode(v) => match v {
+                HoverControlsMode::External => 0u8,
+                HoverControlsMode::InlineBlur => 1,
+                HoverControlsMode::Off => 2,
+            }
+            .hash(state),
+            Self::CoverHover(v) => match v {
+                CoverHoverMode::Off => 0u8,
+                CoverHoverMode::None => 1,
+                CoverHoverMode::Zoom => 2,
+                CoverHoverMode::Preview => 3,
+            }
+            .hash(state),
+            Self::MetricsMode(v) => matches!(v, MetricsLayoutMode::Split).hash(state),
+            Self::AutoWidth
+            | Self::AutoWidthMin
+            | Self::AutoWidthMax
+            | Self::MarqueeEnabled
+            | Self::CoverCompact
+            | Self::FrostStrength
+            | Self::BlurredCoverBackdrop
+            | Self::TaskbarBorder
+            | Self::BottomProgressBar
+            | Self::ButtonIconSize
+            | Self::TextScale
+            | Self::LyricsWordByWord
+            | Self::LyricsTranslation
+            | Self::LyricsRomanization
+            | Self::LyricsSimplified
+            | Self::LyricsAutoColor
+            | Self::LyricsSpringLift
+            | Self::LyricsWordGlow
+            | Self::LyricsGlowStrength
+            | Self::LyricsUnsungDefocus
+            | Self::LyricsInactiveBlur
+            | Self::SpectrumIgnoreMute
+            | Self::SpectrumBands
+            | Self::SpectrumFps
+            | Self::SpectrumSensitivity
+            | Self::TooltipEnabled
+            | Self::TrackToastEnabled
+            | Self::MetricsCycleInterval
+            | Self::TimerFocusMinutes
+            | Self::TimerShortBreakMinutes
+            | Self::TimerLongBreakMinutes
+            | Self::TimerAutoAdvance
+            | Self::TimerNotifyOnComplete
+            | Self::TimerShowDesktopCard
+            | Self::ResetDefault
+            | Self::MoreSettings
+            | Self::Done => {}
+        }
+    }
+}
+
+macro_rules! slider_table {
+    ($( $hit:ident => ($field:ident : $ty:ty, $act:ident, $min:expr, $max:expr, $step:expr) ),+ $(,)?) => {
+        pub(super) const fn slider_spec(hit: EditToolbarHit) -> Option<(i32, i32, i32)> {
+            match hit { $( EditToolbarHit::$hit => Some(($min, $max, $step)), )+ _ => None }
+        }
+        pub(super) fn slider_value(st: &EditToolbarState, hit: EditToolbarHit) -> Option<i32> {
+            match hit { $( EditToolbarHit::$hit => Some(i32::from(st.$field)), )+ _ => None }
+        }
+        pub(super) fn slider_action(hit: EditToolbarHit, v: i32) -> Option<EditToolbarAction> {
+            match hit { $( EditToolbarHit::$hit => Some(EditToolbarAction::$act(v as $ty)), )+ _ => None }
+        }
+        pub(super) fn apply_slider_preview(st: &mut EditToolbarState, action: EditToolbarAction) -> bool {
+            match action { $( EditToolbarAction::$act(v) => { st.$field = v; true } )+ _ => false }
+        }
+    };
+}
+
+slider_table! {
+    AutoWidthMin => (auto_width_min_dip: u16, SetAutoWidthMinDip, 120, 1600, 20),
+    AutoWidthMax => (auto_width_max_dip: u16, SetAutoWidthMaxDip, 120, 1600, 20),
+    FrostStrength => (frost_strength: u8, SetFrostStrength, 0, 100, 5),
+    ButtonIconSize => (button_icon_size_dip: u8, SetButtonIconSizeDip, 14, 26, 1),
+    TextScale => (text_scale_percent: u8, SetTextScalePercent, 80, 125, 5),
+    LyricsSpringLift => (lyrics_spring_lift_tenths_px: u8, SetLyricsSpringLiftTenthsPx, 10, 90, 5),
+    LyricsGlowStrength => (lyrics_glow_strength: u8, SetLyricsGlowStrength, 0, 100, 5),
+    LyricsInactiveBlur => (lyrics_inactive_blur_tenths_px: u8, SetLyricsInactiveBlurTenthsPx, 0, 40, 2),
+    SpectrumBands => (spectrum_bands: u8, SetSpectrumBands, 9, 32, 1),
+    SpectrumFps => (spectrum_fps: u8, SetSpectrumFps, 5, 30, 1),
+    SpectrumSensitivity => (spectrum_sensitivity: u16, SetSpectrumSensitivity, 10, 400, 10),
+    MetricsCycleInterval => (metrics_cycle_interval_secs: u8, SetMetricsCycleIntervalSecs, 2, 30, 1),
+    TimerFocusMinutes => (timer_focus_minutes: u16, SetTimerFocusMinutes, 1, 120, 1),
+    TimerShortBreakMinutes => (timer_short_break_minutes: u16, SetTimerShortBreakMinutes, 1, 60, 1),
+    TimerLongBreakMinutes => (timer_long_break_minutes: u16, SetTimerLongBreakMinutes, 1, 90, 1),
+}
+
+pub(super) fn clamp_slider(st: &EditToolbarState, hit: EditToolbarHit, raw: i32) -> i32 {
+    match hit {
+        EditToolbarHit::AutoWidthMin => raw.min(i32::from(st.auto_width_max_dip)),
+        EditToolbarHit::AutoWidthMax => raw.max(i32::from(st.auto_width_min_dip)),
+        _ => raw,
+    }
 }

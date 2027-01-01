@@ -469,6 +469,7 @@ pub(super) fn desktop_loop(
     let mut last_timer_display_sec: Option<String> = None;
     let mut overlays = hover_bar::OverlayManager::new();
     let mut wave3 = wave3_overlays::Wave3Overlays::new();
+    let mut edit_toolbar_commit = wave3_overlays::edit_toolbar::EditToolbarDebouncer::new();
     let _loop_alive = Arc::new(());
     let mut lyrics_payload = media::LyricsPayload::default();
     let mut last_lyrics_lease: Option<bool> = None;
@@ -1453,6 +1454,7 @@ pub(super) fn desktop_loop(
         if publish_edit_after_exit {
             active_edit_host_hwnd = None;
             if let Some(media_client) = &media {
+                edit_toolbar_commit.flush_now(media_client);
                 for host in &mut hosts {
                     if host.dirty_persisted {
                         if let Some(updated) =
@@ -1484,6 +1486,10 @@ pub(super) fn desktop_loop(
         }
         esc_was_down = esc_down;
 
+        if let Some(media_client) = &media {
+            edit_toolbar_commit.poll_flush(Instant::now(), media_client);
+        }
+
         if !exiting
             && *edit_mode
             && taskbar_active
@@ -1492,6 +1498,7 @@ pub(super) fn desktop_loop(
         {
             let display_id = hosts[idx].display.clone();
             let actions = wave3.poll_edit_toolbar_actions();
+            let action_now = Instant::now();
             for action in actions {
                 match action {
                     wave3_overlays::edit_toolbar::EditToolbarAction::SetPlacement(mode) => {
@@ -1574,110 +1581,8 @@ pub(super) fn desktop_loop(
                         }
                         media_client.save_media_bar_placement(None, Some(next_auto));
                     }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::SetSurfaceMode(mode) => {
-                        let patch = preferences::MediaBarQuickPatch {
-                            surface_mode: Some(mode),
-                            ..Default::default()
-                        };
-                        let updated = live_preferences.with_media_bar_quick_patch(&patch);
-                        if updated.appearance != live_preferences.appearance {
-                            live_preferences = Arc::new(updated);
-                            skin_cache = None;
-                            prefs_updated = true;
-                            for h in &mut hosts {
-                                h.dirty = true;
-                            }
-                            media_client.save_media_bar_quick_patch(patch);
-                        }
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleBlurredCoverBackdrop => {
-                        let patch = preferences::MediaBarQuickPatch {
-                            blurred_cover_backdrop: Some(
-                                !live_preferences.appearance.blurred_cover_backdrop,
-                            ),
-                            ..Default::default()
-                        };
-                        live_preferences =
-                            Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                        skin_cache = None;
-                        prefs_updated = true;
-                        for h in &mut hosts {
-                            h.dirty = true;
-                        }
-                        media_client.save_media_bar_quick_patch(patch);
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleTaskbarBorder => {
-                        let patch = preferences::MediaBarQuickPatch {
-                            taskbar_border: Some(!live_preferences.appearance.taskbar_border),
-                            ..Default::default()
-                        };
-                        live_preferences =
-                            Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                        skin_cache = None;
-                        prefs_updated = true;
-                        for h in &mut hosts {
-                            h.dirty = true;
-                        }
-                        media_client.save_media_bar_quick_patch(patch);
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleBottomProgressBar => {
-                        let patch = preferences::MediaBarQuickPatch {
-                            bottom_progress_bar: Some(
-                                !live_preferences.media_bar.bottom_progress_bar,
-                            ),
-                            ..Default::default()
-                        };
-                        live_preferences =
-                            Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                        skin_cache = None;
-                        prefs_updated = true;
-                        for h in &mut hosts {
-                            h.dirty = true;
-                        }
-                        media_client.save_media_bar_quick_patch(patch);
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::SetHoverControlsMode(mode) => {
-                        if live_preferences.media_bar.hover_controls_mode != mode {
-                            let patch = preferences::MediaBarQuickPatch {
-                                hover_mode: Some(mode),
-                                ..Default::default()
-                            };
-                            live_preferences =
-                                Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                            skin_cache = None;
-                            prefs_updated = true;
-                            for h in &mut hosts {
-                                h.dirty = true;
-                            }
-                            media_client.save_media_bar_quick_patch(patch);
-                        }
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::SetCoverHoverMode(mode) => {
-                        let patch = preferences::MediaBarQuickPatch {
-                            cover_hover: Some(mode),
-                            ..Default::default()
-                        };
-                        live_preferences =
-                            Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                        skin_cache = None;
-                        prefs_updated = true;
-                        for h in &mut hosts {
-                            h.dirty = true;
-                        }
-                        media_client.save_media_bar_quick_patch(patch);
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleTooltipEnabled => {
-                        let patch = preferences::MediaBarQuickPatch {
-                            tooltip_enabled: Some(!live_preferences.media_bar.tooltip_enabled),
-                            ..Default::default()
-                        };
-                        live_preferences =
-                            Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                        skin_cache = None;
-                        prefs_updated = true;
-                        media_client.save_media_bar_quick_patch(patch);
-                    }
                     wave3_overlays::edit_toolbar::EditToolbarAction::OpenMoreSettings => {
+                        edit_toolbar_commit.flush_now(media_client);
                         if let Some(tray) = tray.as_mut() {
                             tray.execute_choice(media_client, menu::Choice::Settings);
                         }
@@ -1707,73 +1612,11 @@ pub(super) fn desktop_loop(
                             media_client.save_taskbar_layout(display_id.clone(), next_layout);
                         }
                     }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleNoMediaUnit(toggle) => {
-                        let mut next_units = live_preferences.media_bar.no_media_main_units.clone();
-                        if wave3_overlays::edit_toolbar::apply_no_media_unit_toggle(
-                            &mut next_units,
-                            toggle,
-                        ) {
-                            let patch = preferences::MediaBarQuickPatch {
-                                no_media_main_units: Some(next_units),
-                                ..Default::default()
-                            };
-                            live_preferences =
-                                Arc::new(live_preferences.with_media_bar_quick_patch(&patch));
-                            skin_cache = None;
-                            prefs_updated = true;
-                            for h in &mut hosts {
-                                h.gate.reset_for_explicit_change();
-                                if h.drag.is_none() {
-                                    h.sync_islands_from_prefs(
-                                        live_preferences.as_ref(),
-                                        live_preferences.media_bar.auto_width,
-                                    );
-                                }
-                                h.dirty = true;
-                            }
-                            media_client.save_media_bar_quick_patch(patch);
-                        }
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::ToggleMetricKind(kind) => {
-                        let mut next_enabled = live_preferences.metrics.enabled_metrics.clone();
-                        if let Some(pos) = next_enabled.iter().position(|&k| k == kind) {
-                            if next_enabled.len() <= 1 {
-                                continue;
-                            }
-                            next_enabled.remove(pos);
-                        } else {
-                            next_enabled.push(kind);
-                        }
-                        let patch = preferences::MetricsQuickPatch {
-                            enabled_metrics: Some(next_enabled),
-                            ..Default::default()
-                        };
-                        live_preferences =
-                            Arc::new(live_preferences.with_metrics_quick_patch(&patch));
-                        skin_cache = None;
-                        prefs_updated = true;
-                        for h in &mut hosts {
-                            h.dirty = true;
-                        }
-                        media_client.save_metrics_quick_patch(patch);
-                    }
-                    wave3_overlays::edit_toolbar::EditToolbarAction::SetMetricsMode(mode) => {
-                        if live_preferences.metrics.mode != mode {
-                            let patch = preferences::MetricsQuickPatch {
-                                mode: Some(mode),
-                                ..Default::default()
-                            };
-                            live_preferences =
-                                Arc::new(live_preferences.with_metrics_quick_patch(&patch));
-                            skin_cache = None;
-                            prefs_updated = true;
-                            for h in &mut hosts {
-                                h.dirty = true;
-                            }
-                            media_client.save_metrics_quick_patch(patch);
-                        }
+                    wave3_overlays::edit_toolbar::EditToolbarAction::FlushPending => {
+                        edit_toolbar_commit.flush_now(media_client);
                     }
                     wave3_overlays::edit_toolbar::EditToolbarAction::ResetDefault => {
+                        edit_toolbar_commit.flush_now(media_client);
                         match hosts[idx].edit_scope {
                             TaskbarEditScope::MediaBar => {
                                 live_preferences = Arc::new(
@@ -1859,6 +1702,7 @@ pub(super) fn desktop_loop(
                         }
                     }
                     wave3_overlays::edit_toolbar::EditToolbarAction::Done => {
+                        edit_toolbar_commit.flush_now(media_client);
                         edit_sessions.set_taskbar_scope(None);
                         *edit_mode = false;
                         active_edit_host_hwnd = None;
@@ -1884,6 +1728,36 @@ pub(super) fn desktop_loop(
                             h.dirty = true;
                         }
                         media_client.publish_layout_edit(false);
+                    }
+                    other => {
+                        if let Some(outcome) = wave3_overlays::edit_toolbar::apply_quick_action(
+                            live_preferences.as_ref(),
+                            other,
+                        ) {
+                            live_preferences = Arc::new(outcome.updated);
+                            skin_cache = None;
+                            prefs_updated = true;
+                            for h in &mut hosts {
+                                if outcome.sync_islands {
+                                    h.gate.reset_for_explicit_change();
+                                    if h.drag.is_none() {
+                                        h.sync_islands_from_prefs(
+                                            live_preferences.as_ref(),
+                                            live_preferences.media_bar.auto_width,
+                                        );
+                                    }
+                                }
+                                if outcome.mark_hosts_dirty || outcome.sync_islands {
+                                    h.dirty = true;
+                                }
+                            }
+                            edit_toolbar_commit.enqueue(
+                                outcome.batch,
+                                outcome.debounced,
+                                action_now,
+                                media_client,
+                            );
+                        }
                     }
                 }
             }
@@ -3670,25 +3544,16 @@ pub(super) fn desktop_loop(
                             wave3_overlays::edit_toolbar::EditTarget::Metrics
                         }
                     };
-                    let tb_state =
-                        wave3_overlays::edit_toolbar::EditToolbarState::from_layout_and_prefs(
-                            &current_layout,
-                            live_preferences.media_bar.taskbar_placement,
-                            live_preferences.media_bar.auto_width,
-                            live_preferences.appearance.surface_mode,
-                            live_preferences.media_bar.hover_controls_mode,
-                            drag_hud,
-                        )
-                        .with_extra_prefs(
-                            live_preferences.appearance.blurred_cover_backdrop,
-                            live_preferences.appearance.taskbar_border,
-                            live_preferences.media_bar.bottom_progress_bar,
-                            live_preferences.media_bar.cover_hover,
-                            live_preferences.media_bar.tooltip_enabled,
-                        )
-                        .with_no_media_units(&live_preferences.media_bar.no_media_main_units)
-                        .with_metrics(&live_preferences.metrics)
-                        .with_target(target);
+                    let tb_state = wave3_overlays::edit_toolbar::EditToolbarState::from_full_state(
+                        &current_layout,
+                        &live_preferences.appearance,
+                        &live_preferences.media_bar,
+                        &live_preferences.notifications,
+                        &live_preferences.metrics,
+                        &live_preferences.timer,
+                        drag_hud,
+                    )
+                    .with_target(target);
                     let tb_skin = resolve_skin_cached(
                         &mut skin_cache,
                         &live_preferences,
@@ -3891,6 +3756,10 @@ pub(super) fn desktop_loop(
             if hosts.iter().any(|h| h.motion.is_moving) {
                 timeout_ms = timeout_ms.min(MOTION_SAMPLE_INTERVAL.as_millis() as u32);
             }
+            if let Some(remaining) = edit_toolbar_commit.remaining(wait_now) {
+                let delay_ms = remaining.as_millis().clamp(1, u128::from(timeout_ms)) as u32;
+                timeout_ms = timeout_ms.min(delay_ms);
+            }
             if let Some(deadline) = z_recheck.next_deadline() {
                 let delay_ms = deadline
                     .saturating_duration_since(wait_now)
@@ -3911,6 +3780,9 @@ pub(super) fn desktop_loop(
         unsafe {
             MsgWaitForMultipleObjectsEx(None, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }
+    }
+    if let Some(media_client) = &media {
+        edit_toolbar_commit.flush_now(media_client);
     }
     overlays.hide_all();
     wave3.dismiss_interactive();
