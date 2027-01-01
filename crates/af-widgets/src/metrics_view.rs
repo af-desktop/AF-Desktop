@@ -66,6 +66,10 @@ pub struct MetricsView<'a> {
     pub layout: MetricLayout,
     pub style: MetricDisplayStyle,
     pub active_index: usize,
+    /// 外层宿主岛已绘制底板/边框或以独立监控岛展示时设为 `true`，取消内部重复外描边避免「框套框」。
+    pub outer_framed: bool,
+    /// 可选任务栏采样背景相对亮度（`0.0..=1.0`），驱动 HCT 前景指示器与轨道自适应对比度。
+    pub bg_luminance: Option<f64>,
 }
 
 impl<'a> MetricsView<'a> {
@@ -76,6 +80,8 @@ impl<'a> MetricsView<'a> {
             layout: MetricLayout::Cycle,
             style: MetricDisplayStyle::Compact,
             active_index: 0,
+            outer_framed: false,
+            bg_luminance: None,
         }
     }
 
@@ -94,6 +100,16 @@ impl<'a> MetricsView<'a> {
         self
     }
 
+    pub const fn outer_framed(mut self, framed: bool) -> Self {
+        self.outer_framed = framed;
+        self
+    }
+
+    pub const fn bg_luminance(mut self, luminance: Option<f64>) -> Self {
+        self.bg_luminance = luminance;
+        self
+    }
+
     /// 物种 B 固定结构严丝合缝算宽（单位：DIP）：
     /// 宽度严格由「6 款仪表样式单格宽 ×（轮播 = 1 格 / 并列 = 已勾指标数 + 槽间距）」精确计算。
     pub fn exact_width_dip(
@@ -105,9 +121,9 @@ impl<'a> MetricsView<'a> {
         let base_slot = match style {
             MetricDisplayStyle::Compact => 56.0_f32,
             MetricDisplayStyle::Full => 66.0,
-            MetricDisplayStyle::Bar => 74.0,
+            MetricDisplayStyle::Bar => 82.0,
             MetricDisplayStyle::Ring => 80.0,
-            MetricDisplayStyle::Line | MetricDisplayStyle::Area => 86.0,
+            MetricDisplayStyle::Line | MetricDisplayStyle::Area => 90.0,
         };
         let slot_w = base_slot * metric_font_scale(skin);
         match layout {
@@ -130,9 +146,9 @@ impl<'a> MetricsView<'a> {
         let base_min = match style {
             MetricDisplayStyle::Compact => COMPACT_MIN_SLOT_WIDTH_DIP,
             MetricDisplayStyle::Full => 50.0,
-            MetricDisplayStyle::Bar => 56.0,
+            MetricDisplayStyle::Bar => 60.0,
             MetricDisplayStyle::Ring => 38.0,
-            MetricDisplayStyle::Line | MetricDisplayStyle::Area => 62.0,
+            MetricDisplayStyle::Line | MetricDisplayStyle::Area => 64.0,
         };
         let slot_min = (base_min * metric_font_scale(skin)).round();
         let pref = Self::exact_width_dip(enabled_count, layout, style, skin);
@@ -196,11 +212,41 @@ impl<'a> MetricsView<'a> {
         match self.layout {
             MetricLayout::Cycle => {
                 let idx = self.active_index % self.samples.len();
-                draw_metric_slot(frame, slots[0].1, &self.samples[idx], self.style, skin);
+                draw_metric_slot(
+                    frame,
+                    slots[0].1,
+                    &self.samples[idx],
+                    self.style,
+                    self.outer_framed,
+                    self.bg_luminance,
+                    skin,
+                );
             }
             MetricLayout::Split => {
                 for (sample, &(_, slot_rect)) in self.samples.iter().zip(slots.iter()) {
-                    draw_metric_slot(frame, slot_rect, sample, self.style, skin);
+                    draw_metric_slot(
+                        frame,
+                        slot_rect,
+                        sample,
+                        self.style,
+                        self.outer_framed,
+                        self.bg_luminance,
+                        skin,
+                    );
+                }
+                if self.outer_framed && slots.len() > 1 {
+                    let div_color = skin.divider_color();
+                    let div_w = skin.controls.divider_thickness_dip.max(1.0);
+                    for pair in slots.windows(2) {
+                        let left_end = pair[0].1.x + pair[0].1.w;
+                        let right_start = pair[1].1.x;
+                        let cx = snap_dip((left_end + right_start) * 0.5 - div_w * 0.5);
+                        let h = snap_dip((pair[0].1.h * 0.52).max(6.0));
+                        let y = snap_dip(pair[0].1.y + (pair[0].1.h - h) * 0.5);
+                        if div_color[3] > 0 && h > 0.0 {
+                            frame.quad(Rect::new(cx, y, div_w, h), 0.0, Paint::Solid(div_color));
+                        }
+                    }
                 }
             }
         }
@@ -209,9 +255,9 @@ impl<'a> MetricsView<'a> {
     }
 }
 
-fn metric_color(kind: MetricItemKind, ratio: f32, skin: &Skin) -> Color {
+fn metric_color(kind: MetricItemKind, ratio: f32, bg_luminance: Option<f64>, skin: &Skin) -> Color {
     let c = &skin.colors;
-    if kind != MetricItemKind::Network {
+    let base = if kind != MetricItemKind::Network {
         if ratio >= ALERT_RATIO_THRESHOLD {
             c.danger
         } else if ratio >= WARNING_RATIO_THRESHOLD {
@@ -221,7 +267,8 @@ fn metric_color(kind: MetricItemKind, ratio: f32, skin: &Skin) -> Color {
         }
     } else {
         c.accent
-    }
+    };
+    skin.adaptive_indicator_color(base, bg_luminance, 3.2)
 }
 
 fn metric_value_color(kind: MetricItemKind, ratio: f32, skin: &Skin) -> Color {
@@ -243,6 +290,8 @@ fn draw_metric_slot<'a>(
     slot: Rect,
     sample: &'a MetricSample,
     style: MetricDisplayStyle,
+    outer_framed: bool,
+    bg_luminance: Option<f64>,
     skin: &'a Skin,
 ) {
     if slot.w <= 2.0 || slot.h <= 2.0 {
@@ -251,11 +300,12 @@ fn draw_metric_slot<'a>(
 
     let colors = &skin.colors;
     let ratio = sanitize_unit(sample.ratio);
-    let accent = metric_color(sample.kind, ratio, skin);
+    let accent = metric_color(sample.kind, ratio, bg_luminance, skin);
     let radius = skin.radius.sm_dip.min(slot.w.min(slot.h) * 0.25);
 
-    // 非高对比 Compact 样式透明融入任务栏，去掉多余灰框底板与描边；其余样式保留语义底槽。
-    if !(style == MetricDisplayStyle::Compact && !skin.high_contrast) {
+    // 外层任务栏岛已有底板/边框或作为独立性能岛展示时，取消内部重复外描边避免「框套框」双竖边；
+    // 仅在无外壳嵌入透明媒体栏且非 Compact 样式时绘制克制语义底槽。
+    if !outer_framed && !(style == MetricDisplayStyle::Compact && !skin.high_contrast) {
         let bg = if skin.high_contrast {
             colors.card
         } else {
@@ -294,8 +344,12 @@ fn draw_metric_slot<'a>(
     match style {
         MetricDisplayStyle::Compact => draw_compact(frame, inner, sample, ratio, skin),
         MetricDisplayStyle::Full => draw_full(frame, inner, sample, ratio, accent, skin),
-        MetricDisplayStyle::Bar => draw_bar(frame, inner, sample, ratio, accent, skin),
-        MetricDisplayStyle::Ring => draw_ring(frame, inner, sample, ratio, accent, skin),
+        MetricDisplayStyle::Bar => {
+            draw_bar(frame, inner, sample, ratio, accent, bg_luminance, skin)
+        }
+        MetricDisplayStyle::Ring => {
+            draw_ring(frame, inner, sample, ratio, accent, bg_luminance, skin)
+        }
         MetricDisplayStyle::Line => draw_spark(frame, inner, sample, ratio, accent, false, skin),
         MetricDisplayStyle::Area => draw_spark(frame, inner, sample, ratio, accent, true, skin),
     }
@@ -315,14 +369,6 @@ fn split_min_slot_width_dip(style: MetricDisplayStyle, skin: &Skin) -> f32 {
         | MetricDisplayStyle::Area => 40.0,
     };
     base * metric_font_scale(skin).min(1.15)
-}
-
-fn metric_header_label(sample: &MetricSample, inner_w: f32, skin: &Skin) -> &'static str {
-    if inner_w < 58.0 * metric_font_scale(skin) {
-        compact_tag(sample.kind)
-    } else {
-        sample.label
-    }
 }
 
 const fn compact_tag(kind: MetricItemKind) -> &'static str {
@@ -470,24 +516,36 @@ fn draw_full<'a>(
 
 fn bar_layout(inner: Rect, skin: &Skin) -> (Rect, Rect, Rect, f32, f32) {
     let gap = skin.spacing.xxs_dip.min(inner.h * 0.12).max(1.0);
-    let bar_h = (inner.h * 0.36).max(BAR_MIN_HEIGHT_DIP).min(inner.h * 0.44);
+    let bar_h = (inner.h * 0.34).max(BAR_MIN_HEIGHT_DIP).min(inner.h * 0.42);
     let row_h = (inner.h - bar_h - gap).max(0.0);
-    let label_size = skin
-        .typography
-        .metric_label_dip
-        .min(row_h * 0.85)
+    // Bar 头部标签适当收敛字号并预留 48% 槽宽，确保 3 字母宽字形（如 `MEM`）零截断。
+    let label_size = (skin.typography.metric_label_dip * 0.82)
+        .min(row_h * 0.82)
         .max(6.0_f32.min(row_h));
-    let value_size = skin
-        .typography
-        .metric_value_dip
-        .min(row_h * 0.85)
+    let value_size = (skin.typography.metric_value_dip * 0.92)
+        .min(row_h * 0.86)
         .max(6.0_f32.min(row_h));
-    let label_w = inner.w * 0.38;
+    let label_w = inner.w * 0.48;
     let val_w = (inner.w - label_w).max(0.0);
     let label_rect = Rect::new(inner.x, inner.y, label_w, row_h);
     let value_rect = Rect::new(inner.x + label_w, inner.y, val_w, row_h);
     let bar_rect = Rect::new(inner.x, inner.y + inner.h - bar_h, inner.w, bar_h);
     (label_rect, value_rect, bar_rect, label_size, value_size)
+}
+
+fn bar_header_label(
+    sample: &MetricSample,
+    label_w: f32,
+    label_size: f32,
+    inner_w: f32,
+    skin: &Skin,
+) -> &'static str {
+    // 宽字形 3 字母 `MEM` 约需 2.65× 字号宽度；不足时主动退回单字母避免出现 `M...`。
+    if label_w < label_size * 2.65 || inner_w < 58.0 * metric_font_scale(skin) {
+        compact_tag(sample.kind)
+    } else {
+        sample.label
+    }
 }
 
 fn draw_bar<'a>(
@@ -496,10 +554,11 @@ fn draw_bar<'a>(
     sample: &'a MetricSample,
     ratio: f32,
     accent: Color,
+    bg_luminance: Option<f64>,
     skin: &'a Skin,
 ) {
     let (label_rect, value_rect, bar_rect, label_size, value_size) = bar_layout(inner, skin);
-    let label_text = metric_header_label(sample, inner.w, skin);
+    let label_text = bar_header_label(sample, label_rect.w, label_size, inner.w, skin);
 
     draw_text(
         frame,
@@ -522,7 +581,7 @@ fn draw_bar<'a>(
         TextAlign::Right,
     );
 
-    draw_progress_pill(frame, bar_rect, ratio, accent, skin);
+    draw_progress_pill(frame, bar_rect, ratio, accent, bg_luminance, skin);
 }
 
 fn draw_ring<'a>(
@@ -531,6 +590,7 @@ fn draw_ring<'a>(
     sample: &'a MetricSample,
     ratio: f32,
     accent: Color,
+    bg_luminance: Option<f64>,
     skin: &'a Skin,
 ) {
     let show_side_text = inner.w > inner.h * 1.35;
@@ -562,7 +622,7 @@ fn draw_ring<'a>(
     frame.shape(
         ring_rect,
         Shape::Ring { width_dip: ring_w },
-        Paint::Solid(skin.colors.progress_track),
+        Paint::Solid(skin.adaptive_progress_track(bg_luminance)),
     );
     if ratio > 0.001 {
         frame.shape(
@@ -653,19 +713,15 @@ fn draw_spark<'a>(
         inner.w,
         (inner.h - header_h - chart_gap).max(0.0),
     );
-    let label_size = skin
-        .typography
-        .metric_label_dip
+    let label_size = (skin.typography.metric_label_dip * 0.82)
+        .min(header_h * 0.84)
+        .max(6.0_f32.min(header_h));
+    let value_size = (skin.typography.metric_value_dip * 0.92)
         .min(header_h * 0.88)
         .max(6.0_f32.min(header_h));
-    let value_size = skin
-        .typography
-        .metric_value_dip
-        .min(header_h * 0.88)
-        .max(6.0_f32.min(header_h));
-    let label_w = inner.w * 0.35;
+    let label_w = inner.w * 0.45;
     let val_w = (inner.w - label_w).max(0.0);
-    let label_text = metric_header_label(sample, inner.w, skin);
+    let label_text = bar_header_label(sample, label_w, label_size, inner.w, skin);
 
     draw_text(
         frame,
@@ -735,12 +791,23 @@ fn draw_spark<'a>(
     }
 }
 
-fn draw_progress_pill(frame: &mut Frame<'_>, rect: Rect, ratio: f32, accent: Color, skin: &Skin) {
+fn draw_progress_pill(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    ratio: f32,
+    accent: Color,
+    bg_luminance: Option<f64>,
+    skin: &Skin,
+) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
     let r = rect.h * 0.5;
-    frame.quad(rect, r, Paint::Solid(skin.colors.progress_track));
+    frame.quad(
+        rect,
+        r,
+        Paint::Solid(skin.adaptive_progress_track(bg_luminance)),
+    );
     if ratio > 0.001 {
         let fill_w = (rect.w * ratio).clamp(rect.h.min(rect.w), rect.w);
         frame.quad(
@@ -870,10 +937,22 @@ mod tests {
             MetricItemKind::Gpu,
             MetricItemKind::ProcessMemory,
         ] {
-            assert_eq!(metric_color(kind, 0.34, &skins[0]), skins[0].colors.accent);
-            assert_eq!(metric_color(kind, 0.74, &skins[0]), skins[0].colors.accent);
-            assert_eq!(metric_color(kind, 0.80, &skins[0]), skins[0].colors.warning);
-            assert_eq!(metric_color(kind, 0.95, &skins[0]), skins[0].colors.danger);
+            assert_eq!(
+                metric_color(kind, 0.34, None, &skins[0]),
+                skins[0].colors.accent
+            );
+            assert_eq!(
+                metric_color(kind, 0.74, None, &skins[0]),
+                skins[0].colors.accent
+            );
+            assert_eq!(
+                metric_color(kind, 0.80, None, &skins[0]),
+                skins[0].colors.warning
+            );
+            assert_eq!(
+                metric_color(kind, 0.95, None, &skins[0]),
+                skins[0].colors.danger
+            );
             assert_eq!(
                 metric_value_color(kind, 0.34, &skins[0]),
                 skins[0].colors.foreground
@@ -888,15 +967,15 @@ mod tests {
             );
         }
         assert_eq!(
-            metric_color(MetricItemKind::Network, 0.34, &skins[0]),
+            metric_color(MetricItemKind::Network, 0.34, None, &skins[0]),
             skins[0].colors.accent
         );
         assert_eq!(
-            metric_color(MetricItemKind::Network, 0.80, &skins[0]),
+            metric_color(MetricItemKind::Network, 0.80, None, &skins[0]),
             skins[0].colors.accent
         );
         assert_eq!(
-            metric_color(MetricItemKind::Network, 0.99, &skins[0]),
+            metric_color(MetricItemKind::Network, 0.99, None, &skins[0]),
             skins[0].colors.accent
         );
         assert_eq!(
@@ -1003,10 +1082,10 @@ mod tests {
         let expected_single = [
             (MetricDisplayStyle::Compact, (56.0, 48.0)),
             (MetricDisplayStyle::Full, (66.0, 50.0)),
-            (MetricDisplayStyle::Bar, (74.0, 56.0)),
+            (MetricDisplayStyle::Bar, (82.0, 60.0)),
             (MetricDisplayStyle::Ring, (80.0, 38.0)),
-            (MetricDisplayStyle::Line, (86.0, 62.0)),
-            (MetricDisplayStyle::Area, (86.0, 62.0)),
+            (MetricDisplayStyle::Line, (90.0, 64.0)),
+            (MetricDisplayStyle::Area, (90.0, 64.0)),
         ];
 
         for (style, (exp_pref, exp_min)) in expected_single {
@@ -1148,17 +1227,20 @@ mod tests {
             history: vec![0.1, 0.18],
         };
 
-        // 100% 字号阈值 = 58.0 DIP。
-        assert_eq!(metric_header_label(&cpu, 57.9, &skin), "C");
-        assert_eq!(metric_header_label(&app, 44.0, &skin), "A");
-        assert_eq!(metric_header_label(&cpu, 58.0, &skin), "CPU");
-        assert_eq!(metric_header_label(&app, 72.0, &skin), "APP");
+        // 100% 字号下窄槽退化为单字母，足够宽时保留 3 字母完整标签。
+        let label_sz = skin.typography.metric_label_dip * 0.82;
+        assert_eq!(bar_header_label(&cpu, 24.0, label_sz, 50.0, &skin), "C");
+        assert_eq!(bar_header_label(&app, 21.0, label_sz, 44.0, &skin), "A");
+        assert_eq!(bar_header_label(&cpu, 34.0, label_sz, 70.0, &skin), "CPU");
+        assert_eq!(bar_header_label(&app, 36.0, label_sz, 74.0, &skin), "APP");
 
-        // 125% 大字号阈值 = 58.0 * 1.25 = 72.5 DIP。
+        // 125% 大字号阈值同步放大。
         let mut big_skin = skin.clone();
         big_skin.typography.metric_value_dip = 17.5;
-        assert_eq!(metric_header_label(&cpu, 68.0, &big_skin), "C");
-        assert_eq!(metric_header_label(&cpu, 73.0, &big_skin), "CPU");
+        big_skin.typography.metric_label_dip = 17.5;
+        let big_sz = big_skin.typography.metric_label_dip * 0.82;
+        assert_eq!(bar_header_label(&cpu, 32.0, big_sz, 68.0, &big_skin), "C");
+        assert_eq!(bar_header_label(&cpu, 42.0, big_sz, 88.0, &big_skin), "CPU");
     }
 
     #[test]
@@ -1180,11 +1262,61 @@ mod tests {
             compact_layout(fixed_inner, "100%", &skin)
         );
 
-        let (bar_label, bar_value, bar_rect, _, _) = bar_layout(inner, &skin);
+        let (bar_label, bar_value, bar_rect, bar_label_sz, _) = bar_layout(inner, &skin);
         assert!(bar_label.x + bar_label.w <= bar_value.x + 1e-4);
         assert!(bar_label.y + bar_label.h <= bar_rect.y + 1e-4);
         assert!(bar_rect.h >= BAR_MIN_HEIGHT_DIP);
         assert!(bar_rect.y + bar_rect.h <= inner.y + inner.h + 1e-4);
         assert!(bar_rect.w >= inner.w - 1e-4);
+
+        // Bar 样式标准单格宽（82 DIP）下 `MEM` 必须保留完整 3 字母不退化截断。
+        let bar_slot_w =
+            MetricsView::exact_width_dip(1, MetricLayout::Cycle, MetricDisplayStyle::Bar, &skin);
+        let bar_inner = Rect::new(4.0, 2.0, bar_slot_w - 8.0, 40.0);
+        let (mem_label_rect, _, _, mem_label_sz, _) = bar_layout(bar_inner, &skin);
+        let mem_sample = MetricSample {
+            kind: MetricItemKind::Memory,
+            label: "MEM",
+            value_text: "62%".into(),
+            ratio: 0.62,
+            history: vec![0.6, 0.62],
+        };
+        assert_eq!(
+            bar_header_label(
+                &mem_sample,
+                mem_label_rect.w,
+                mem_label_sz,
+                bar_inner.w,
+                &skin
+            ),
+            "MEM"
+        );
+        assert!(
+            mem_label_rect.w >= mem_label_sz * 2.65,
+            "MEM label_w {:.1} < 2.65 * {:.1}",
+            mem_label_rect.w,
+            mem_label_sz
+        );
+        let _ = bar_label_sz;
+    }
+
+    #[test]
+    fn outer_framed_split_suppresses_inner_slot_outline_and_keeps_clean_hits() {
+        let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        let samples = sample_metrics();
+        let mut frame = Frame::new(96, Duration::ZERO);
+        let w = MetricsView::exact_width_dip(
+            samples.len(),
+            MetricLayout::Split,
+            MetricDisplayStyle::Bar,
+            &skin,
+        );
+        let hits = MetricsView::new(Rect::new(0.0, 0.0, w, 44.0), &samples)
+            .layout_mode(MetricLayout::Split)
+            .style(MetricDisplayStyle::Bar)
+            .outer_framed(true)
+            .bg_luminance(Some(0.02))
+            .draw(&mut frame, &skin);
+        assert_eq!(hits.len(), 3);
     }
 }

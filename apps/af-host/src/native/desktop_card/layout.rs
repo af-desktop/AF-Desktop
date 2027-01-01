@@ -220,20 +220,20 @@ pub(in crate::native) fn compute_layout_at_with_cover(
 
     let (cover_rect, text_rect, divider_y, lyrics_rect, title_size_dip, artist_size_dip) =
         if show_lyrics {
-            let title_size = (skin.typography.card_title_dip + 1.0).clamp(11.0, 28.0);
-            let artist_size = (skin.typography.card_body_dip - 0.5).clamp(9.0, 22.0);
-            // 按实际字号（含大字号缩放与可选状态副行）动态扩展头部高度，防止文字压盖分隔线或歌词区。
+            let raw_title_size = (skin.typography.card_title_dip + 1.0).clamp(11.0, 28.0);
+            let raw_artist_size = (skin.typography.card_body_dip - 0.5).clamp(9.0, 22.0);
+            // 按实际字号（含 130% 大字号缩放与可选状态副行）动态扩展头部高度，并反向 Fit-to-Box 收敛字号防止歌手行被裁切。
             let text_needed_h = TrackText::new(DipRect::new(0.0, 0.0, 0.0, 0.0), "T", "A")
                 .caption(Some("C"))
-                .title_size(title_size)
-                .artist_size(artist_size)
+                .title_size(raw_title_size)
+                .artist_size(raw_artist_size)
                 .preferred_height_dip(skin);
             let min_header_h = HEADER_HEIGHT_DIP.max(text_needed_h + skin.spacing.xs_dip);
             let chrome_gap = skin.spacing.sm_dip + 1.0 + skin.spacing.sm_dip + skin.spacing.xs_dip;
             let max_header_h = (body_h - chrome_gap - MIN_LYRICS_HEIGHT_DIP)
                 .max(body_h * 0.35)
                 .min((body_h - chrome_gap).max(0.0))
-                .min(body_h * 0.45);
+                .min(body_h * 0.48);
             let header_h = min_header_h.min(max_header_h).round();
 
             let cover_max_h = header_h.min(COVER_SIDE_LYRICS_DIP);
@@ -250,6 +250,12 @@ pub(in crate::native) fn compute_layout_at_with_cover(
             let text_x = cover_rect.x + cover_rect.w + skin.spacing.md_dip;
             let text_w = (content.x + content.w - text_x).max(0.0);
             let text_rect = DipRect::new(text_x, content.y, text_w, header_h);
+            let fitted = TrackText::new(text_rect, "T", "A")
+                .title_size(raw_title_size)
+                .artist_size(raw_artist_size)
+                .layout(skin);
+            let title_size = fitted.title_size_dip;
+            let artist_size = fitted.artist_size_dip;
 
             let div_y = (content.y + header_h + skin.spacing.sm_dip).round();
             let lyrics_top = div_y + 1.0 + skin.spacing.sm_dip;
@@ -282,9 +288,20 @@ pub(in crate::native) fn compute_layout_at_with_cover(
             let text_w = (content.x + content.w - text_x).max(0.0);
             let text_rect = DipRect::new(text_x, content.y, text_w, body_h);
 
-            let title_size = (skin.typography.card_title_dip + 4.0).clamp(12.0, 30.0);
-            let artist_size = (skin.typography.card_body_dip + 0.5).clamp(9.5, 24.0);
-            (cover_rect, text_rect, None, None, title_size, artist_size)
+            let raw_title_size = (skin.typography.card_title_dip + 4.0).clamp(12.0, 30.0);
+            let raw_artist_size = (skin.typography.card_body_dip + 0.5).clamp(9.5, 24.0);
+            let fitted = TrackText::new(text_rect, "T", "A")
+                .title_size(raw_title_size)
+                .artist_size(raw_artist_size)
+                .layout(skin);
+            (
+                cover_rect,
+                text_rect,
+                None,
+                None,
+                fitted.title_size_dip,
+                fitted.artist_size_dip,
+            )
         };
 
     CardLayout {
@@ -1787,6 +1804,7 @@ mod tests {
         let skin_80 = scaled_skin(80);
         let skin_100 = scaled_skin(100);
         let skin_125 = scaled_skin(125);
+        let skin_130 = scaled_skin(130);
 
         for (show_lyrics, size, title_delta, artist_delta) in [
             (
@@ -1805,6 +1823,7 @@ mod tests {
             let l80 = compute_layout(size, show_lyrics, &skin_80);
             let l100 = compute_layout(size, show_lyrics, &skin_100);
             let l125 = compute_layout(size, show_lyrics, &skin_125);
+            let l130 = compute_layout(size, show_lyrics, &skin_130);
 
             assert!(l80.title_size_dip < l100.title_size_dip);
             assert!(l100.title_size_dip < l125.title_size_dip);
@@ -1821,7 +1840,32 @@ mod tests {
                         < 1e-4
                 );
             }
+
+            // 130% 高缩放下，标题与歌手两行必须完整落入 text_rect，歌手行不被裁切至几像素。
+            let fitted = TrackText::new(l130.text_rect, "夜航星辰", "林澈 · 午夜漫游")
+                .title_size(l130.title_size_dip)
+                .artist_size(l130.artist_size_dip)
+                .layout(&skin_130);
+            assert!(fitted.title_rect.y >= l130.text_rect.y - 0.5);
+            assert!(fitted.title_rect.y + fitted.title_rect.h <= fitted.artist_rect.y + 0.5);
+            assert!(
+                fitted.artist_rect.y + fitted.artist_rect.h
+                    <= l130.text_rect.y + l130.text_rect.h + 0.5
+            );
+            assert!(fitted.artist_rect.h >= fitted.artist_size_dip);
         }
+
+        // 极端矮卡（最小高 140 DIP + 130% 缩放）下同样保证歌手行完整可读不溢出 text_rect。
+        let tight_130 = compute_layout([MIN_WIDTH_DIP, MIN_HEIGHT_DIP], false, &skin_130);
+        let tight_text = TrackText::new(tight_130.text_rect, "夜航星辰", "林澈")
+            .title_size(tight_130.title_size_dip)
+            .artist_size(tight_130.artist_size_dip)
+            .layout(&skin_130);
+        assert!(
+            tight_text.artist_rect.y + tight_text.artist_rect.h
+                <= tight_130.text_rect.y + tight_130.text_rect.h + 0.5
+        );
+        assert!(tight_text.artist_rect.h >= tight_text.artist_size_dip);
     }
 
     #[test]

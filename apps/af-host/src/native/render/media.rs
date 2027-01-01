@@ -15,8 +15,9 @@ use af_widgets::{
     ButtonMotion, CoverBox, CoverFit, IconButton, LyricView, MarqueeState, MarqueeTrackText,
     MetricDisplayStyle, MetricLayout, MetricSample, MetricsView, SpectrumColorMode, SpectrumKind,
     SpectrumOrientation, SpectrumView, TaskbarTimerView, TrackAlign, TrackLayoutMode,
-    draw_cover_progress_fill, draw_cover_progress_line, draw_hover_off_overlay, draw_no_media_note,
-    draw_pause_scrim, measure_text_width_dip, resolve_timer_display, timer_status_color,
+    draw_cover_progress_fill_adaptive, draw_cover_progress_line_adaptive, draw_hover_off_overlay,
+    draw_no_media_note, draw_pause_scrim, measure_text_width_dip, resolve_timer_display,
+    timer_status_color,
 };
 
 use super::Visible;
@@ -102,6 +103,7 @@ pub(in crate::native) struct MediaRenderState<'a> {
     pub skin: &'a Skin,
     pub metrics_skin: Option<&'a Skin>,
     pub timer_skin: Option<&'a Skin>,
+    pub bg_luminance: Option<f64>,
     pub prefs: &'a Preferences,
     pub lyric_view: Option<&'a LyricView>,
     pub quick_launch: Option<QuickLaunchRender<'a>>,
@@ -905,7 +907,8 @@ fn draw_island_into_frame<'a>(
     };
     canvas.clip(None);
     let cover_seed = visible.cover.as_ref().and_then(|c| c.dominant_seed);
-    draw_material_stack(
+    let cover_luminance = visible.cover.as_ref().and_then(|c| c.average_luminance);
+    let has_outer_frame = draw_material_stack(
         canvas,
         body,
         body_radius,
@@ -986,10 +989,12 @@ fn draw_island_into_frame<'a>(
             deferred_cover_zoom = draw_cover(
                 fg,
                 body,
+                body_radius,
                 cover_dip,
                 cover_image,
                 cover_placeholder,
                 cover_size,
+                cover_luminance,
                 visible.song.as_deref(),
                 eff_hovered_cover,
                 state,
@@ -1170,10 +1175,14 @@ fn draw_island_into_frame<'a>(
             if hover_t > 0.001 && eff_hovered_zone == HitZone::Metrics {
                 draw_hover_block_plate(fg, rect, m_skin.radius.md_dip, hover_t, false, m_skin);
             }
+            let outer_framed =
+                opts.standalone_widget || has_outer_frame || prefs.appearance.taskbar_border;
             MetricsView::new(rect, state.metrics)
                 .layout_mode(map_metrics_layout(prefs.metrics.mode))
                 .style(map_metrics_style(prefs.metrics.style))
                 .active_index(state.metric_cycle_index)
+                .outer_framed(outer_framed)
+                .bg_luminance(state.bg_luminance)
                 .draw(fg, m_skin);
             fg.clip(Some(body));
         }
@@ -1193,6 +1202,7 @@ fn draw_island_into_frame<'a>(
                 .tier(prefs.timer.size_tier)
                 .icon_image(timer_icon)
                 .vertical(visible.frame.vertical)
+                .bg_luminance(state.bg_luminance)
                 .draw(fg, t_skin);
             fg.clip(Some(body));
         }
@@ -1272,7 +1282,13 @@ fn draw_island_into_frame<'a>(
         if prefs.media_bar.bottom_progress_bar
             && let Some(bp_px) = visible.frame.bottom_progress
         {
-            draw_bottom_progress(fg, to_fg_dip(bp_px), state.progress, skin);
+            draw_bottom_progress(
+                fg,
+                to_fg_dip(bp_px),
+                state.progress,
+                state.bg_luminance,
+                skin,
+            );
         }
     }
 
@@ -1442,7 +1458,7 @@ fn draw_material_stack<'a>(
     cover_image: Option<&'a Image>,
     cover_size: [u32; 2],
     cover_seed: Option<Color>,
-) {
+) -> bool {
     let degraded = skin.high_contrast || !prefs.system_transparency;
     if degraded {
         canvas.quad(
@@ -1462,15 +1478,14 @@ fn draw_material_stack<'a>(
                 },
             },
         );
-        return;
+        return true;
     }
 
-    let wants_backdrop = if standalone_widget {
-        prefs.appearance.surface_mode == SurfaceMode::Frosted || prefs.appearance.taskbar_background
-    } else {
-        prefs.appearance.surface_mode == SurfaceMode::Frosted
-            || prefs.appearance.taskbar_background
-            || (prefs.appearance.blurred_cover_backdrop && has_media)
+    let mode = prefs.appearance.effective_surface_mode();
+    let wants_backdrop = match mode {
+        SurfaceMode::Transparent => false,
+        SurfaceMode::Frosted => true,
+        SurfaceMode::CoverBackdrop => !standalone_widget && has_media,
     };
     if !wants_backdrop
         || (!standalone_widget && !has_media && !prefs.appearance.no_media_background)
@@ -1484,12 +1499,13 @@ fn draw_material_stack<'a>(
                     width_dip: skin.radius.border_width_dip,
                 },
             );
+            return true;
         }
-        return;
+        return false;
     }
 
-    // 1) 双流派模糊封面背景（饱和高斯模糊 + 圆角蒙版；未开启高对比且启用透明效果）。
-    if prefs.appearance.blurred_cover_backdrop
+    // 1) 互斥「封面底纹」模式（双流派饱和高斯模糊 + 圆角蒙版，与磨砂模式彻底互斥无短路假开关）。
+    if mode == SurfaceMode::CoverBackdrop
         && has_media
         && let Some(image) = cover_image
     {
@@ -1567,7 +1583,7 @@ fn draw_material_stack<'a>(
                     hi_color,
                     skin.radius.border_width_dip,
                 );
-                return;
+                return true;
             }
             BlurredCoverStyle::CrispEdge => {
                 let accent_rgb = cover_seed.unwrap_or(skin.colors.accent);
@@ -1673,12 +1689,12 @@ fn draw_material_stack<'a>(
                     hi_color,
                     skin.radius.border_width_dip,
                 );
-                return;
+                return true;
             }
         }
     }
 
-    // 2) 材质底色（`Neutral`/`Cool`/`Warm` 色偏已由 `Preferences::resolve_skin` 写入 `surface_taskbar`）。
+    // 2) 磨砂底板（含「封面底纹」暂缺封面时的温和磨砂兜底；`Neutral`/`Cool`/`Warm` 色偏已写入 `surface_taskbar`）。
     let base_tint = match skin.surface_taskbar {
         SurfaceMaterial::NativeGlass { tint, .. } => tint,
         SurfaceMaterial::Solid { color } => color,
@@ -1717,16 +1733,19 @@ fn draw_material_stack<'a>(
         with_alpha(skin.colors.card, skin.colors.ring[3])
     };
     draw_top_highlight_line(canvas, body, radius, hi_color, skin.radius.border_width_dip);
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
 fn draw_cover<'a>(
     canvas: &mut Frame<'a>,
     body: DipRect,
+    body_radius: f32,
     slot_rect: DipRect,
     cover_image: Option<&'a Image>,
     cover_placeholder: Option<&'a Image>,
     cover_size: [u32; 2],
+    cover_luminance: Option<f64>,
     song: Option<&Song>,
     hovered_cover: bool,
     state: &MediaRenderState<'_>,
@@ -1753,7 +1772,14 @@ fn draw_cover<'a>(
         0.0
     };
     let hover_zoom_active = zoom_t > 0.001;
-    let radius = skin.radius.md_dip.min(base_rect.w.min(base_rect.h) * 0.5);
+    // 同心圆角协调：依据封面距岛体边缘内距推导 `r_cover = (r_body - pad).max(4.0)`，避免左缘重影与割裂。
+    let pad = (base_rect.x - body.x).max(base_rect.y - body.y).max(0.0);
+    let radius = (body_radius - pad)
+        .max(4.0)
+        .min(skin.radius.md_dip)
+        .min(base_rect.w.min(base_rect.h) * 0.5);
+    let has_line_progress =
+        state.progress.is_some() && prefs.media_bar.cover_progress == CoverProgressMode::Line;
 
     if hover_zoom_active {
         // 交由 `build_media_frame` 在合入 `sub_frame` 后解除 `body` 裁剪原地整框弹出放大。
@@ -1769,6 +1795,7 @@ fn draw_cover<'a>(
             .source_size(cover_size)
             .fit(CoverFit::Contain)
             .radius(0.0)
+            .show_border(false)
             .draw(&mut content, skin);
         let mut mask = Frame::new(canvas.dpi, canvas.time);
         mask.quad(
@@ -1778,20 +1805,22 @@ fn draw_cover<'a>(
         );
         canvas.clip(Some(base_rect));
         canvas.layer(Layer::new(base_rect), content, Some(mask));
-        let border = if skin.high_contrast {
-            skin.colors.border
-        } else {
-            with_alpha(skin.colors.border, skin.colors.border[3].max(32))
-        };
-        if border[3] > 0 && skin.radius.border_width_dip > 0.0 {
-            canvas.quad(
-                base_rect,
-                radius,
-                Paint::Outline {
-                    color: border,
-                    width_dip: skin.radius.border_width_dip,
-                },
-            );
+        if !has_line_progress {
+            let border = if skin.high_contrast {
+                skin.colors.border
+            } else {
+                with_alpha(skin.colors.border, skin.colors.border[3].max(32))
+            };
+            if border[3] > 0 && skin.radius.border_width_dip > 0.0 {
+                canvas.quad(
+                    base_rect,
+                    radius,
+                    Paint::Outline {
+                        color: border,
+                        width_dip: skin.radius.border_width_dip,
+                    },
+                );
+            }
         }
         canvas.clip(Some(body));
     } else {
@@ -1801,6 +1830,7 @@ fn draw_cover<'a>(
             .source_size(cover_size)
             .fit(CoverFit::Contain)
             .radius(radius)
+            .show_border(!has_line_progress)
             .draw(canvas, skin);
     }
 
@@ -1808,13 +1838,14 @@ fn draw_cover<'a>(
     if let Some(progress) = state.progress
         && prefs.media_bar.cover_progress == CoverProgressMode::Fill
     {
-        draw_cover_progress_fill(
+        draw_cover_progress_fill_adaptive(
             canvas,
             base_rect,
             radius,
             progress,
             playing,
             state.phase,
+            cover_luminance,
             skin,
         );
     }
@@ -1828,12 +1859,13 @@ fn draw_cover<'a>(
     if let Some(progress) = state.progress
         && prefs.media_bar.cover_progress == CoverProgressMode::Line
     {
-        draw_cover_progress_line(
+        draw_cover_progress_line_adaptive(
             canvas,
             base_rect,
             radius,
             progress,
             prefs.media_bar.cover_compact,
+            cover_luminance,
             skin,
         );
     }
@@ -2132,12 +2164,22 @@ fn draw_inline_blur_overlay<'a>(
     canvas.clip(Some(body));
 }
 
-fn draw_bottom_progress(canvas: &mut Frame<'_>, rect: DipRect, progress: Option<f32>, skin: &Skin) {
+fn draw_bottom_progress(
+    canvas: &mut Frame<'_>,
+    rect: DipRect,
+    progress: Option<f32>,
+    bg_luminance: Option<f64>,
+    skin: &Skin,
+) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
     let radius = (rect.w.min(rect.h) * 0.5).min(skin.radius.sm_dip);
-    canvas.quad(rect, radius, Paint::Solid(skin.colors.progress_track));
+    canvas.quad(
+        rect,
+        radius,
+        Paint::Solid(skin.adaptive_progress_track(bg_luminance)),
+    );
     if let Some(raw) = progress
         && raw.is_finite()
     {
@@ -2150,7 +2192,11 @@ fn draw_bottom_progress(canvas: &mut Frame<'_>, rect: DipRect, progress: Option<
                 let fill_w = (rect.w * p).clamp(rect.h.min(rect.w), rect.w);
                 DipRect::new(rect.x, rect.y, fill_w, rect.h)
             };
-            canvas.quad(fill_rect, radius, Paint::Solid(skin.colors.accent));
+            canvas.quad(
+                fill_rect,
+                radius,
+                Paint::Solid(skin.adaptive_indicator_accent(bg_luminance, 3.2)),
+            );
         }
     }
 }

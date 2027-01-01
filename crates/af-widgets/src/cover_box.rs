@@ -233,6 +233,7 @@ pub struct CoverBox<'a> {
     pub source_size: Option<[u32; 2]>,
     pub fit: CoverFit,
     pub radius_dip: Option<f32>,
+    pub show_border: bool,
 }
 
 impl<'a> CoverBox<'a> {
@@ -244,6 +245,7 @@ impl<'a> CoverBox<'a> {
             source_size: None,
             fit: CoverFit::Fill,
             radius_dip: None,
+            show_border: true,
         }
     }
 
@@ -269,6 +271,11 @@ impl<'a> CoverBox<'a> {
 
     pub const fn radius(mut self, radius_dip: f32) -> Self {
         self.radius_dip = Some(radius_dip);
+        self
+    }
+
+    pub const fn show_border(mut self, show: bool) -> Self {
+        self.show_border = show;
         self
     }
 
@@ -351,21 +358,23 @@ impl<'a> CoverBox<'a> {
             }
         }
 
-        // 轻量 1px 语义描边，避免深色封面融入深色玻璃背景。
-        let border = if skin.high_contrast {
-            skin.colors.border
-        } else {
-            with_alpha(skin.colors.border, skin.colors.border[3].max(32))
-        };
-        if border[3] > 0 && skin.radius.border_width_dip > 0.0 {
-            frame.quad(
-                layout.outer,
-                r,
-                Paint::Outline {
-                    color: border,
-                    width_dip: skin.radius.border_width_dip,
-                },
-            );
+        // 轻量 1px 语义描边，避免深色封面融入深色玻璃背景（启用封面边缘线进度时可关闭防重影）。
+        if self.show_border {
+            let border = if skin.high_contrast {
+                skin.colors.border
+            } else {
+                with_alpha(skin.colors.border, skin.colors.border[3].max(32))
+            };
+            if border[3] > 0 && skin.radius.border_width_dip > 0.0 {
+                frame.quad(
+                    layout.outer,
+                    r,
+                    Paint::Outline {
+                        color: border,
+                        width_dip: skin.radius.border_width_dip,
+                    },
+                );
+            }
         }
 
         layout

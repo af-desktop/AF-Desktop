@@ -1,11 +1,13 @@
 //! 跨任务栏、桌面卡片与 GPUI 设置中心的共享皮肤 Token 模型。
 #![forbid(unsafe_code)]
 
+mod adaptive;
 pub mod brand;
 mod builtins;
 pub mod hct;
 pub mod icons;
 
+pub use adaptive::average_luminance;
 pub use hct::{Hct, contrast_ratio, extract_cover_seed, relative_luminance};
 pub use icons::{IconId, IconPackId, builtin_icon_svg, resolve_icon_svg};
 
@@ -1029,6 +1031,60 @@ impl Skin {
         }
     }
 
+    /// 返回当前皮肤默认背景的 WCAG 相对亮度（`0.0..=1.0`）。
+    pub fn effective_bg_luminance(&self) -> f64 {
+        relative_luminance(self.colors.background)
+    }
+
+    /// 纯无状态 HCT 前景指示器强调色适配：暗底提亮、亮底加深，保障对比度 `>= min_contrast`。
+    pub fn adaptive_indicator_accent(&self, bg_luminance: Option<f64>, min_contrast: f64) -> Rgba8 {
+        self.adaptive_indicator_color(self.colors.accent, bg_luminance, min_contrast)
+    }
+
+    /// 同 `adaptive_indicator_accent`，用于任意语义状态色。
+    pub fn adaptive_indicator_color(
+        &self,
+        base: Rgba8,
+        bg_luminance: Option<f64>,
+        min_contrast: f64,
+    ) -> Rgba8 {
+        if self.high_contrast {
+            return base;
+        }
+        let lum = bg_luminance
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| self.effective_bg_luminance());
+        adaptive::adaptive_indicator_accent(base, lum, min_contrast)
+    }
+
+    /// 纯无状态进度轨道适配：在半透/复杂暗底与亮底上分别提供清晰可读轨道色。
+    pub fn adaptive_progress_track(&self, bg_luminance: Option<f64>) -> Rgba8 {
+        let lum = bg_luminance
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| self.effective_bg_luminance());
+        adaptive::adaptive_progress_track(
+            lum,
+            self.high_contrast,
+            self.colors.progress_track,
+            self.colors.foreground,
+        )
+    }
+
+    /// 为封面前景进度线/水位线生成轻柔反色对比护边。
+    pub fn adaptive_contrast_halo(&self, fg: Rgba8) -> Rgba8 {
+        adaptive::adaptive_contrast_halo(fg, self.high_contrast, self.colors.background)
+    }
+
+    /// 浮卡/控制面板在 Win11 原生玻璃下的最小柔雾纱不透明度，抗壁纸串色发脏。
+    pub fn panel_glass_veil_opacity(&self, user_opacity: f32) -> f32 {
+        adaptive::panel_glass_veil_opacity(self, user_opacity)
+    }
+
+    /// 浮卡表单标签、未选中分段/芯片与幽灵按钮的高可读次级文字色。
+    pub fn toolbar_label_foreground(&self) -> Rgba8 {
+        adaptive::toolbar_label_foreground(self)
+    }
+
     /// 为中性凹槽容器（标签栏底槽、分段单选底槽、循环选择器底槽、未选中芯片）派生融入毛玻璃的极淡半透明色阶。
     pub fn toolbar_well_colors(&self, hovered: bool, pressed: bool) -> ToolbarButtonColors {
         if self.high_contrast {
@@ -1051,21 +1107,21 @@ impl Skin {
             };
         }
         let bg = if pressed {
-            with_alpha(self.colors.foreground, if self.is_dark { 38 } else { 32 })
+            with_alpha(self.colors.foreground, if self.is_dark { 38 } else { 36 })
         } else if hovered {
-            with_alpha(self.colors.foreground, if self.is_dark { 30 } else { 24 })
+            with_alpha(self.colors.foreground, if self.is_dark { 30 } else { 26 })
         } else {
-            with_alpha(self.colors.foreground, if self.is_dark { 17 } else { 15 })
+            with_alpha(self.colors.foreground, if self.is_dark { 17 } else { 18 })
         };
         let border = if hovered || pressed {
-            with_alpha(self.colors.foreground, if self.is_dark { 34 } else { 28 })
+            with_alpha(self.colors.foreground, 34)
         } else {
-            with_alpha(self.colors.foreground, if self.is_dark { 21 } else { 19 })
+            with_alpha(self.colors.foreground, if self.is_dark { 21 } else { 24 })
         };
         let fg = if hovered || pressed {
             self.colors.foreground
         } else {
-            self.colors.muted_foreground
+            self.toolbar_label_foreground()
         };
         ToolbarButtonColors { bg, fg, border }
     }
@@ -1129,7 +1185,7 @@ impl Skin {
         } else {
             ToolbarButtonColors {
                 bg: with_alpha(self.colors.foreground, 0),
-                fg: self.colors.muted_foreground,
+                fg: self.toolbar_label_foreground(),
                 border: with_alpha(self.colors.foreground, 0),
             }
         }
@@ -2728,5 +2784,89 @@ mod tests {
                 contrast_ratio(primary.fg, primary.bg)
             );
         }
+    }
+
+    #[test]
+    fn panel_glass_veil_and_light_toolbar_label_contrast_hold_on_dark_wallpaper() {
+        let light = Skin::builtin(BuiltinSkinId::LightMinimal);
+        let dark = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        let hc = Skin::builtin(BuiltinSkinId::HighContrast);
+
+        let light_veil = light.panel_glass_veil_opacity(0.0);
+        assert!(
+            (0.72..=0.78).contains(&light_veil),
+            "light veil {light_veil}"
+        );
+        assert_eq!(light.panel_glass_veil_opacity(0.90), 0.90);
+
+        let dark_veil = dark.panel_glass_veil_opacity(0.0);
+        assert!((0.76..=0.82).contains(&dark_veil), "dark veil {dark_veil}");
+        assert_eq!(hc.panel_glass_veil_opacity(0.0), 1.0);
+
+        // 75% 亮白磨砂纱叠在纯黑壁纸上的合成底色 `[191, 191, 191]` 下，浅色浮卡标签/未选分段/幽灵按钮均需满足 WCAG >= 4.5:1。
+        let composite_bg = [191, 191, 191, 255];
+        let label_fg = light.toolbar_label_foreground();
+        let well_fg = light.toolbar_well_colors(false, false).fg;
+        let ghost_fg = light.toolbar_ghost_button_colors(false, false).fg;
+        for (name, fg) in [
+            ("label_fg", label_fg),
+            ("well_fg", well_fg),
+            ("ghost_fg", ghost_fg),
+        ] {
+            let ratio = contrast_ratio(fg, composite_bg);
+            assert!(
+                ratio >= 4.5,
+                "light toolbar {name} {fg:?} vs dark-wallpaper veil bg contrast {ratio:.2} < 4.5"
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_indicator_accent_and_track_guarantee_readability_on_black_and_white() {
+        let dark = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        let light = Skin::builtin(BuiltinSkinId::LightMinimal);
+        let black = [0, 0, 0, 255];
+        let white = [255, 255, 255, 255];
+
+        for skin in [&dark, &light] {
+            let on_black = skin.adaptive_indicator_accent(Some(0.0), 3.5);
+            let on_white = skin.adaptive_indicator_accent(Some(1.0), 3.5);
+            assert!(
+                contrast_ratio(on_black, black) >= 3.5,
+                "{}: on_black {:?} ratio {:.2}",
+                skin.id,
+                on_black,
+                contrast_ratio(on_black, black)
+            );
+            assert!(
+                contrast_ratio(on_white, white) >= 3.5,
+                "{}: on_white {:?} ratio {:.2}",
+                skin.id,
+                on_white,
+                contrast_ratio(on_white, white)
+            );
+            // 暗底应比亮底明显更亮（HCT Tone 自适应）
+            assert!(
+                Hct::from_rgba(on_black).tone > Hct::from_rgba(on_white).tone + 15.0,
+                "{}: expected brighter accent on dark bg",
+                skin.id
+            );
+
+            let track_dark = skin.adaptive_progress_track(Some(0.02));
+            let track_light = skin.adaptive_progress_track(Some(0.90));
+            assert!(track_dark[3] >= 64 && relative_luminance(track_dark) > 0.8);
+            assert!(track_light[3] >= 54 && relative_luminance(track_light) < 0.2);
+
+            let halo_bright = skin.adaptive_contrast_halo(white);
+            let halo_dark = skin.adaptive_contrast_halo(black);
+            assert!(relative_luminance(halo_bright) < 0.1);
+            assert!(relative_luminance(halo_dark) > 0.9);
+        }
+
+        // average_luminance 校验
+        let white_px = [255u8; 64];
+        let black_px = [0u8, 0, 0, 255].repeat(16);
+        assert!(average_luminance(&white_px).unwrap() > 0.99);
+        assert!(average_luminance(&black_px).unwrap() < 0.01);
     }
 }

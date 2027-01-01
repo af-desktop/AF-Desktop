@@ -215,6 +215,7 @@ pub struct TaskbarTimerView<'a> {
     pub tier: TimerSizeTier,
     pub icon_image: Option<&'a Image>,
     pub vertical: bool,
+    pub bg_luminance: Option<f64>,
 }
 
 impl<'a> TaskbarTimerView<'a> {
@@ -226,6 +227,7 @@ impl<'a> TaskbarTimerView<'a> {
             tier: TimerSizeTier::Standard,
             icon_image: None,
             vertical: false,
+            bg_luminance: None,
         }
     }
 
@@ -246,6 +248,11 @@ impl<'a> TaskbarTimerView<'a> {
 
     pub const fn vertical(mut self, vertical: bool) -> Self {
         self.vertical = vertical;
+        self
+    }
+
+    pub const fn bg_luminance(mut self, luminance: Option<f64>) -> Self {
+        self.bg_luminance = luminance;
         self
     }
 
@@ -344,7 +351,11 @@ impl<'a> TaskbarTimerView<'a> {
             }
         }
 
-        let status_color = timer_status_color(self.data, skin);
+        let status_color = skin.adaptive_indicator_color(
+            timer_status_color(self.data, skin),
+            self.bg_luminance,
+            3.2,
+        );
         let digits_color = if self.data.is_running || self.data.is_completed || skin.high_contrast {
             skin.colors.foreground
         } else {
@@ -358,7 +369,7 @@ impl<'a> TaskbarTimerView<'a> {
             let dot_color = if skin.high_contrast {
                 skin.colors.foreground
             } else {
-                skin.colors.accent
+                skin.adaptive_indicator_accent(self.bg_luminance, 3.2)
             };
             let dot_rect = Rect::new(
                 snap_dip(slot.x + slot.w - dot - 3.0),
@@ -478,7 +489,7 @@ impl<'a> TaskbarTimerView<'a> {
             frame.quad(
                 bar_rect,
                 bar_radius,
-                Paint::Solid(skin.colors.progress_track),
+                Paint::Solid(skin.adaptive_progress_track(self.bg_luminance)),
             );
             if p > 0.001 {
                 let fill_w = (bar_rect.w * p).clamp(bar_h.min(bar_rect.w), bar_rect.w);

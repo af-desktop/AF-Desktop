@@ -281,11 +281,45 @@ fn normalize_rejects_out_of_range_values_and_invalid_geometry() {
         assert!(s.normalize().is_err());
     }
 
-    for bad_scale in [79, 126] {
+    for bad_scale in [79, 131] {
         let mut s = Settings::default();
         s.appearance.text_scale_percent = bad_scale;
         assert!(s.normalize().is_err());
     }
+    let mut scale_130 = Settings::default();
+    scale_130.appearance.text_scale_percent = 130;
+    scale_130.normalize().unwrap();
+
+    let mut mode_check = Settings::default();
+    assert_eq!(
+        mode_check.appearance.effective_surface_mode(),
+        SurfaceMode::Transparent
+    );
+    mode_check.appearance.set_surface_mode(SurfaceMode::Frosted);
+    assert!(mode_check.appearance.taskbar_background);
+    assert!(!mode_check.appearance.blurred_cover_backdrop);
+    assert_eq!(
+        mode_check.appearance.effective_surface_mode(),
+        SurfaceMode::Frosted
+    );
+    mode_check
+        .appearance
+        .set_surface_mode(SurfaceMode::CoverBackdrop);
+    assert!(!mode_check.appearance.taskbar_background);
+    assert!(mode_check.appearance.blurred_cover_backdrop);
+    assert_eq!(
+        mode_check.appearance.effective_surface_mode(),
+        SurfaceMode::CoverBackdrop
+    );
+    mode_check
+        .appearance
+        .set_surface_mode(SurfaceMode::Transparent);
+    assert!(!mode_check.appearance.taskbar_background);
+    assert!(!mode_check.appearance.blurred_cover_backdrop);
+    assert_eq!(
+        mode_check.appearance.effective_surface_mode(),
+        SurfaceMode::Transparent
+    );
 
     let mut s = Settings::default();
     s.appearance.card_overlay_opacity = 101;

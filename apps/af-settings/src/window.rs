@@ -210,7 +210,7 @@ impl SliderKey {
         match self {
             Self::CardOverlayOpacity => (0.0, 50.0, 1.0),
             Self::ButtonIconSizeDip => (14.0, 26.0, 1.0),
-            Self::TextScalePercent => (80.0, 125.0, 1.0),
+            Self::TextScalePercent => (80.0, 130.0, 1.0),
             Self::FrostStrength => (0.0, 100.0, 1.0),
             Self::AutoWidthMinDip => (120.0, 600.0, 10.0),
             Self::AutoWidthMaxDip => (280.0, 1200.0, 10.0),
@@ -3203,7 +3203,7 @@ mod tests {
         assert_eq!(draft.appearance.button_icon_size_dip, 26);
 
         assert!(SliderKey::TextScalePercent.write_to(&mut draft, 140.0));
-        assert_eq!(draft.appearance.text_scale_percent, 125);
+        assert_eq!(draft.appearance.text_scale_percent, 130);
 
         assert!(SliderKey::FrostStrength.write_to(&mut draft, 78.0));
         assert_eq!(draft.appearance.frost_strength, 78);

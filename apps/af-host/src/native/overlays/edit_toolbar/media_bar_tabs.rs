@@ -179,9 +179,10 @@ const COVER_PROGRESS_OPTIONS: [(CoverProgressMode, &str); 3] = [
     (CoverProgressMode::Line, "底部细线"),
     (CoverProgressMode::Fill, "柔和填充"),
 ];
-const SURFACE_MODE_OPTIONS: [(SurfaceMode, &str); 2] = [
+const SURFACE_MODE_OPTIONS: [(SurfaceMode, &str); 3] = [
     (SurfaceMode::Transparent, "透明"),
     (SurfaceMode::Frosted, "磨砂"),
+    (SurfaceMode::CoverBackdrop, "封面底纹"),
 ];
 const FROST_TINT_OPTIONS: [(FrostTint, &str); 3] = [
     (FrostTint::Neutral, "中性"),
@@ -657,15 +658,6 @@ pub(super) fn build_appearance_rows(
             "装饰开关",
             chips_wrap(vec![
                 chip(
-                    "封面底纹",
-                    EditToolbarHit::BlurredCoverBackdrop,
-                    st.blurred_cover_backdrop,
-                    false,
-                    hov,
-                    prs,
-                    skin,
-                ),
-                chip(
                     "细边框",
                     EditToolbarHit::TaskbarBorder,
                     st.taskbar_border,
@@ -688,51 +680,74 @@ pub(super) fn build_appearance_rows(
         ),
     ];
 
-    if st.surface_mode == SurfaceMode::Frosted || st.blurred_cover_backdrop {
-        let mut sub_rows = Vec::new();
-        if st.surface_mode == SurfaceMode::Frosted {
-            sub_rows.push(form_sub_row(
-                "磨砂色调",
-                seg_full(
-                    &FROST_TINT_OPTIONS,
-                    st.frost_tint,
-                    EditToolbarHit::FrostTint,
-                    hov,
-                    prs,
-                    skin,
-                ),
-                skin,
-            ));
-            sub_rows.push(form_sub_row(
-                "磨砂浓度",
-                slider_full(
-                    EditToolbarHit::FrostStrength,
-                    format!("{}%", st.frost_strength),
-                    i32::from(st.frost_strength),
-                    (0, 100),
-                    hov,
-                    prs,
-                    pul,
-                    skin,
-                ),
-                skin,
-            ));
-        }
-        if st.blurred_cover_backdrop {
-            sub_rows.push(form_sub_row(
-                "底纹流派",
-                seg_full(
-                    &COVER_STYLE_OPTIONS,
-                    st.blurred_cover_style,
-                    EditToolbarHit::BlurredCoverStyle,
-                    hov,
-                    prs,
-                    skin,
-                ),
+    match st.surface_mode {
+        SurfaceMode::Transparent => {}
+        SurfaceMode::Frosted => {
+            rows.push(form_sub_panel(
+                vec![
+                    form_sub_row(
+                        "磨砂色调",
+                        seg_full(
+                            &FROST_TINT_OPTIONS,
+                            st.frost_tint,
+                            EditToolbarHit::FrostTint,
+                            hov,
+                            prs,
+                            skin,
+                        ),
+                        skin,
+                    ),
+                    form_sub_row(
+                        "磨砂浓度",
+                        slider_full(
+                            EditToolbarHit::FrostStrength,
+                            format!("{}%", st.frost_strength),
+                            i32::from(st.frost_strength),
+                            (0, 100),
+                            hov,
+                            prs,
+                            pul,
+                            skin,
+                        ),
+                        skin,
+                    ),
+                ],
                 skin,
             ));
         }
-        rows.push(form_sub_panel(sub_rows, skin));
+        SurfaceMode::CoverBackdrop => {
+            rows.push(form_sub_panel(
+                vec![
+                    form_sub_row(
+                        "底纹流派",
+                        seg_full(
+                            &COVER_STYLE_OPTIONS,
+                            st.blurred_cover_style,
+                            EditToolbarHit::BlurredCoverStyle,
+                            hov,
+                            prs,
+                            skin,
+                        ),
+                        skin,
+                    ),
+                    form_sub_row(
+                        "底纹浓度",
+                        slider_full(
+                            EditToolbarHit::FrostStrength,
+                            format!("{}%", st.frost_strength),
+                            i32::from(st.frost_strength),
+                            (0, 100),
+                            hov,
+                            prs,
+                            pul,
+                            skin,
+                        ),
+                        skin,
+                    ),
+                ],
+                skin,
+            ));
+        }
     }
 
     rows.push(h_divider(skin));
@@ -793,7 +808,7 @@ pub(super) fn build_appearance_rows(
             text("字重")
                 .text_role(TextSize::PopoverCaption)
                 .weight(FontWeight::Medium)
-                .color(skin.colors.muted_foreground)
+                .color(skin.toolbar_label_foreground())
                 .shrink_0(),
         )
         .child(cycle_full(
@@ -812,7 +827,7 @@ pub(super) fn build_appearance_rows(
             EditToolbarHit::TextScale,
             format!("{}%", st.text_scale_percent),
             i32::from(st.text_scale_percent),
-            (80, 125),
+            (80, 130),
             hov,
             prs,
             pul,

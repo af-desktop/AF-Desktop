@@ -174,15 +174,18 @@ pub(in crate::native) struct DecodedCover {
     pub size: [u32; 2],
     pub pixels: Arc<[u8]>,
     pub dominant_seed: Option<[u8; 4]>,
+    pub average_luminance: Option<f64>,
 }
 
 impl DecodedCover {
     pub(in crate::native) fn from_square(side: u32, pixels: Arc<[u8]>) -> Self {
         let dominant_seed = crate::native::preferences::Preferences::dominant_cover_seed(&pixels);
+        let average_luminance = af_skin::average_luminance(&pixels);
         Self {
             size: [side, side],
             pixels,
             dominant_seed,
+            average_luminance,
         }
     }
 
@@ -3093,10 +3096,12 @@ fn decode(bytes: &str) -> Option<DecodedCover> {
     }
     let pixels: Arc<[u8]> = rgba.into_raw().into();
     let dominant_seed = crate::native::preferences::Preferences::dominant_cover_seed(&pixels);
+    let average_luminance = af_skin::average_luminance(&pixels);
     Some(DecodedCover {
         size,
         pixels,
         dominant_seed,
+        average_luminance,
     })
 }
 

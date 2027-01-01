@@ -1007,7 +1007,7 @@ fn linear_to_srgb(linear_100: f64) -> u8 {
     (delin * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
-fn lstar_from_y(y: f64) -> f64 {
+pub(crate) fn lstar_from_y(y: f64) -> f64 {
     let yn = (y / 100.0).max(0.0);
     if yn <= 216.0 / 24389.0 {
         (24389.0 / 27.0) * yn

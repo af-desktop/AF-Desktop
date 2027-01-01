@@ -85,7 +85,7 @@ pub(crate) fn resolve_appearance_skin(appearance: &AppearanceSettings, env: Syst
         skin.typography.sans_family = family.to_owned();
     }
 
-    let clamped_scale = appearance.text_scale_percent.clamp(80, 125);
+    let clamped_scale = appearance.text_scale_percent.clamp(80, 130);
     if clamped_scale != 100 {
         let scale = f32::from(clamped_scale) / 100.0;
         skin.typography.ui_base_px *= scale;
@@ -748,7 +748,7 @@ mod tests {
             env,
         );
         assert!(
-            (clamped_high.typography.ui_base_px - default_skin.typography.ui_base_px * 1.25).abs()
+            (clamped_high.typography.ui_base_px - default_skin.typography.ui_base_px * 1.30).abs()
                 < 1e-4
         );
 

@@ -1050,6 +1050,89 @@ fn taskbar_word_contrast_separates_sung_and_unsung_in_alpha_and_rgb() {
 }
 
 #[test]
+fn taskbar_44_dip_at_130_percent_scale_clamps_two_line_lyrics_without_vertical_clipping() {
+    let mut fonts = af_render::new_font_system();
+    let mut big_skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+    big_skin.typography.taskbar_primary_dip *= 1.30;
+    big_skin.typography.taskbar_secondary_dip *= 1.30;
+
+    let doc = Document {
+        format: Format::Yrc,
+        content: Content::Lyrics,
+        lines: vec![
+            Line {
+                start_ms: 0,
+                end_ms: 4000,
+                text: "夜航星辰穿越深海微光".into(),
+                translation: Some("Starlight sails across the deep sea".into()),
+                romanization: None,
+                words: vec![
+                    Word {
+                        start_ms: 0,
+                        end_ms: 1500,
+                        text: "夜航星辰".into(),
+                    },
+                    Word {
+                        start_ms: 1500,
+                        end_ms: 4000,
+                        text: "穿越深海微光".into(),
+                    },
+                ],
+                is_background: false,
+            },
+            Line {
+                start_ms: 4000,
+                end_ms: 8000,
+                text: "第二句歌词继续播放".into(),
+                translation: Some("Second line keeps playing".into()),
+                romanization: None,
+                words: vec![],
+                is_background: false,
+            },
+        ],
+    };
+    let bounds = Rect::new(0.0, 0.0, 260.0, 44.0);
+    let mut view = LyricView::new_taskbar(TaskbarLyricTune::default());
+    view.set_document(Some(doc), "");
+    view.update(
+        &mut fonts,
+        &big_skin,
+        bounds,
+        1200.0,
+        true,
+        1.0 / 60.0,
+        FontFamily::SansSerif,
+    );
+    assert!(!view.sprites.is_empty(), "expected primary lyric sprites");
+    for s in &view.sprites {
+        assert!(
+            s.size_dip < big_skin.typography.taskbar_primary_dip,
+            "expected Fit-to-Height to clamp 130% size {:.2} below raw {:.2}",
+            s.size_dip,
+            big_skin.typography.taskbar_primary_dip
+        );
+        let top_est = s.anchor_dip[1] + (s.pen_dip[1] - s.size_dip * 0.9) * s.axes[3];
+        let bottom_est = s.anchor_dip[1] + (s.pen_dip[1] + s.size_dip * 0.25) * s.axes[3];
+        assert!(
+            top_est >= bounds.y - 1.5,
+            "sprite top {:.2} clipped above bounds.y {:.2}",
+            top_est,
+            bounds.y
+        );
+        assert!(
+            bottom_est <= bounds.y + bounds.h + 1.5,
+            "sprite bottom {:.2} clipped below bounds bottom {:.2}",
+            bottom_est,
+            bounds.y + bounds.h
+        );
+    }
+    for run in &view.text_runs {
+        assert!(run.bounds.y >= bounds.y - 0.5);
+        assert!(run.bounds.y + run.bounds.h <= bounds.y + bounds.h + 0.5);
+    }
+}
+
+#[test]
 fn taskbar_rolling_two_line_animates_independently_and_preserves_paired_secondary() {
     let mut fonts = af_render::new_font_system();
     let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);

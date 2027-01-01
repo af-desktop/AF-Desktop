@@ -69,7 +69,7 @@ pub fn views(layout: &Layout, islands: &[Island], hovered: Option<&str>) -> Vec<
     let scale = f64::from(layout.identity.dpi) / 96.0;
     let dip = |v: f64| (v * scale).round() as i32;
     let cross = layout.identity.thickness_px;
-    let thickness = dip(40.0).min((cross - dip(6.0)).max(4));
+    let thickness = dip(44.0).min((cross - dip(4.0)).max(4));
     let inset = (cross - thickness) / 2;
     let vertical = layout.identity.vertical;
     let rect = |start, end, c0, c1| {

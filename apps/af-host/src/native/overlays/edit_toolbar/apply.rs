@@ -158,9 +158,6 @@ pub(in crate::native) fn apply_quick_action(
             mb.frost_strength = Some(v);
             debounced = true;
         }
-        EditToolbarAction::ToggleBlurredCoverBackdrop => {
-            mb.blurred_cover_backdrop = Some(!prefs.appearance.blurred_cover_backdrop);
-        }
         EditToolbarAction::SetBlurredCoverStyle(style) => mb.blurred_cover_style = Some(style),
         EditToolbarAction::ToggleTaskbarBorder => {
             mb.taskbar_border = Some(!prefs.appearance.taskbar_border);

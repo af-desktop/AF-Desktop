@@ -58,7 +58,7 @@ use crate::presentation::Rect;
 
 const EXPORT_DPI: u32 = 144;
 const EXPORT_SCALE: f32 = EXPORT_DPI as f32 / 96.0;
-const BAR_HEIGHT_DIP: f32 = 40.0;
+const BAR_HEIGHT_DIP: f32 = 44.0;
 const BAR_WIDTH_MEDIA_DIP: f32 = 480.0;
 const BAR_WIDTH_LYRICS_DIP: f32 = 480.0;
 const BAR_WIDTH_SPECTRUM_DIP: f32 = 320.0;
@@ -482,6 +482,7 @@ impl GateCtx<'_> {
             skin: &skin,
             metrics_skin: None,
             timer_skin: None,
+            bg_luminance: None,
             prefs,
             lyric_view: lyric_view.as_ref(),
             quick_launch: None,
@@ -1048,23 +1049,25 @@ fn run_taskbar_appearance_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     ctx.check_toggle("frost_tint_warm", &tint_neutral_img, &tint_warm_img, 256);
 
     let blur_off = dark_prefs_with(|p| {
-        p.appearance.surface_mode = SurfaceMode::Frosted;
+        p.appearance.set_surface_mode(SurfaceMode::Frosted);
         p.appearance.frost_strength = 60;
-        p.appearance.blurred_cover_backdrop = false;
     });
     let blur_on = dark_prefs_with(|p| {
-        p.appearance.surface_mode = SurfaceMode::Frosted;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
         p.appearance.frost_strength = 60;
-        p.appearance.blurred_cover_backdrop = true;
     });
     let blur_off_img = ctx.render_bar(&blur_off, &spec)?;
     let blur_on_img = ctx.render_bar(&blur_on, &spec)?;
-    ctx.check_toggle("blurred_cover_backdrop", &blur_off_img, &blur_on_img, 256);
+    ctx.check_toggle(
+        "surface_mode_cover_backdrop",
+        &blur_off_img,
+        &blur_on_img,
+        256,
+    );
 
     let blur_crisp_dark = dark_prefs_with(|p| {
-        p.appearance.surface_mode = SurfaceMode::Frosted;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
         p.appearance.frost_strength = 60;
-        p.appearance.blurred_cover_backdrop = true;
         p.appearance.blurred_cover_style = BlurredCoverStyle::CrispEdge;
     });
     let blur_crisp_dark_img = ctx.render_bar(&blur_crisp_dark, &spec)?;
@@ -1076,15 +1079,13 @@ fn run_taskbar_appearance_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     );
 
     let blur_mesh_light = light_prefs_with(|p| {
-        p.appearance.surface_mode = SurfaceMode::Frosted;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
         p.appearance.frost_strength = 60;
-        p.appearance.blurred_cover_backdrop = true;
         p.appearance.blurred_cover_style = BlurredCoverStyle::AmbientMesh;
     });
     let blur_crisp_light = light_prefs_with(|p| {
-        p.appearance.surface_mode = SurfaceMode::Frosted;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
         p.appearance.frost_strength = 60;
-        p.appearance.blurred_cover_backdrop = true;
         p.appearance.blurred_cover_style = BlurredCoverStyle::CrispEdge;
     });
     let blur_mesh_light_img = ctx.render_bar(&blur_mesh_light, &spec)?;
@@ -1167,7 +1168,7 @@ fn run_taskbar_appearance_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     ctx.check_toggle("font_weight", &weight_light_img, &weight_bold_img, 32);
 
     let scale_small = dark_prefs_with(|p| p.appearance.text_scale_percent = 85);
-    let scale_large = dark_prefs_with(|p| p.appearance.text_scale_percent = 125);
+    let scale_large = dark_prefs_with(|p| p.appearance.text_scale_percent = 130);
     let scale_small_img = ctx.render_bar(&scale_small, &spec)?;
     let scale_large_img = ctx.render_bar(&scale_large, &spec)?;
     ctx.check_toggle("text_scale_percent", &scale_small_img, &scale_large_img, 64);
@@ -1931,10 +1932,47 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     .with_active_group(Some(EditToolbarGroup::Appearance));
     let surface_img = ctx.render_toolbar(&skin, &surface_state)?;
     ctx.check_toggle(
-        "toolbar_surface_mode",
+        "toolbar_surface_mode_frosted",
         &surface_group_base_img,
         &surface_img,
         32,
+    );
+    let cover_backdrop_state = EditToolbarState::from_layout_and_prefs(
+        &layout,
+        TaskbarPlacementMode::Auto,
+        false,
+        SurfaceMode::CoverBackdrop,
+        HoverControlsMode::External,
+        None,
+    )
+    .with_active_group(Some(EditToolbarGroup::Appearance));
+    let cover_backdrop_img = ctx.render_toolbar(&skin, &cover_backdrop_state)?;
+    ctx.check_toggle(
+        "toolbar_surface_mode_cover_backdrop",
+        &surface_img,
+        &cover_backdrop_img,
+        32,
+    );
+
+    // 浅色编辑浮卡在暗壁纸（纯黑底）下走 75% 亮白磨砂柔雾纱，验证非零且高可读亮度对比。
+    let light_skin = light_prefs_with(|_| {}).resolve_skin(None);
+    let light_veil = light_skin.panel_glass_veil_opacity(0.0);
+    let light_label_fg = light_skin.toolbar_label_foreground();
+    let veil_rgb = (255.0_f32 * light_veil).round() as u8;
+    let light_on_dark_bg = [veil_rgb, veil_rgb, veil_rgb, 255];
+    ctx.summary.a11y_checks += 1;
+    let label_contrast = contrast_ratio(light_label_fg, light_on_dark_bg);
+    if label_contrast < 4.5 {
+        ctx.summary.a11y_failures.push(format!(
+            "a11y:light_edit_card_label_on_dark_wallpaper:ratio={label_contrast:.2}<4.5"
+        ));
+    }
+    let light_toolbar_img = ctx.render_toolbar(&light_skin, &cover_backdrop_state)?;
+    ctx.check_toggle(
+        "toolbar_light_vs_dark_appearance",
+        &cover_backdrop_img,
+        &light_toolbar_img,
+        512,
     );
 
     let hover_group_base = base_state

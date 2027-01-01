@@ -123,7 +123,6 @@ pub(in crate::native) enum EditToolbarHit {
     SurfaceMode(SurfaceMode),
     FrostTint(FrostTint),
     FrostStrength,
-    BlurredCoverBackdrop,
     BlurredCoverStyle(BlurredCoverStyle),
     TaskbarBorder,
     BottomProgressBar,
@@ -209,7 +208,6 @@ pub(in crate::native) enum EditToolbarAction {
     SetSurfaceMode(SurfaceMode),
     SetFrostTint(FrostTint),
     SetFrostStrength(u8),
-    ToggleBlurredCoverBackdrop,
     SetBlurredCoverStyle(BlurredCoverStyle),
     ToggleTaskbarBorder,
     ToggleBottomProgressBar,
@@ -301,7 +299,6 @@ pub(in crate::native) struct EditToolbarState {
     pub surface_mode: SurfaceMode,
     pub frost_tint: FrostTint,
     pub frost_strength: u8,
-    pub blurred_cover_backdrop: bool,
     pub blurred_cover_style: BlurredCoverStyle,
     pub taskbar_border: bool,
     pub bottom_progress_bar: bool,
@@ -439,7 +436,6 @@ impl EditToolbarState {
             surface_mode: SurfaceMode::Transparent,
             frost_tint: FrostTint::Neutral,
             frost_strength: 50,
-            blurred_cover_backdrop: false,
             blurred_cover_style: BlurredCoverStyle::AmbientMesh,
             taskbar_border: false,
             bottom_progress_bar: false,
@@ -511,10 +507,9 @@ impl EditToolbarState {
 
     pub(in crate::native) fn with_appearance(mut self, a: &AppearanceSettings) -> Self {
         self.theme.clone_from(&a.theme);
-        self.surface_mode = a.surface_mode;
+        self.surface_mode = a.effective_surface_mode();
         self.frost_tint = a.frost_tint;
         self.frost_strength = a.frost_strength;
-        self.blurred_cover_backdrop = a.blurred_cover_backdrop;
         self.blurred_cover_style = a.blurred_cover_style;
         self.taskbar_border = a.taskbar_border;
         self.accent_source = a.accent_source;
@@ -802,8 +797,7 @@ mod tests {
 
         let mut widest = base;
         widest.auto_width = true;
-        widest.surface_mode = SurfaceMode::Frosted;
-        widest.blurred_cover_backdrop = true;
+        widest.surface_mode = SurfaceMode::CoverBackdrop;
         widest.media_bar_accent = PluginAccentOverride::Custom {
             hex: af_skin::ACCENT_SWATCH_HEXES[2].to_owned(),
         };

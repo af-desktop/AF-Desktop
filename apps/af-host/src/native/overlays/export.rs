@@ -193,8 +193,7 @@ fn export_edit_toolbar_sheet(
     let mut media_state = EditToolbarState::from_layout(&layout)
         .with_active_group(Some(EditToolbarGroup::Appearance))
         .with_dock_edge(DockEdge::Bottom);
-    media_state.surface_mode = af_contract::settings::SurfaceMode::Frosted;
-    media_state.blurred_cover_backdrop = true;
+    media_state.surface_mode = af_contract::settings::SurfaceMode::CoverBackdrop;
     media_state.media_bar_accent = af_contract::settings::PluginAccentOverride::Custom {
         hex: af_skin::ACCENT_SWATCH_HEXES[0].to_owned(),
     };

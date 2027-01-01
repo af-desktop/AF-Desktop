@@ -531,7 +531,12 @@ impl std::hash::Hash for EditToolbarHit {
                 CoverProgressMode::Fill => 2,
             }
             .hash(state),
-            Self::SurfaceMode(v) => matches!(v, SurfaceMode::Frosted).hash(state),
+            Self::SurfaceMode(v) => match v {
+                SurfaceMode::Transparent => 0u8,
+                SurfaceMode::Frosted => 1,
+                SurfaceMode::CoverBackdrop => 2,
+            }
+            .hash(state),
             Self::FrostTint(v) => match v {
                 FrostTint::Neutral => 0u8,
                 FrostTint::Cool => 1,
@@ -584,7 +589,6 @@ impl std::hash::Hash for EditToolbarHit {
             | Self::MarqueeEnabled
             | Self::CoverCompact
             | Self::FrostStrength
-            | Self::BlurredCoverBackdrop
             | Self::TaskbarBorder
             | Self::BottomProgressBar
             | Self::ButtonIconSize
@@ -641,7 +645,7 @@ slider_table! {
     AutoWidthMax => (auto_width_max_dip: u16, SetAutoWidthMaxDip, 120, 1600, 20),
     FrostStrength => (frost_strength: u8, SetFrostStrength, 0, 100, 5),
     ButtonIconSize => (button_icon_size_dip: u8, SetButtonIconSizeDip, 14, 26, 1),
-    TextScale => (text_scale_percent: u8, SetTextScalePercent, 80, 125, 5),
+    TextScale => (text_scale_percent: u8, SetTextScalePercent, 80, 130, 5),
     LyricsSpringLift => (lyrics_spring_lift_tenths_px: u8, SetLyricsSpringLiftTenthsPx, 10, 90, 5),
     LyricsGlowStrength => (lyrics_glow_strength: u8, SetLyricsGlowStrength, 0, 100, 5),
     LyricsInactiveBlur => (lyrics_inactive_blur_tenths_px: u8, SetLyricsInactiveBlurTenthsPx, 0, 40, 2),

@@ -32,6 +32,8 @@ const DIGITS_MIN_DIP: f32 = 24.0;
 const DIGITS_MAX_DIP: f32 = 44.0;
 const DIGITS_SCALE_FACTOR: f32 = 2.25;
 const MIN_HIT_DIP: f32 = 28.0;
+const TAB_BASE_FONT_DIP: f32 = 11.5;
+const TAB_MAX_SCALE: f32 = 1.08;
 
 /// 桌面计时器卡片顶部模式切换标签。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -275,26 +277,52 @@ pub(in crate::native) fn compute_timer_layout_at(
         );
     }
 
-    // 中部垂直区域：阶段/轮次说明 + 等宽大数字 + 4 DIP 圆角进度条。
+    // 中部垂直区域：阶段/轮次说明 + 等宽大数字 + 4 DIP 圆角进度条（严格受限于 center_h，高缩放下绝不与底栏重叠）。
     let center_top = (top_y + top_h + gap_sm).round();
     let center_bottom = (action_y - gap_sm).max(center_top).round();
     let center_h = (center_bottom - center_top).max(0.0);
 
-    let tab_font_dip = skin.typography.caption_dip;
-    let caption_font_dip = skin.typography.caption_dip;
-    let caption_h = (caption_font_dip * 1.35).ceil();
-    let progress_h = skin.controls.slider_track_height_dip.max(4.0);
-    let caption_digits_gap = gap_xs;
-    let digits_progress_gap = gap_sm;
+    // 顶部 3 枚模式标签设安全缩放上限（<= 1.08×）并按真实 tab_w 自动收敛字号，确保 3 字中文永不坍缩为 `...`。
+    let tab_width_cap = ((tab_w - 6.0).max(16.0) / 3.3).max(8.5);
+    let tab_font_dip = skin
+        .typography
+        .caption_dip
+        .min(TAB_BASE_FONT_DIP * TAB_MAX_SCALE)
+        .min(tab_width_cap)
+        .min((top_h * 0.56).max(8.5))
+        .max(8.5);
+
+    let progress_h = skin
+        .controls
+        .slider_track_height_dip
+        .max(4.0)
+        .min((center_h * 0.14).max(2.0));
+    let mut caption_font_dip = skin.typography.caption_dip.min(15.0);
+    let mut caption_h = (caption_font_dip * 1.32).ceil();
+    let mut caption_digits_gap = gap_xs;
+    let mut digits_progress_gap = gap_sm;
 
     let preferred_digits = (skin.typography.card_title_dip * DIGITS_SCALE_FACTOR)
         .clamp(DIGITS_MIN_DIP, DIGITS_MAX_DIP);
     let width_cap = (content.w * 0.16).max(DIGITS_MIN_DIP);
+
+    let min_digits_h = 18.0_f32.min((center_h * 0.48).max(1.0));
+    if caption_h + caption_digits_gap + min_digits_h + digits_progress_gap + progress_h > center_h {
+        caption_digits_gap = (gap_xs * 0.5).clamp(1.0, 2.0);
+        digits_progress_gap = (gap_sm * 0.5).clamp(2.0, 4.0);
+        let max_caption_h =
+            (center_h - progress_h - caption_digits_gap - digits_progress_gap - min_digits_h)
+                .max(10.0)
+                .min(caption_h);
+        caption_h = max_caption_h.floor().max(1.0);
+        caption_font_dip = caption_font_dip.min((caption_h / 1.25).max(8.5));
+    }
+
     let height_budget =
-        (center_h - caption_h - progress_h - caption_digits_gap - digits_progress_gap).max(0.0);
-    let height_cap = (height_budget / 1.18).floor().max(12.0);
-    let digits_font_dip = preferred_digits.min(width_cap).min(height_cap).max(12.0);
-    let digits_h = (digits_font_dip * 1.18).ceil().min(height_budget.max(1.0));
+        (center_h - caption_h - progress_h - caption_digits_gap - digits_progress_gap).max(1.0);
+    let height_cap = (height_budget / 1.18).floor().max(10.0);
+    let digits_font_dip = preferred_digits.min(width_cap).min(height_cap).max(10.0);
+    let digits_h = (digits_font_dip * 1.18).ceil().min(height_budget).max(1.0);
 
     let block_h = caption_h + caption_digits_gap + digits_h + digits_progress_gap + progress_h;
     let start_y = (center_top + ((center_h - block_h) * 0.5).max(0.0)).round();
@@ -302,7 +330,9 @@ pub(in crate::native) fn compute_timer_layout_at(
     let caption_rect = DipRect::new(content.x, start_y, content.w, caption_h);
     let digits_y = (start_y + caption_h + caption_digits_gap).round();
     let digits_rect = DipRect::new(content.x, digits_y, content.w, digits_h);
-    let progress_y = (digits_y + digits_h + digits_progress_gap).round();
+    let progress_y = (digits_y + digits_h + digits_progress_gap)
+        .min((center_bottom - progress_h).max(center_top))
+        .round();
     let progress_rect = DipRect::new(content.x, progress_y, content.w, progress_h);
 
     TimerCardLayout {
@@ -810,6 +840,46 @@ mod tests {
             bottom: 36 + 324,
         };
         assert!(!px_rects_overlap(timer_144, media_144));
+
+        // 130% 高文字缩放 + 最小尺寸（260×184）与默认尺寸（320×216）：
+        // 顶部 3 枚模式标签安全缩放上限 <= 1.08× 且 3 字宽不截断，中部内容严控于 center_h 内零重叠底部操作按钮。
+        let mut big_skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        big_skin.typography.caption_dip *= 1.30;
+        big_skin.typography.card_title_dip *= 1.30;
+        big_skin.typography.card_body_dip *= 1.30;
+        for size in [
+            [MIN_WIDTH_DIP, MIN_HEIGHT_DIP],
+            [DEFAULT_WIDTH_DIP, DEFAULT_HEIGHT_DIP],
+        ] {
+            let layout = compute_timer_layout(size, &big_skin);
+            assert!(
+                layout.tab_font_dip <= TAB_BASE_FONT_DIP * TAB_MAX_SCALE + 1e-3,
+                "tab_font_dip {:.2} exceeded 1.08x cap",
+                layout.tab_font_dip
+            );
+            for tab_rect in layout.tab_rects {
+                assert!(
+                    tab_rect.w >= layout.tab_font_dip * 3.1,
+                    "tab_w {:.1} too narrow for 3 CJK chars at {:.2} dip",
+                    tab_rect.w,
+                    layout.tab_font_dip
+                );
+            }
+            assert!(
+                layout.caption_rect.y + layout.caption_rect.h <= layout.digits_rect.y + 0.5,
+                "caption overlaps digits at {size:?}"
+            );
+            assert!(
+                layout.digits_rect.y + layout.digits_rect.h <= layout.progress_rect.y + 0.5,
+                "digits overlap progress at {size:?}"
+            );
+            assert!(
+                layout.progress_rect.y + layout.progress_rect.h <= layout.action_rects[0].y - 1.0,
+                "progress {:?} overlaps action bar {:?} at {size:?}",
+                layout.progress_rect,
+                layout.action_rects[0]
+            );
+        }
 
         let tiny_work = PixelRect {
             left: 0,

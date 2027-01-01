@@ -696,7 +696,7 @@ impl Preferences {
         {
             skin.typography.sans_family = family.to_owned();
         }
-        let scale = f32::from(appearance.text_scale_percent.clamp(80, 125)) / 100.0;
+        let scale = f32::from(appearance.text_scale_percent.clamp(80, 130)) / 100.0;
         if (scale - 1.0).abs() > f32::EPSILON {
             skin.typography.ui_base_px *= scale;
             skin.typography.mono_px *= scale;
@@ -1189,24 +1189,39 @@ impl MediaBarQuickPatch {
             &self.font_family,
             &mut app_dirty,
         );
-        if let Some(mode) = self.surface_mode {
-            let bg = mode == SurfaceMode::Frosted;
-            if appearance.surface_mode != mode || appearance.taskbar_background != bg {
-                appearance.surface_mode = mode;
-                appearance.taskbar_background = bg;
-                app_dirty = true;
-            }
+        let next_mode = self.surface_mode.or_else(|| {
+            self.blurred_cover_backdrop.map(|on| {
+                if on {
+                    SurfaceMode::CoverBackdrop
+                } else if appearance.effective_surface_mode() == SurfaceMode::CoverBackdrop {
+                    SurfaceMode::Transparent
+                } else {
+                    appearance.effective_surface_mode()
+                }
+            })
+        });
+        if let Some(mode) = next_mode {
+            let before = (
+                appearance.surface_mode,
+                appearance.taskbar_background,
+                appearance.blurred_cover_backdrop,
+            );
+            appearance.set_surface_mode(mode);
+            app_dirty |= (
+                appearance.surface_mode,
+                appearance.taskbar_background,
+                appearance.blurred_cover_backdrop,
+            ) != before;
         }
         apply_fields!(app_dirty;
             appearance.frost_tint => self.frost_tint,
             appearance.frost_strength => self.frost_strength.map(|v| v.min(100)),
-            appearance.blurred_cover_backdrop => self.blurred_cover_backdrop,
             appearance.blurred_cover_style => self.blurred_cover_style,
             appearance.taskbar_border => self.taskbar_border,
             appearance.accent_source => self.accent_source,
             appearance.button_icon_size_dip => self.button_icon_size_dip.map(|v| v.clamp(14, 26)),
             appearance.font_weight => self.font_weight.filter(|w| matches!(*w, 400 | 500 | 600 | 700)),
-            appearance.text_scale_percent => self.text_scale_percent.map(|v| v.clamp(80, 125)),
+            appearance.text_scale_percent => self.text_scale_percent.map(|v| v.clamp(80, 130)),
         );
 
         // 布局 + 频谱 + 交互
@@ -3218,8 +3233,7 @@ mod tests {
         let before = stored.clone();
         let base_prefs = Preferences::default();
         let patch = MediaBarQuickPatch {
-            surface_mode: Some(SurfaceMode::Frosted),
-            blurred_cover_backdrop: Some(true),
+            surface_mode: Some(SurfaceMode::CoverBackdrop),
             taskbar_border: Some(true),
             bottom_progress_bar: Some(true),
             hover_mode: Some(HoverControlsMode::InlineBlur),
@@ -3250,8 +3264,12 @@ mod tests {
 
         let json = serde_json::to_string(&stored).expect("serialize");
         let reloaded: Settings = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(reloaded.appearance.surface_mode, SurfaceMode::Frosted);
-        assert!(reloaded.appearance.taskbar_background);
+        assert_eq!(reloaded.appearance.surface_mode, SurfaceMode::CoverBackdrop);
+        assert_eq!(
+            reloaded.appearance.effective_surface_mode(),
+            SurfaceMode::CoverBackdrop
+        );
+        assert!(!reloaded.appearance.taskbar_background);
         assert!(reloaded.appearance.blurred_cover_backdrop);
         assert!(reloaded.appearance.taskbar_border);
         assert!(reloaded.components.media_bar.bottom_progress_bar);

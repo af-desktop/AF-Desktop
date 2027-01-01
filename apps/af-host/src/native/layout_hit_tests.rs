@@ -113,9 +113,9 @@ fn views_bridge_handles_both_axes_and_suppress_grips_on_thin_taskbar() {
         let idle = &presentation::views(&layout, &islands, None)[0];
         let hovered = &presentation::views(&layout, &islands, Some("main"))[0];
         let (mg, rg, out) = if vertical {
-            ((3, 200), (44, 280), (44, 271))
+            ((0, 200), (47, 280), (47, 271))
         } else {
-            ((200, 3), (280, 44), (271, 44))
+            ((200, 0), (280, 47), (271, 47))
         };
         assert!(!idle.contains(mg.0, mg.1) && hovered.contains(mg.0, mg.1));
         assert!(hovered.contains(rg.0, rg.1) && !hovered.contains(out.0, out.1));

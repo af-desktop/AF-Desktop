@@ -960,10 +960,12 @@ impl Frame {
         };
         let bottom_progress = if bp_thick > 0. {
             let bp_h = (bp_thick as i32).max(1);
-            let inset = (dip(4.) as i32).min(if vertical { body.h / 4 } else { body.w / 4 });
+            // 内缩避开 8 DIP 左右圆角（同时避开左端封面圆角）与 1px 外边框。
+            let inset = (dip(8.) as i32).min(if vertical { body.h / 4 } else { body.w / 4 });
+            let edge_inset = (dip(1.5) as i32).max(1);
             Some(if vertical {
                 Rect {
-                    x: body.x,
+                    x: body.x + edge_inset.min((body.w - bp_h).max(0)),
                     y: body.y + inset,
                     w: bp_h.min(body.w),
                     h: (body.h - inset * 2).max(1),
@@ -971,7 +973,7 @@ impl Frame {
             } else {
                 Rect {
                     x: body.x + inset,
-                    y: body.y + body.h - bp_h,
+                    y: body.y + (body.h - bp_h - edge_inset).max(0),
                     w: (body.w - inset * 2).max(1),
                     h: bp_h.min(body.h),
                 }
@@ -1715,9 +1717,11 @@ mod tests {
             assert!(without.bottom_progress.is_none());
             let bp = with.bottom_progress.expect("bottom progress rect");
             if vertical {
-                assert_eq!(bp.x, with.body.x);
+                assert!(bp.x > with.body.x && bp.x + bp.w <= with.body.x + with.body.w);
+                assert!(bp.y >= with.body.y + 8 && bp.y + bp.h <= with.body.y + with.body.h - 8);
             } else {
-                assert_eq!(bp.y + bp.h, with.body.y + with.body.h);
+                assert!(bp.y + bp.h < with.body.y + with.body.h && bp.y >= with.body.y);
+                assert!(bp.x >= with.body.x + 8 && bp.x + bp.w <= with.body.x + with.body.w - 8);
             }
             assert_eq!(with.cover, without.cover);
             assert_eq!(with.text, without.text);

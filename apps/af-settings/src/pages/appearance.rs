@@ -41,12 +41,10 @@ const FONT_PRESETS: [&str; 4] = [
 fn restore_taskbar_defaults(owner: &WeakEntity<SettingsWindow>, cx: &mut App) {
     let _ = owner.update(cx, |view, cx| {
         view.edit(cx, |draft| {
-            draft.appearance.taskbar_background = false;
-            draft.appearance.surface_mode = SurfaceMode::Transparent;
+            draft.appearance.set_surface_mode(SurfaceMode::Transparent);
             draft.appearance.taskbar_border = false;
             draft.appearance.frost_tint = FrostTint::Neutral;
             draft.appearance.frost_strength = 50;
-            draft.appearance.blurred_cover_backdrop = false;
             draft.appearance.blurred_cover_style = BlurredCoverStyle::AmbientMesh;
             draft.appearance.no_media_background = false;
         });
@@ -341,12 +339,11 @@ fn render_icons_font_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
 fn render_taskbar_surface_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let app = &ctx.draft.appearance;
     let editable = ctx.editable;
-    let taskbar_overridden = app.taskbar_background
-        || app.surface_mode != SurfaceMode::Transparent
+    let effective_mode = app.effective_surface_mode();
+    let taskbar_overridden = effective_mode != SurfaceMode::Transparent
         || app.taskbar_border
         || app.frost_tint != FrostTint::Neutral
         || app.frost_strength != 50
-        || app.blurred_cover_backdrop
         || app.blurred_cover_style != BlurredCoverStyle::AmbientMesh
         || app.no_media_background;
 
@@ -356,20 +353,23 @@ fn render_taskbar_surface_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
         None,
         ui::choice_pills(
             "appearance-taskbar-surface-mode",
-            app.surface_mode,
+            effective_mode,
             vec![
                 (
                     SurfaceMode::Transparent,
                     ctx.tr(text::SURFACE_TRANSPARENT).into(),
                 ),
                 (SurfaceMode::Frosted, ctx.tr(text::SURFACE_FROSTED).into()),
+                (
+                    SurfaceMode::CoverBackdrop,
+                    ctx.tr(text::SURFACE_COVER_BACKDROP).into(),
+                ),
             ],
             !editable,
             move |mode, _, cx| {
                 let _ = owner_mode.update(cx, |view, cx| {
                     view.edit(cx, |draft| {
-                        draft.appearance.surface_mode = mode;
-                        draft.appearance.taskbar_background = mode == SurfaceMode::Frosted;
+                        draft.appearance.set_surface_mode(mode);
                     });
                 });
             },
@@ -395,56 +395,6 @@ fn render_taskbar_surface_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
         cx,
     );
 
-    let owner_tint = ctx.owner.clone();
-    let tint_row = ui::setting_row(
-        ctx.tr(text::FROST_TINT),
-        None,
-        ui::choice_pills(
-            "appearance-taskbar-frost-tint",
-            app.frost_tint,
-            vec![
-                (FrostTint::Neutral, ctx.tr(text::TINT_NEUTRAL).into()),
-                (FrostTint::Cool, ctx.tr(text::TINT_COOL).into()),
-                (FrostTint::Warm, ctx.tr(text::TINT_WARM).into()),
-            ],
-            !editable,
-            move |tint, _, cx| {
-                let _ = owner_tint.update(cx, |view, cx| {
-                    view.edit(cx, |draft| draft.appearance.frost_tint = tint);
-                });
-            },
-            cx,
-        ),
-        None,
-        cx,
-    );
-
-    let strength_row = ctx.slider_row(
-        "appearance-taskbar-frost-strength",
-        text::FROST_STRENGTH,
-        None,
-        SliderKey::FrostStrength,
-        format!("{}%", app.frost_strength),
-        !editable,
-        cx,
-    );
-
-    let owner_blur_cover = ctx.owner.clone();
-    let blur_cover_row = ui::toggle_row(
-        "appearance-taskbar-blur-cover",
-        ctx.tr(text::BLURRED_COVER_BACKDROP),
-        None,
-        app.blurred_cover_backdrop,
-        !editable,
-        None,
-        move |value, _, cx| {
-            let _ = owner_blur_cover.update(cx, |view, cx| {
-                view.edit(cx, |draft| draft.appearance.blurred_cover_backdrop = value);
-            });
-        },
-        cx,
-    );
-
     let owner_no_media = ctx.owner.clone();
     let no_media_row = ui::toggle_row(
         "appearance-taskbar-no-media-bg",
@@ -461,43 +411,84 @@ fn render_taskbar_surface_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
         cx,
     );
 
-    let mut taskbar_rows = vec![
-        surface_mode_row,
-        border_row,
-        tint_row,
-        strength_row,
-        blur_cover_row,
-    ];
-    if app.blurred_cover_backdrop {
-        let owner_blur_style = ctx.owner.clone();
-        taskbar_rows.push(ui::setting_row(
-            ctx.tr(text::BLURRED_COVER_STYLE),
-            None,
-            ui::choice_pills(
-                "appearance-taskbar-blur-cover-style",
-                app.blurred_cover_style,
-                vec![
-                    (
-                        BlurredCoverStyle::AmbientMesh,
-                        ctx.tr(text::BLUR_STYLE_AMBIENT_MESH).into(),
-                    ),
-                    (
-                        BlurredCoverStyle::CrispEdge,
-                        ctx.tr(text::BLUR_STYLE_CRISP_EDGE).into(),
-                    ),
-                ],
-                !editable,
-                move |style, _, cx| {
-                    let _ = owner_blur_style.update(cx, |view, cx| {
-                        view.edit(cx, |draft| draft.appearance.blurred_cover_style = style);
-                    });
-                },
+    let mut taskbar_rows = vec![surface_mode_row];
+    match effective_mode {
+        SurfaceMode::Transparent => {}
+        SurfaceMode::Frosted => {
+            let owner_tint = ctx.owner.clone();
+            taskbar_rows.push(ui::setting_row(
+                ctx.tr(text::FROST_TINT),
+                None,
+                ui::choice_pills(
+                    "appearance-taskbar-frost-tint",
+                    app.frost_tint,
+                    vec![
+                        (FrostTint::Neutral, ctx.tr(text::TINT_NEUTRAL).into()),
+                        (FrostTint::Cool, ctx.tr(text::TINT_COOL).into()),
+                        (FrostTint::Warm, ctx.tr(text::TINT_WARM).into()),
+                    ],
+                    !editable,
+                    move |tint, _, cx| {
+                        let _ = owner_tint.update(cx, |view, cx| {
+                            view.edit(cx, |draft| draft.appearance.frost_tint = tint);
+                        });
+                    },
+                    cx,
+                ),
+                None,
                 cx,
-            ),
-            None,
-            cx,
-        ));
+            ));
+            taskbar_rows.push(ctx.slider_row(
+                "appearance-taskbar-frost-strength",
+                text::FROST_STRENGTH,
+                None,
+                SliderKey::FrostStrength,
+                format!("{}%", app.frost_strength),
+                !editable,
+                cx,
+            ));
+        }
+        SurfaceMode::CoverBackdrop => {
+            let owner_blur_style = ctx.owner.clone();
+            taskbar_rows.push(ui::setting_row(
+                ctx.tr(text::BLURRED_COVER_STYLE),
+                None,
+                ui::choice_pills(
+                    "appearance-taskbar-blur-cover-style",
+                    app.blurred_cover_style,
+                    vec![
+                        (
+                            BlurredCoverStyle::AmbientMesh,
+                            ctx.tr(text::BLUR_STYLE_AMBIENT_MESH).into(),
+                        ),
+                        (
+                            BlurredCoverStyle::CrispEdge,
+                            ctx.tr(text::BLUR_STYLE_CRISP_EDGE).into(),
+                        ),
+                    ],
+                    !editable,
+                    move |style, _, cx| {
+                        let _ = owner_blur_style.update(cx, |view, cx| {
+                            view.edit(cx, |draft| draft.appearance.blurred_cover_style = style);
+                        });
+                    },
+                    cx,
+                ),
+                None,
+                cx,
+            ));
+            taskbar_rows.push(ctx.slider_row(
+                "appearance-taskbar-cover-strength",
+                text::COVER_BACKDROP_STRENGTH,
+                None,
+                SliderKey::FrostStrength,
+                format!("{}%", app.frost_strength),
+                !editable,
+                cx,
+            ));
+        }
     }
+    taskbar_rows.push(border_row);
     taskbar_rows.push(no_media_row);
     if taskbar_overridden {
         let reset_tb_owner = ctx.owner.clone();

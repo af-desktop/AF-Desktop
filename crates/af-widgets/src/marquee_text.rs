@@ -16,7 +16,7 @@ const DEFAULT_GAP_DIP: f32 = 36.0;
 const DEFAULT_ENTER_SECS: f32 = 0.28;
 const FIT_TOLERANCE_DIP: f32 = 0.5;
 const MIN_SCALE_PERCENT: u8 = 80;
-const MAX_SCALE_PERCENT: u8 = 125;
+const MAX_SCALE_PERCENT: u8 = 130;
 const MIN_WEIGHT: u16 = 100;
 const MAX_WEIGHT: u16 = 900;
 const FADE_EDGE_MAX_RATIO: f32 = 0.22;
@@ -357,13 +357,41 @@ impl<'a> MarqueeTrackText<'a> {
                 skin.typography.card_body_dip,
             )
         };
-        let title_size_dip = base_title * scale;
-        let artist_size_dip = base_artist * scale;
+        let mut title_size_dip = base_title * scale;
+        let mut artist_size_dip = base_artist * scale;
+        let gap = snap_dip(skin.spacing.xxs_dip);
+        let has_artist = !self.artist.is_empty();
+        // 任务栏紧凑曲目按真实槽位净高做 Fit-to-Height 字号夹取，防止 130% 缩放削顶或被迫丢弃歌手行。
+        if self.compact && bounds.h > 0.0 {
+            let usable_h = (bounds.h - 4.0).max(10.0);
+            let wants_two = has_artist
+                && matches!(
+                    self.layout_mode,
+                    TrackLayoutMode::TwoLineAdaptive | TrackLayoutMode::TwoLineCenter
+                )
+                && usable_h >= 24.0;
+            if wants_two {
+                let ratio = if title_size_dip > 0.0 {
+                    (artist_size_dip / title_size_dip).clamp(0.72, 1.0)
+                } else {
+                    0.82
+                };
+                let max_sum = (usable_h - gap).max(14.0) / 1.28;
+                let max_title = (max_sum / (1.0 + ratio)).max(9.5);
+                if title_size_dip > max_title {
+                    title_size_dip = max_title;
+                    artist_size_dip = (title_size_dip * ratio).min(artist_size_dip);
+                }
+            } else {
+                let max_title = (usable_h / 1.30).max(9.5);
+                if title_size_dip > max_title {
+                    title_size_dip = max_title;
+                }
+            }
+        }
         let title_lh = snap_dip((title_size_dip * 1.24).ceil());
         let artist_lh = snap_dip((artist_size_dip * 1.24).ceil());
-        let gap = snap_dip(skin.spacing.xxs_dip);
         let two_line_h = title_lh + gap + artist_lh;
-        let has_artist = !self.artist.is_empty();
 
         let (single_line, title_rect, artist_rect) = match self.layout_mode {
             TrackLayoutMode::SingleLine => {
@@ -868,7 +896,7 @@ mod tests {
             .layout(&skin);
         assert!(single.single_line);
         assert!(single.artist_rect.is_none());
-        assert!((single.title_size_dip - skin.typography.card_title_dip * 1.25).abs() < 1e-4);
+        assert!((single.title_size_dip - skin.typography.card_title_dip * 1.30).abs() < 1e-4);
 
         let adaptive_short = MarqueeTrackText::new(short_bounds, "Title", "Artist")
             .layout_mode(TrackLayoutMode::TwoLineAdaptive)

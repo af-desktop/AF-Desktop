@@ -507,9 +507,9 @@ impl BlockSlotAnimator {
 fn clamp_views_thickness(views: &mut [View], layout: &Layout) {
     let dip = |n: u32| (n * layout.identity.dpi / 96) as i32;
     let cross = layout.identity.thickness_px;
-    let thickness = (cross - dip(8))
+    let thickness = (cross - dip(4))
         .max(1)
-        .min(dip(if layout.identity.vertical { 56 } else { 40 }));
+        .min(dip(if layout.identity.vertical { 56 } else { 44 }));
     for v in views {
         if layout.identity.vertical {
             v.body.x = (cross - thickness) / 2;
@@ -3966,6 +3966,7 @@ impl Host {
                     skin,
                     metrics_skin: live.cached_metrics_skin.as_ref(),
                     timer_skin: live.cached_timer_skin.as_ref(),
+                    bg_luminance: self.sampled_bg_luminance,
                     prefs: input.prefs,
                     lyric_view: live_has_lyrics.then_some(&live.lyric_view),
                     quick_launch,
@@ -5600,8 +5601,8 @@ mod tests {
         views[1].body.h = 48;
         super::clamp_views_thickness(&mut views, &layout);
         for v in &views {
-            assert_eq!(v.body.y, 4);
-            assert_eq!(v.body.h, 40);
+            assert_eq!(v.body.y, 2);
+            assert_eq!(v.body.h, 44);
         }
 
         let block = |unit: Unit| Block {

@@ -87,6 +87,7 @@ fn windows_composes_transparent_and_frosted_media() {
                 skin: &skin,
                 metrics_skin: None,
                 timer_skin: None,
+                bg_luminance: None,
                 prefs: &prefs,
                 lyric_view: None,
                 quick_launch: None,

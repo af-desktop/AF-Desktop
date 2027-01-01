@@ -13,7 +13,7 @@ pub const TOOLBAR_ROW_CONTROL_HEIGHT_DIP: f32 = 28.0;
 pub const TOOLBAR_CHIP_PADDING_X_DIP: f32 = 10.0;
 pub const TOOLBAR_COMPACT_PADDING_X_DIP: f32 = 8.0;
 pub const FORM_LABEL_WIDTH_DIP: f32 = 64.0;
-pub const FORM_SUB_LABEL_WIDTH_DIP: f32 = 54.0;
+pub const FORM_SUB_LABEL_WIDTH_DIP: f32 = 64.0;
 pub const FORM_SUB_PANEL_INDENT_DIP: f32 = 74.0;
 const SLIDER_READOUT_MIN_WIDTH_DIP: f32 = 52.0;
 const SLIDER_READOUT_RESERVE_DIP: f32 = 64.0;
@@ -413,20 +413,17 @@ impl<'a, Id> CompactSlider<'a, Id> {
         } else {
             with_alpha(skin.colors.border, 0)
         };
+        let rest_label_fg = skin.toolbar_label_foreground();
         let value_color = if self.disabled {
             with_alpha(skin.colors.muted_foreground, 128)
         } else if self.dragging {
             skin.colors.primary
         } else if self.pulse > 0.01 {
-            blend_rgb(
-                skin.colors.muted_foreground,
-                skin.colors.primary,
-                self.pulse,
-            )
+            blend_rgb(rest_label_fg, skin.colors.primary, self.pulse)
         } else if self.hovered {
             skin.colors.foreground
         } else {
-            skin.colors.muted_foreground
+            rest_label_fg
         };
         let ratio = self.ratio;
         let thumb_d = if self.dragging || self.hovered {
@@ -495,7 +492,7 @@ impl<'a, Id> CompactSlider<'a, Id> {
                 text(self.label)
                     .text_role(TextSize::PopoverCaption)
                     .weight(FontWeight::Regular)
-                    .color(skin.colors.muted_foreground)
+                    .color(rest_label_fg)
                     .shrink_0(),
             );
         }
@@ -526,7 +523,7 @@ pub fn group_label<Id>(label: &str, skin: &Skin) -> Element<Id> {
     text(label)
         .text_role(TextSize::PopoverCaption)
         .weight(FontWeight::Medium)
-        .color(skin.colors.muted_foreground)
+        .color(skin.toolbar_label_foreground())
         .shrink_0()
 }
 
@@ -603,8 +600,9 @@ pub fn primary_action_button<Id>(
         )
 }
 
-/// 整齐表单主行：左侧固定宽（`64 DIP`）完整中文标签 + 右侧对齐控件容器。
+/// 整齐表单主行：左侧固定宽（`>= 64 DIP`，高缩放下随字号自动保底 4 字不裁切）完整中文标签 + 右侧对齐控件容器。
 pub fn form_row<Id>(label: &str, control: Element<Id>, skin: &Skin) -> Element<Id> {
+    let label_w = FORM_LABEL_WIDTH_DIP.max((skin.typography.popover_caption_dip * 4.35).ceil());
     div()
         .flex_row()
         .items_center()
@@ -612,23 +610,19 @@ pub fn form_row<Id>(label: &str, control: Element<Id>, skin: &Skin) -> Element<I
         .min_h(30.0)
         .gap(10.0)
         .child(
-            div()
-                .flex_row()
-                .items_center()
-                .w(FORM_LABEL_WIDTH_DIP)
-                .shrink_0()
-                .child(
-                    text(label)
-                        .text_role(TextSize::PopoverCaption)
-                        .weight(FontWeight::Medium)
-                        .color(skin.colors.muted_foreground),
-                ),
+            div().flex_row().items_center().w(label_w).shrink_0().child(
+                text(label)
+                    .text_role(TextSize::PopoverCaption)
+                    .weight(FontWeight::Medium)
+                    .color(skin.toolbar_label_foreground()),
+            ),
         )
         .child(div().flex_row().items_center().flex_1().child(control))
 }
 
-/// 条件子面板内部子行：左侧固定宽（`54 DIP`）标签 + 右侧对齐控件容器。
+/// 条件子面板内部子行：左侧固定宽（`>= 64 DIP`，100%–130% 缩放下 4 字中文子标签绝不截断）+ 右侧对齐控件容器。
 pub fn form_sub_row<Id>(label: &str, control: Element<Id>, skin: &Skin) -> Element<Id> {
+    let label_w = FORM_SUB_LABEL_WIDTH_DIP.max((skin.typography.popover_caption_dip * 4.35).ceil());
     div()
         .flex_row()
         .items_center()
@@ -636,17 +630,12 @@ pub fn form_sub_row<Id>(label: &str, control: Element<Id>, skin: &Skin) -> Eleme
         .min_h(28.0)
         .gap(8.0)
         .child(
-            div()
-                .flex_row()
-                .items_center()
-                .w(FORM_SUB_LABEL_WIDTH_DIP)
-                .shrink_0()
-                .child(
-                    text(label)
-                        .text_role(TextSize::PopoverCaption)
-                        .weight(FontWeight::Medium)
-                        .color(skin.colors.muted_foreground),
-                ),
+            div().flex_row().items_center().w(label_w).shrink_0().child(
+                text(label)
+                    .text_role(TextSize::PopoverCaption)
+                    .weight(FontWeight::Medium)
+                    .color(skin.toolbar_label_foreground()),
+            ),
         )
         .child(div().flex_row().items_center().flex_1().child(control))
 }

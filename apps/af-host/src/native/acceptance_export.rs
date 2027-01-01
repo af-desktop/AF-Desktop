@@ -102,7 +102,7 @@ use crate::presentation::Rect;
 const EXPORT_DPI: u32 = 144;
 const SCALE: f32 = EXPORT_DPI as f32 / 96.0;
 const STRIP_H_DIP: f32 = 48.0;
-const BAR_H_DIP: f32 = 40.0;
+const BAR_H_DIP: f32 = 44.0;
 const BAR_PAD_Y_DIP: f32 = (STRIP_H_DIP - BAR_H_DIP) * 0.5;
 const MARGIN_DIP: f32 = 24.0;
 const CUSTOM_ACCENT_HEX: &str = "#E85D75";
@@ -565,9 +565,7 @@ fn export_sheet_01_oob_and_appearance(
             p.appearance.native_backdrop = BackdropPreference::Solid;
         }),
         ("blurred_cover: AmbientMesh (Dark)", |p| {
-            p.appearance.surface_mode = SurfaceMode::Frosted;
-            p.appearance.taskbar_background = true;
-            p.appearance.blurred_cover_backdrop = true;
+            p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
             p.appearance.blurred_cover_style = BlurredCoverStyle::AmbientMesh;
             p.appearance.frost_strength = 65;
         }),
@@ -663,9 +661,7 @@ fn export_sheet_01_oob_and_appearance(
         } else {
             make_dark_prefs()
         };
-        p.appearance.surface_mode = SurfaceMode::Frosted;
-        p.appearance.taskbar_background = true;
-        p.appearance.blurred_cover_backdrop = true;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
         p.appearance.blurred_cover_style = style;
         p.appearance.frost_strength = 65;
         p.media_bar.lyrics_lines = 0;
@@ -5222,6 +5218,7 @@ fn render_bar_image_with_timer(
         skin: params.skin,
         metrics_skin: None,
         timer_skin: None,
+        bg_luminance: None,
         prefs: params.prefs,
         lyric_view: lyric_view.as_ref(),
         quick_launch: params.quick_launch.map(|ql| QuickLaunchRender {

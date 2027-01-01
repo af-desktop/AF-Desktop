@@ -21,8 +21,9 @@ pub use cover_box::{
     adaptive_cover_size, adaptive_cover_size_from_aspect, cover_aspect_from_size,
 };
 pub use cover_progress::{
-    CoverHoverKind, CoverProgressKind, draw_cover_progress_fill, draw_cover_progress_line,
-    draw_hover_off_overlay, draw_no_media_note, draw_pause_scrim,
+    CoverHoverKind, CoverProgressKind, draw_cover_progress_fill, draw_cover_progress_fill_adaptive,
+    draw_cover_progress_line, draw_cover_progress_line_adaptive, draw_hover_off_overlay,
+    draw_no_media_note, draw_pause_scrim,
 };
 pub use icon_button::{ButtonMotion, IconButton};
 pub use lyric_view::{

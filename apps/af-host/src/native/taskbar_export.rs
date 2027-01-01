@@ -52,7 +52,7 @@ const SHEET1B_H_DIP: f32 = 400.0;
 const OOB_SHEET_W_DIP: f32 = 928.0;
 const OOB_SHEET_H_DIP: f32 = 286.0;
 const LYRIC_BAR_W_DIP: f32 = 340.0;
-const BAR_H_DIP: f32 = 40.0;
+const BAR_H_DIP: f32 = 44.0;
 const NOTE_BAR_W_DIP: f32 = 44.0;
 const STRIP_H_DIP: f32 = 48.0;
 const NO_COVER_BAR_W_DIP: f32 = 240.0;
@@ -1990,6 +1990,7 @@ fn render_lyric_bar_image(
         skin,
         metrics_skin: None,
         timer_skin: None,
+        bg_luminance: None,
         prefs,
         lyric_view: Some(&lyric_view),
         quick_launch: None,
@@ -2073,6 +2074,7 @@ fn render_note_bar_image(
         skin,
         metrics_skin: None,
         timer_skin: None,
+        bg_luminance: None,
         prefs,
         lyric_view: None,
         quick_launch: Some(QuickLaunchRender {
@@ -2383,6 +2385,7 @@ fn render_full_bar_image_with_peaks(
         skin,
         metrics_skin: None,
         timer_skin: None,
+        bg_luminance: None,
         prefs,
         lyric_view: lyric_view.as_ref(),
         quick_launch: None,
@@ -2472,6 +2475,7 @@ fn render_bar_image(
         skin,
         metrics_skin: None,
         timer_skin: None,
+        bg_luminance: None,
         prefs,
         lyric_view: None,
         quick_launch: None,
@@ -2627,10 +2631,12 @@ fn mock_wide_cover_16_9() -> DecodedCover {
         }
     }
     let dominant_seed = crate::native::preferences::Preferences::dominant_cover_seed(&pixels);
+    let average_luminance = af_skin::average_luminance(&pixels);
     DecodedCover {
         size: [w, h],
         pixels: pixels.into(),
         dominant_seed,
+        average_luminance,
     }
 }
 
@@ -3309,6 +3315,7 @@ fn export_vertical_spectrum_sheet(
                 skin,
                 metrics_skin: None,
                 timer_skin: None,
+                bg_luminance: None,
                 prefs: &prefs,
                 lyric_view: None,
                 quick_launch: None,

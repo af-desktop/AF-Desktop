@@ -1276,8 +1276,6 @@ impl LyricView {
             return FrameRequest::Idle;
         }
 
-        let primary_size = skin.typography.taskbar_primary_dip;
-        let secondary_size = skin.typography.taskbar_secondary_dip;
         let weight = tune.weight.clamp(MIN_WEIGHT, MAX_WEIGHT);
         let translation_weight = tune.translation_weight.clamp(MIN_WEIGHT, MAX_WEIGHT);
         let max_visible_lines = tune.max_visible_lines.clamp(1, 2);
@@ -1286,6 +1284,13 @@ impl LyricView {
             .filter(|v| v.is_finite())
             .unwrap_or(skin.spacing.xxs_dip)
             .max(0.0);
+        let (primary_size, secondary_size) = clamp_taskbar_lyric_sizes(
+            bounds.h,
+            skin.typography.taskbar_primary_dip,
+            skin.typography.taskbar_secondary_dip,
+            max_visible_lines,
+            gap,
+        );
         let inner_pad = skin.spacing.xs_dip.max(0.0).min(bounds.w * 0.08);
         let inner_x = bounds.x + inner_pad;
         let inner_w = (bounds.w - inner_pad * 2.0).max(0.0);
@@ -2831,6 +2836,36 @@ fn emit_taskbar_glyph_line(
             });
         }
     }
+}
+
+/// 按任务栏真实槽位净高做 Fit-to-Height 字号上限夹取，
+/// 确保 40–44 DIP（48 DIP 任务栏）在 100%–130% 缩放下 0 削顶、0 边缘硬切；
+/// 高度低于 30 DIP 的极矮槽位不强行压成双行蚂蚁字，交由 `compute_taskbar_row_metrics` 退化为单行居中。
+fn clamp_taskbar_lyric_sizes(
+    bounds_h: f32,
+    raw_primary: f32,
+    raw_secondary: f32,
+    max_visible_lines: u8,
+    gap: f32,
+) -> (f32, f32) {
+    let usable_h = (bounds_h - 3.0).max(12.0);
+    if max_visible_lines <= 1 || bounds_h < 30.0 {
+        let max_p = (usable_h / 1.30).max(9.5);
+        let p = raw_primary.min(max_p);
+        let s = raw_secondary.min(p);
+        return (p, s);
+    }
+    let ratio = if raw_primary > 0.0 {
+        (raw_secondary / raw_primary).clamp(0.72, 1.0)
+    } else {
+        0.82
+    };
+    let min_gap = gap.min(1.5);
+    let max_sum = (usable_h - min_gap).max(14.0) / 1.28;
+    let max_p = (max_sum / (1.0 + ratio)).max(9.5);
+    let p = raw_primary.min(max_p);
+    let s = raw_secondary.min(p * ratio);
+    (p, s)
 }
 
 #[allow(clippy::too_many_arguments)]

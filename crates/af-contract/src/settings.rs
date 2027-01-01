@@ -861,6 +861,7 @@ pub enum SurfaceMode {
     #[default]
     Transparent,
     Frosted,
+    CoverBackdrop,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -973,6 +974,36 @@ impl AppearanceSettings {
             Self::DARK_THEME => Some(false),
             _ => None,
         }
+    }
+
+    /// 解析互斥 3 选 1 的最终有效任务栏表面材质（兼容旧字段写法的单向收敛）。
+    pub const fn effective_surface_mode(&self) -> SurfaceMode {
+        match self.surface_mode {
+            SurfaceMode::CoverBackdrop => SurfaceMode::CoverBackdrop,
+            SurfaceMode::Frosted => {
+                if self.blurred_cover_backdrop {
+                    SurfaceMode::CoverBackdrop
+                } else {
+                    SurfaceMode::Frosted
+                }
+            }
+            SurfaceMode::Transparent => {
+                if self.blurred_cover_backdrop {
+                    SurfaceMode::CoverBackdrop
+                } else if self.taskbar_background {
+                    SurfaceMode::Frosted
+                } else {
+                    SurfaceMode::Transparent
+                }
+            }
+        }
+    }
+
+    /// 以互斥 3 选 1 语义设置任务栏表面材质，同步收敛旧布尔字段避免出现假开关或短路冲突。
+    pub fn set_surface_mode(&mut self, mode: SurfaceMode) {
+        self.surface_mode = mode;
+        self.taskbar_background = mode == SurfaceMode::Frosted;
+        self.blurred_cover_backdrop = mode == SurfaceMode::CoverBackdrop;
     }
 }
 
@@ -1466,7 +1497,7 @@ impl Settings {
         {
             return Err("Invalid font weight");
         }
-        if !(80..=125).contains(&self.appearance.text_scale_percent) {
+        if !(80..=130).contains(&self.appearance.text_scale_percent) {
             return Err("Invalid text scale percent");
         }
         if self.appearance.card_overlay_opacity > 100 {
