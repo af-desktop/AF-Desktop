@@ -34,12 +34,12 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
 - **显式主题**（`dark_frosted` / `light_minimal` / `high_contrast` / 自定义皮肤）：全端 100% 强制一致，忽略系统明暗与局部采样。
 - **跟随系统**（`af` / `system` / 空）：
   - **全部 9 类顶层独立玻璃表面**：严格只通过 `Preferences::resolve_independent_surface_skin` 读取 `SystemUsesLightTheme`（绝不传入任务栏局部 `sampled_is_light`），彻底消除桌面卡片、弹窗、菜单、微工具条、气泡与预览卡的深浅分裂。
-  - **嵌入式任务栏表面**：仅此处允许叠加 `bg_sampler` 局部底色亮度采样以保证文字图标可读性。
+  - **嵌入式任务栏表面**：仅此处（且仅在 `透明` 模式 + 系统透明开启 + 跟随系统主题下）允许叠加 `bg_sampler` 局部底色亮度采样（中值切换阈值 `0.28`，迟滞带 `0.24..0.32`），切换为 `磨砂` / `封面底纹` 或非跟随系统时同步清空过期亮度缓存。
 - **实时热切换链路**：启动首帧同步读取系统外观快照避免闪黑；任意顶层窗口收到 `WM_SETTINGCHANGE`（过滤主题/视觉段）、`WM_DWMCOLORIZATIONCOLORCHANGED`、`WM_THEMECHANGED` 时（统一经 `backdrop::is_glass_theme_message` 判定），立即触发系统快照重读、失效 `GlassBackdropState` 缓存并同帧刷新全部已打开表面，不重启、不分裂。
 
 ## 4. 统一视觉 Token、描边与换肤规范
 
-- **四层解耦与 HCT 动态取色（`af-skin`）**：骨架（40 DIP 挡位、最小热区）与皮肤 Token（动态取色、材质槽位、圆角、间距、字体）分离；正文对比度 ≥ 4.5:1；禁业务层硬编码色值、字号、字重与魔法数（由 `token_guard` 拦截）。全部前景进度与指示器（任务栏底部内缩进度条、性能监控条/环/折线、计时器状态点/微进度条及封面边缘/注水进度）统一复用 `af-skin` 纯无状态 `adaptive_indicator_accent` / `adaptive_progress_track` / `adaptive_contrast_halo`，按真实背景或封面亮度暗底提亮、亮底加深并配轻柔反色护边。
+- **四层解耦与 HCT 动态取色（`af-skin`）**：骨架（40 DIP 挡位、最小热区）与皮肤 Token（动态取色、材质槽位、圆角、间距、字体）分离；正文对比度 ≥ 4.5:1；禁业务层硬编码色值、字号、字重与魔法数（由 `token_guard` 拦截）。系统强调色优先读取 `DWM\AccentColor`，缺失时回退 `Explorer\Accent\AccentColorMenu`（LE ABGR）。任意种子色（系统 / 封面 / 自定义）统一经 `Hct` 零色相偏移派生 `primary == accent`（暗色 `Tone=72`，保留色度防发灰）与 6 角色 `AccentPalette`（`primary` / `analogous_cool` / `analogous_warm` / `peak_accent` / `bright` / `soft`）；极简单色模式峰值格经 `monochrome_peak_color()` 取深底纯白、浅底锐黑、高对比 `primary`。全部前景进度与指示器（任务栏底部内缩进度条、性能监控条/环/折线及告警读数、计时器状态点/微进度条及封面边缘/注水进度）统一复用 `af-skin` `adaptive_indicator_accent` / `adaptive_indicator_color` / `adaptive_progress_track` / `adaptive_contrast_halo` 与 `AccentPalette`，按真实背景或封面亮度在保持皮肤极性与色相的前提下暗底提亮、亮底加深并配轻柔反色护边（过渡带禁翻转为纯黑）。
 - **锁版默认 Token 基线**：外圆角 `card_dip = 8.0` / `taskbar_dip = 8.0`（对齐 `DWMWCP_ROUND`；媒体岛封面按 `r_cover = (r_body - pad).max(4.0)` 同心协调，启用封面线进度时隐去冗余封面外描边防左缘重影），控件/按钮圆角 `md_dip = 6.0`（`sm=4 / lg=12`）；4px 间距网格（`2/4/8/12/16/24` DIP）；48 DIP 任务栏岛体净高放宽至 `44 DIP`（对齐 Win11 原生小组件高度）；默认图标包 `FluentRegular`（25 枚 `24×24` 语义 `IconId`，高对比切 `FluentFilled`，可选 `Lucide`）；字重走 `FontWeight` / `typography.weights`（`400/500/600/700`，含汉字文本在微软雅黑仅 `290/400/700` 静态字重下 `Medium`/`Semibold` 禁向上吸附 `700`，仅显式 `Bold` 升 `700`）；字号与控件尺寸走 `TextSize` / `ControlTokens`，文字缩放支持 `80%–130%` 并对任务栏双行歌词/曲目、桌面媒体卡头部与桌面计时卡执行 Fit-to-Box 字号与间距夹取（零削顶、零重叠），交互调参用 `af-host --design-lab` / `--design-lab-export`；图标基准、6 态色阶与无蓝底约束见第 9 节红线 1、3、8。
 - **单层微高光与内描边**：全部玻璃底板（含桌面卡片与内联编辑浮卡）由 `SurfaceFrame`（经 `draw_overlay_surface*`）**单次**绘制可选 tint（默认 `0%` 防双重压暗，全程与 `card_overlay_opacity` 0%–100% 实时联动）、顶部 1px 微高光线（高对比关闭）与单层语义圆角外描边（暗色默认最小 alpha `38`；浅色原生毛玻璃外描边柔化至 `≤ 18` 并叠加同心 `1px` 内微高光环以消除贴边与 8 DIP 圆角叠暗，浅色纯色回退保持最小 alpha `32`）；**严禁浮层外再叠第二层重复描边**。
 - **内联编辑浮卡 Win11 混合视觉层级与零缩写整齐表单（`overlays/edit_toolbar/`）**：
@@ -47,7 +47,7 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
   - **Win11 混合色阶**：功能开关芯片（`ToggleChip`）、主确认按钮（`完成`）与滑块已填轨道走强调色实心填充 + 自动对比度前景；标签坞与分段单选组（`SegmentedGroup`）走 Win11 柔光高光胶囊（浅色清透白配深字、深色柔亮透配白字，绝不暗蓝灰底配黑字），且激活标签底部配 `2 DIP` 极细强调色指示线；未选中控件统一采用极淡半透中性槽融进毛玻璃；`CycleSelector` `< >` 严格走 `af-render` 纯单色细线矢量路径（禁 Unicode `◀`/`▶`）；`CompactSlider` 走独立舒展横轨 + 圆滑块 + 右侧等宽数值读数与脉冲高亮。
   - **贴任务栏锚定边标签坞（0 像素漂移）**：底部任务栏（`TaskbarEdge::Bottom`）标签坞与动作按钮锁死浮卡最底边、正文向上展开；顶/左/右任务栏（`Top`/`Left`/`Right`）标签坞锁死浮卡最顶边（竖向任务栏顶边对齐对应岛顶边）、正文向下展开；切标签或展开/收起条件子项时标签坞屏幕坐标严格 `0px` 漂移。
 - **框架内换肤与扩展**：切肤（纯色/贴图/音频响应频谱与磁流体 WGSL，静音 0% GPU）仅替换背景槽位与 Token，经 `af-runtime` 落盘并跨进程实时广播。
-- **插件独立配色继承覆写与封面回退**：通过 `PluginAccentOverride`（`FollowGlobal` / `System` / `FromCover` / `Custom { hex }`，默认 `FollowGlobal`）为媒体栏、性能监控与计时器三岛提供独立强调色覆写；任一岛生效 `FromCover` 但当前无媒体、无封面或无法从封面提取有效 HCT 主色时，统一自动平滑回退至 Windows DWM 系统强调色。
+- **插件与桌面卡片独立配色继承覆写与封面回退**：通过 `PluginAccentOverride`（`FollowGlobal` / `System` / `FromCover` / `Custom { hex }`，默认 `FollowGlobal`）为任务栏三岛（媒体栏、性能监控、计时器）及每张桌面卡片（`DesktopCardPlacement.accent_override`，与任务栏三岛完全解耦）各自提供独立强调色覆写；任一表面生效 `FromCover` 但当前无媒体、无封面或无法从封面提取有效 HCT 主色时，统一自动平滑回退至 Windows DWM 系统强调色。
 
 ### 4.1 组件复用一致性、去 AI 味 6 条硬规与设置页分层换肤
 
@@ -60,7 +60,7 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
   5. 徽章仅留异常/特殊态（`已覆写全局`、`热键冲突`、`离线`、`只读`、`自启被拦截`、`编辑中`）。
   6. 零弹窗套弹窗：次级项原地折叠，仅破坏性重置弹确认框。
 - **信息减法与交互直觉**：大白话但专业文风；标题自解释不写多余副标题；按钮写清具体动作（禁孤立模糊的「打开/应用/刷新/清除」）；整行可点击（子控件阻断冒泡防双触发）；加载与离线占位与真实单列设置行几何一致零跳动。
-- **设置页分层跟随全局换肤**：同步深浅/高对比、系统或自定义 HCT 强调色、字体与字号缩放（`80%–130%`）及安全条件下的原生 `Mica`/`MicaAlt`；隔离重装饰动态背景与任务栏/桌面卡局部覆写；`AccentSource::FromCover` 封面实时取色不对设置窗高频闪烁（设置窗回退稳定中性强调色）。
+- **设置页分层跟随全局换肤**：同步深浅/高对比、系统或自定义 HCT 强调色、字体与字号缩放（`80%–130%`）及安全条件下的原生 `Mica`/`MicaAlt`；隔离重装饰动态背景与任务栏/桌面卡局部覆写；`AccentSource::FromCover`（及缺失/无效 `Custom` 色值）不对设置窗高频闪烁，统一平滑回退至 Windows DWM 系统强调色（与 `af-host` 一致）。
 
 ## 5. 频谱质量与参数 Schema 规范
 
