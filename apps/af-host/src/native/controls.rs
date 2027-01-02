@@ -382,7 +382,7 @@ impl Frame {
         let pad_cross = dip(0.);
         let gap = dip(3.);
         let bp_thick = if options.bottom_progress && song.is_some() {
-            let candidate = dip(2.).max(1.);
+            let candidate = dip(2.5).max(1.);
             if cross_total as f32 - 2. * pad_cross - candidate >= dip(12.) {
                 candidate
             } else {
@@ -962,7 +962,7 @@ impl Frame {
             let bp_h = (bp_thick as i32).max(1);
             // 内缩避开 8 DIP 左右圆角（同时避开左端封面圆角）与 1px 外边框。
             let inset = (dip(8.) as i32).min(if vertical { body.h / 4 } else { body.w / 4 });
-            let edge_inset = (dip(1.5) as i32).max(1);
+            let edge_inset = (dip(2.5) as i32).max(1);
             Some(if vertical {
                 Rect {
                     x: body.x + edge_inset.min((body.w - bp_h).max(0)),

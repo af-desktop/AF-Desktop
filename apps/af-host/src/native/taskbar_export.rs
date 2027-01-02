@@ -2632,11 +2632,15 @@ fn mock_wide_cover_16_9() -> DecodedCover {
     }
     let dominant_seed = crate::native::preferences::Preferences::dominant_cover_seed(&pixels);
     let average_luminance = af_skin::average_luminance(&pixels);
+    let edge_luminance = af_skin::edge_luminance(&pixels, w, h);
+    let edge_color = af_skin::edge_color(&pixels, w, h);
     DecodedCover {
         size: [w, h],
         pixels: pixels.into(),
         dominant_seed,
         average_luminance,
+        edge_luminance,
+        edge_color,
     }
 }
 

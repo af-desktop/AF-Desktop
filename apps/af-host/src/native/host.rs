@@ -3354,6 +3354,25 @@ impl Host {
             {
                 live_has_lyrics = true;
                 let weight = input.prefs.appearance.font_weight.clamp(100, 900);
+                let cover_lum = input.cover.as_ref().and_then(|c| c.average_luminance);
+                let lyric_bg_lum = if effective_song.is_some()
+                    && input.cover.is_some()
+                    && !skin_ref.high_contrast
+                    && input.prefs.system_transparency
+                    && input.prefs.appearance.effective_surface_mode()
+                        == af_contract::settings::SurfaceMode::CoverBackdrop
+                {
+                    render::cover_backdrop_scrim_and_luminance(skin_ref, input.prefs, cover_lum)
+                        .map(|(_, _, lum)| lum)
+                } else if input.prefs.theme_follows_system()
+                    && input.prefs.system_transparency
+                    && input.prefs.appearance.effective_surface_mode()
+                        == af_contract::settings::SurfaceMode::Transparent
+                {
+                    self.sampled_bg_luminance
+                } else {
+                    None
+                };
                 let tune = TaskbarLyricTune {
                     max_visible_lines: input.prefs.media_bar.lyrics_lines.clamp(1, 2),
                     show_translation: input.prefs.media_bar.lyrics_translation,
@@ -3385,6 +3404,7 @@ impl Host {
                         .lyrics_custom_base_hex
                         .as_deref()
                         .and_then(|s| af_skin::parse_hex_rgba(s).ok()),
+                    bg_luminance: lyric_bg_lum,
                     ..TaskbarLyricTune::default()
                 };
                 live.lyric_view.set_taskbar_tune(tune);

@@ -1,26 +1,31 @@
 use std::{sync::Arc, time::Duration};
 
 use af_contract::settings::{
-    BlurredCoverStyle, CoverHoverMode, CoverProgressMode, MetricsLayoutMode, MetricsVisualStyle,
-    SpectrumColorMode as SettingSpectrumColorMode, SpectrumStyle, SurfaceMode, TextAlignMode,
-    TextLayoutMode,
+    CoverHoverMode, CoverProgressMode, MetricsLayoutMode, MetricsVisualStyle,
+    SpectrumColorMode as SettingSpectrumColorMode, SpectrumStyle, TextAlignMode, TextLayoutMode,
 };
 use af_motion::MotionPolicy;
 use af_render::{
-    Blend, Color, Effect, EffectSource, FontFamily, FontSystem, Frame, Gradient, Image, Layer,
-    Paint, Rect as DipRect, ShaderEffect, with_alpha,
+    Blend, Effect, EffectSource, FontFamily, FontSystem, Frame, Image, Layer, Paint,
+    Rect as DipRect, ShaderEffect, with_alpha,
 };
-use af_skin::{IconId, Skin, SurfaceMaterial};
+use af_skin::{IconId, Skin};
 use af_widgets::{
     ButtonMotion, CoverBox, CoverFit, IconButton, LyricView, MarqueeState, MarqueeTrackText,
     MetricDisplayStyle, MetricLayout, MetricSample, MetricsView, SpectrumColorMode, SpectrumKind,
     SpectrumOrientation, SpectrumView, TaskbarTimerView, TrackAlign, TrackLayoutMode,
-    draw_cover_progress_fill_adaptive, draw_cover_progress_line_adaptive, draw_hover_off_overlay,
+    draw_cover_progress_fill_adaptive, draw_cover_progress_line_on_edge, draw_hover_off_overlay,
     draw_no_media_note, draw_pause_scrim, measure_text_width_dip, resolve_timer_display,
     timer_status_color,
 };
 
-use super::Visible;
+use super::{
+    Visible,
+    surface_backdrop::{
+        cover_backdrop_scrim_and_luminance, draw_bottom_progress, draw_material_stack,
+        scale_centered,
+    },
+};
 use crate::native::{
     controls::{HitZone, Icon},
     gpu_context::{LayeredSurface, PresentOutcome, SharedGpuContext},
@@ -908,6 +913,20 @@ fn draw_island_into_frame<'a>(
     canvas.clip(None);
     let cover_seed = visible.cover.as_ref().and_then(|c| c.dominant_seed);
     let cover_luminance = visible.cover.as_ref().and_then(|c| c.average_luminance);
+    let cover_edge_luminance = visible.cover.as_ref().and_then(|c| c.edge_luminance);
+    let cover_edge_color = visible.cover.as_ref().and_then(|c| c.edge_color);
+    let effective_render_lum = if !opts.standalone_widget
+        && visible.song.is_some()
+        && cover_image.is_some()
+        && !skin.high_contrast
+        && prefs.system_transparency
+    {
+        cover_backdrop_scrim_and_luminance(skin, prefs, cover_luminance)
+            .map(|(_, _, lum)| lum)
+            .or(state.bg_luminance)
+    } else {
+        state.bg_luminance
+    };
     let has_outer_frame = draw_material_stack(
         canvas,
         body,
@@ -923,6 +942,7 @@ fn draw_island_into_frame<'a>(
         },
         cover_size,
         cover_seed,
+        cover_luminance,
     );
 
     let presence = if opts.standalone_widget {
@@ -995,6 +1015,8 @@ fn draw_island_into_frame<'a>(
                 cover_placeholder,
                 cover_size,
                 cover_luminance,
+                cover_edge_luminance,
+                cover_edge_color,
                 visible.song.as_deref(),
                 eff_hovered_cover,
                 state,
@@ -1182,7 +1204,7 @@ fn draw_island_into_frame<'a>(
                 .style(map_metrics_style(prefs.metrics.style))
                 .active_index(state.metric_cycle_index)
                 .outer_framed(outer_framed)
-                .bg_luminance(state.bg_luminance)
+                .bg_luminance(effective_render_lum)
                 .draw(fg, m_skin);
             fg.clip(Some(body));
         }
@@ -1202,7 +1224,7 @@ fn draw_island_into_frame<'a>(
                 .tier(prefs.timer.size_tier)
                 .icon_image(timer_icon)
                 .vertical(visible.frame.vertical)
-                .bg_luminance(state.bg_luminance)
+                .bg_luminance(effective_render_lum)
                 .draw(fg, t_skin);
             fg.clip(Some(body));
         }
@@ -1286,7 +1308,7 @@ fn draw_island_into_frame<'a>(
                 fg,
                 to_fg_dip(bp_px),
                 state.progress,
-                state.bg_luminance,
+                effective_render_lum,
                 skin,
             );
         }
@@ -1414,328 +1436,6 @@ fn draw_hover_block_plate(
     }
 }
 
-fn draw_top_highlight_line(
-    canvas: &mut Frame<'_>,
-    body: DipRect,
-    radius: f32,
-    hi_color: Color,
-    border_width_dip: f32,
-) {
-    let inset = radius.min(body.w * 0.25);
-    let hi_w = (body.w - inset * 2.0).max(0.0);
-    if hi_w <= 0.0 || hi_color[3] == 0 {
-        return;
-    }
-    let clear = with_alpha(hi_color, 0);
-    canvas.quad(
-        DipRect::new(
-            body.x + inset,
-            body.y + border_width_dip,
-            hi_w,
-            border_width_dip,
-        ),
-        0.0,
-        Paint::Linear {
-            from: [0.0, 0.0],
-            to: [1.0, 0.0],
-            stops: Gradient {
-                colors: [clear, hi_color, clear],
-                middle: 0.5,
-            },
-        },
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_material_stack<'a>(
-    canvas: &mut Frame<'a>,
-    body: DipRect,
-    radius: f32,
-    skin: &Skin,
-    prefs: &Preferences,
-    has_media: bool,
-    standalone_widget: bool,
-    cover_image: Option<&'a Image>,
-    cover_size: [u32; 2],
-    cover_seed: Option<Color>,
-) -> bool {
-    let degraded = skin.high_contrast || !prefs.system_transparency;
-    if degraded {
-        canvas.quad(
-            body,
-            radius,
-            Paint::Solid(with_alpha(skin.colors.surface, 255)),
-        );
-        canvas.quad(
-            body,
-            radius,
-            Paint::Outline {
-                color: skin.colors.border,
-                width_dip: if skin.high_contrast {
-                    skin.radius.focus_border_width_dip
-                } else {
-                    skin.radius.border_width_dip
-                },
-            },
-        );
-        return true;
-    }
-
-    let mode = prefs.appearance.effective_surface_mode();
-    let wants_backdrop = match mode {
-        SurfaceMode::Transparent => false,
-        SurfaceMode::Frosted => true,
-        SurfaceMode::CoverBackdrop => !standalone_widget && has_media,
-    };
-    if !wants_backdrop
-        || (!standalone_widget && !has_media && !prefs.appearance.no_media_background)
-    {
-        if prefs.appearance.taskbar_border {
-            canvas.quad(
-                body,
-                radius,
-                Paint::Outline {
-                    color: skin.colors.border,
-                    width_dip: skin.radius.border_width_dip,
-                },
-            );
-            return true;
-        }
-        return false;
-    }
-
-    // 1) 互斥「封面底纹」模式（双流派饱和高斯模糊 + 圆角蒙版，与磨砂模式彻底互斥无短路假开关）。
-    if mode == SurfaceMode::CoverBackdrop
-        && has_media
-        && let Some(image) = cover_image
-    {
-        let strength_factor =
-            0.72 + (f32::from(prefs.appearance.frost_strength.min(100)) / 100.0) * 0.56;
-        match prefs.appearance.blurred_cover_style {
-            BlurredCoverStyle::AmbientMesh => {
-                let blur_dip = 22.0_f32;
-                let saturation = 1.55_f32;
-                let opacity = (0.54 * 0.92 * strength_factor).clamp(0.20, 0.96);
-                let layer_bounds = DipRect::new(
-                    body.x - blur_dip,
-                    body.y - blur_dip,
-                    body.w + blur_dip * 2.0,
-                    body.h + blur_dip * 2.0,
-                );
-                let fill_rect = scale_centered(aspect_fill_rect(body, cover_size, blur_dip), 1.25);
-                let mut content = Frame::new(canvas.dpi, canvas.time);
-                content.quad(fill_rect, 0.0, Paint::Image(image));
-                let mut mask = Frame::new(canvas.dpi, canvas.time);
-                mask.quad(
-                    body,
-                    radius,
-                    Paint::Solid(with_alpha(skin.colors.foreground, 255)),
-                );
-                canvas.effect(
-                    Layer {
-                        bounds: layer_bounds,
-                        opacity,
-                        blend: Blend::Over,
-                    },
-                    content,
-                    Some(mask),
-                    Effect::BlurSaturated {
-                        source: EffectSource::Layer,
-                        radius_dip: blur_dip,
-                        saturation,
-                    },
-                );
-
-                // 护眼可读蒙版：确保深浅 Win11 任务栏前景文字均高对比清晰可读。
-                let scrim_color = if skin.is_dark {
-                    let scrim_alpha = (0.34_f32 * 255.0).round().clamp(0.0, 255.0) as u8;
-                    with_alpha(skin.colors.background, scrim_alpha)
-                } else {
-                    let scrim_alpha = ((0.34_f32 * 1.15).clamp(0.0, 0.85) * 255.0)
-                        .round()
-                        .clamp(0.0, 255.0) as u8;
-                    with_alpha(skin.colors.card, scrim_alpha)
-                };
-                canvas.quad(body, radius, Paint::Solid(scrim_color));
-
-                // 细 1px 语义内描边 + 顶部微高光线。
-                let border_alpha = skin.colors.border[3].max(if skin.is_dark { 32 } else { 24 });
-                canvas.quad(
-                    body,
-                    radius,
-                    Paint::Outline {
-                        color: with_alpha(skin.colors.border, border_alpha),
-                        width_dip: skin.radius.border_width_dip,
-                    },
-                );
-                let hi_color = if skin.is_dark {
-                    with_alpha(
-                        skin.colors.foreground,
-                        skin.colors.border[3].saturating_mul(2),
-                    )
-                } else {
-                    with_alpha(skin.colors.card, skin.colors.ring[3])
-                };
-                draw_top_highlight_line(
-                    canvas,
-                    body,
-                    radius,
-                    hi_color,
-                    skin.radius.border_width_dip,
-                );
-                return true;
-            }
-            BlurredCoverStyle::CrispEdge => {
-                let accent_rgb = cover_seed.unwrap_or(skin.colors.accent);
-                let blur_dip = 16.0_f32;
-                let saturation = 1.35_f32;
-                let base_opacity = if skin.is_dark { 0.24_f32 } else { 0.16_f32 };
-                let opacity = (base_opacity * strength_factor).clamp(0.08, 0.45);
-                let layer_bounds = DipRect::new(
-                    body.x - blur_dip,
-                    body.y - blur_dip,
-                    body.w + blur_dip * 2.0,
-                    body.h + blur_dip * 2.0,
-                );
-                let fill_rect = scale_centered(aspect_fill_rect(body, cover_size, blur_dip), 1.25);
-                let mut content = Frame::new(canvas.dpi, canvas.time);
-                content.quad(fill_rect, 0.0, Paint::Image(image));
-                let mut mask = Frame::new(canvas.dpi, canvas.time);
-                mask.quad(
-                    body,
-                    radius,
-                    Paint::Solid(with_alpha(skin.colors.foreground, 255)),
-                );
-                canvas.effect(
-                    Layer {
-                        bounds: layer_bounds,
-                        opacity,
-                        blend: Blend::Over,
-                    },
-                    content,
-                    Some(mask),
-                    Effect::BlurSaturated {
-                        source: EffectSource::Layer,
-                        radius_dip: blur_dip,
-                        saturation,
-                    },
-                );
-
-                // 左侧封面主色微光晕。
-                canvas.quad(
-                    body,
-                    radius,
-                    Paint::Radial {
-                        center: [0.08, 0.50],
-                        radii: [0.38, 1.35],
-                        stops: Gradient {
-                            colors: [
-                                with_alpha(accent_rgb, if skin.is_dark { 105 } else { 68 }),
-                                with_alpha(accent_rgb, if skin.is_dark { 36 } else { 22 }),
-                                with_alpha(accent_rgb, 0),
-                            ],
-                            middle: 0.48,
-                        },
-                    },
-                );
-
-                // 轻透玻璃纱层。
-                let glass_veil = if skin.is_dark {
-                    with_alpha(skin.colors.foreground, 9)
-                } else {
-                    with_alpha(skin.colors.card, 122)
-                };
-                canvas.quad(body, radius, Paint::Solid(glass_veil));
-
-                // 封面主色玻璃柔光内描边（内侧 2dip 柔和晕线 + 外层 1px 清晰描边）。
-                let inner_glow_rect = DipRect::new(
-                    body.x + 1.0,
-                    body.y + 1.0,
-                    (body.w - 2.0).max(0.0),
-                    (body.h - 2.0).max(0.0),
-                );
-                if inner_glow_rect.w > 0.0 && inner_glow_rect.h > 0.0 {
-                    let inner_radius = (radius - 1.0)
-                        .max(0.0)
-                        .min(inner_glow_rect.w.min(inner_glow_rect.h) * 0.5);
-                    canvas.quad(
-                        inner_glow_rect,
-                        inner_radius,
-                        Paint::Outline {
-                            color: with_alpha(accent_rgb, if skin.is_dark { 48 } else { 32 }),
-                            width_dip: 2.0,
-                        },
-                    );
-                }
-                canvas.quad(
-                    body,
-                    radius,
-                    Paint::Outline {
-                        color: with_alpha(accent_rgb, if skin.is_dark { 140 } else { 108 }),
-                        width_dip: skin.radius.border_width_dip,
-                    },
-                );
-
-                // 顶部 1px 亮微高光线。
-                let hi_color = if skin.is_dark {
-                    with_alpha(skin.colors.foreground, 56)
-                } else {
-                    with_alpha(skin.colors.card, 178)
-                };
-                draw_top_highlight_line(
-                    canvas,
-                    body,
-                    radius,
-                    hi_color,
-                    skin.radius.border_width_dip,
-                );
-                return true;
-            }
-        }
-    }
-
-    // 2) 磨砂底板（含「封面底纹」暂缺封面时的温和磨砂兜底；`Neutral`/`Cool`/`Warm` 色偏已写入 `surface_taskbar`）。
-    let base_tint = match skin.surface_taskbar {
-        SurfaceMaterial::NativeGlass { tint, .. } => tint,
-        SurfaceMaterial::Solid { color } => color,
-        _ => skin.colors.surface,
-    };
-    let fill = if matches!(skin.surface_taskbar, SurfaceMaterial::Solid { .. }) {
-        base_tint
-    } else {
-        let strength = f32::from(prefs.appearance.frost_strength.min(100)) / 100.0;
-        let min_a = f32::from(skin.colors.border[3]);
-        let max_a = f32::from(skin.colors.card[3].max(base_tint[3]));
-        let alpha = (min_a + (max_a - min_a) * strength)
-            .round()
-            .clamp(0.0, 255.0) as u8;
-        with_alpha(base_tint, alpha)
-    };
-    canvas.quad(body, radius, Paint::Solid(fill));
-
-    // 3) 可选语义描边 + 顶部微高光线。
-    if prefs.appearance.taskbar_border {
-        canvas.quad(
-            body,
-            radius,
-            Paint::Outline {
-                color: skin.colors.border,
-                width_dip: skin.radius.border_width_dip,
-            },
-        );
-    }
-    let hi_color = if skin.is_dark {
-        with_alpha(
-            skin.colors.foreground,
-            skin.colors.border[3].saturating_mul(2),
-        )
-    } else {
-        with_alpha(skin.colors.card, skin.colors.ring[3])
-    };
-    draw_top_highlight_line(canvas, body, radius, hi_color, skin.radius.border_width_dip);
-    true
-}
-
 #[allow(clippy::too_many_arguments)]
 fn draw_cover<'a>(
     canvas: &mut Frame<'a>,
@@ -1746,6 +1446,8 @@ fn draw_cover<'a>(
     cover_placeholder: Option<&'a Image>,
     cover_size: [u32; 2],
     cover_luminance: Option<f64>,
+    cover_edge_luminance: Option<f64>,
+    cover_edge_color: Option<[u8; 4]>,
     song: Option<&Song>,
     hovered_cover: bool,
     state: &MediaRenderState<'_>,
@@ -1859,13 +1561,14 @@ fn draw_cover<'a>(
     if let Some(progress) = state.progress
         && prefs.media_bar.cover_progress == CoverProgressMode::Line
     {
-        draw_cover_progress_line_adaptive(
+        draw_cover_progress_line_on_edge(
             canvas,
             base_rect,
             radius,
             progress,
             prefs.media_bar.cover_compact,
-            cover_luminance,
+            cover_edge_color,
+            cover_edge_luminance.or(cover_luminance),
             skin,
         );
     }
@@ -2164,43 +1867,6 @@ fn draw_inline_blur_overlay<'a>(
     canvas.clip(Some(body));
 }
 
-fn draw_bottom_progress(
-    canvas: &mut Frame<'_>,
-    rect: DipRect,
-    progress: Option<f32>,
-    bg_luminance: Option<f64>,
-    skin: &Skin,
-) {
-    if rect.w <= 0.0 || rect.h <= 0.0 {
-        return;
-    }
-    let radius = (rect.w.min(rect.h) * 0.5).min(skin.radius.sm_dip);
-    canvas.quad(
-        rect,
-        radius,
-        Paint::Solid(skin.adaptive_progress_track(bg_luminance)),
-    );
-    if let Some(raw) = progress
-        && raw.is_finite()
-    {
-        let p = raw.clamp(0.0, 1.0);
-        if p > 0.0 {
-            let fill_rect = if rect.h > rect.w {
-                let fill_h = (rect.h * p).clamp(rect.w.min(rect.h), rect.h);
-                DipRect::new(rect.x, rect.y + rect.h - fill_h, rect.w, fill_h)
-            } else {
-                let fill_w = (rect.w * p).clamp(rect.h.min(rect.w), rect.w);
-                DipRect::new(rect.x, rect.y, fill_w, rect.h)
-            };
-            canvas.quad(
-                fill_rect,
-                radius,
-                Paint::Solid(skin.adaptive_indicator_accent(bg_luminance, 3.2)),
-            );
-        }
-    }
-}
-
 fn draw_edit_indicator(
     canvas: &mut Frame<'_>,
     body: DipRect,
@@ -2369,40 +2035,6 @@ fn draw_edit_indicator(
             }
         }
     }
-}
-
-fn scale_centered(rect: DipRect, factor: f32) -> DipRect {
-    let w = rect.w * factor;
-    let h = rect.h * factor;
-    DipRect::new(
-        rect.x + (rect.w - w) * 0.5,
-        rect.y + (rect.h - h) * 0.5,
-        w,
-        h,
-    )
-}
-
-fn aspect_fill_rect(bounds: DipRect, natural: [u32; 2], expand: f32) -> DipRect {
-    let target = DipRect::new(
-        bounds.x - expand,
-        bounds.y - expand,
-        bounds.w + expand * 2.0,
-        bounds.h + expand * 2.0,
-    );
-    if target.w <= 0.0 || target.h <= 0.0 || natural[0] == 0 || natural[1] == 0 {
-        return target;
-    }
-    let nw = natural[0] as f32;
-    let nh = natural[1] as f32;
-    let scale = (target.w / nw).max(target.h / nh);
-    let w = nw * scale;
-    let h = nh * scale;
-    DipRect::new(
-        target.x + (target.w - w) * 0.5,
-        target.y + (target.h - h) * 0.5,
-        w,
-        h,
-    )
 }
 
 fn scale_levels(src: &[f32], sensitivity: u16, dst: &mut [f32; MAX_SPECTRUM_BANDS]) -> usize {

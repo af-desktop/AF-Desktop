@@ -1,11 +1,13 @@
 mod media;
 mod replica;
+mod surface_backdrop;
 pub(super) mod visual;
 
 pub(super) use media::{
     BlockVisualOffsets, Draw as MediaDraw, EditEdge, EditVisualState, MediaRenderState,
     QuickLaunchRender, map_metrics_layout, map_metrics_style, map_text_align,
 };
+pub(super) use surface_backdrop::cover_backdrop_scrim_and_luminance;
 
 use crate::presentation::{Rect, View};
 use af_taskbar::Layout;
