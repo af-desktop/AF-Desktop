@@ -8,7 +8,7 @@ pub mod hct;
 pub mod icons;
 pub mod palette;
 
-pub use adaptive::average_luminance;
+pub use adaptive::{average_luminance, edge_color, edge_luminance};
 pub use hct::{Hct, contrast_ratio, extract_cover_seed, relative_luminance};
 pub use icons::{IconId, IconPackId, builtin_icon_svg, resolve_icon_svg};
 pub use palette::AccentPalette;
@@ -2922,5 +2922,78 @@ mod tests {
         let black_px = [0u8, 0, 0, 255].repeat(16);
         assert!(average_luminance(&white_px).unwrap() > 0.99);
         assert!(average_luminance(&black_px).unwrap() < 0.01);
+
+        // edge_luminance 区分外白内黑与外黑内白
+        let (w, h) = (20u32, 20u32);
+        let mut white_border = vec![0u8; (w * h * 4) as usize];
+        let mut dark_border = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let on_edge = x < 3 || x >= w - 3 || y < 3 || y >= h - 3;
+                let idx = ((y * w + x) * 4) as usize;
+                let wb = if on_edge { 255 } else { 0 };
+                let db = if on_edge { 0 } else { 255 };
+                white_border[idx..idx + 4].copy_from_slice(&[wb, wb, wb, 255]);
+                dark_border[idx..idx + 4].copy_from_slice(&[db, db, db, 255]);
+            }
+        }
+        assert!(edge_luminance(&white_border, w, h).unwrap() > 0.85);
+        assert!(average_luminance(&white_border).unwrap() < 0.65);
+        assert!(edge_luminance(&dark_border, w, h).unwrap() < 0.15);
+
+        // 低彩度淡紫白封面保留色相并柔和提纯彩度，纯灰仍返回 None
+        let pale_lavender = [216u8, 200, 236, 255].repeat(64);
+        let boosted = extract_cover_seed(&pale_lavender).expect("pale lavender seed");
+        let boosted_hct = Hct::from_rgba(boosted);
+        assert!(
+            boosted_hct.chroma >= 34.0,
+            "expected boosted chroma >= 34, got {:.2}",
+            boosted_hct.chroma
+        );
+        let pure_gray = [120u8, 120, 120, 255].repeat(64);
+        assert_eq!(extract_cover_seed(&pure_gray), None);
+
+        // adaptive_vivid_indicator_accent / adaptive_progress_bed / cover_progress_track
+        let mut muted_dark = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        muted_dark.colors.accent = [190, 185, 208, 255];
+        let vivid_on_light = muted_dark.adaptive_vivid_indicator_accent(Some(0.88), 4.2);
+        assert!(
+            Hct::from_rgba(vivid_on_light).chroma >= 40.0,
+            "expected vivid chroma >= 40, got {:.2}",
+            Hct::from_rgba(vivid_on_light).chroma
+        );
+        assert!(contrast_ratio(vivid_on_light, [240, 240, 240, 255]) >= 3.8);
+        assert!(muted_dark.adaptive_progress_bed(Some(0.10))[3] > 0);
+        assert!(relative_luminance(muted_dark.adaptive_progress_bed(Some(0.10))) < 0.05);
+        assert!(relative_luminance(muted_dark.adaptive_progress_bed(Some(0.80))) > 0.90);
+        assert!(relative_luminance(muted_dark.cover_progress_track(Some(0.85))) < 0.1);
+        assert!(relative_luminance(muted_dark.cover_progress_track(Some(0.10))) > 0.9);
+
+        // edge_color 与 cover_edge_progress_color：外圈暗橙 + 内部纯白时提取暗橙，
+        // 浅色皮肤遇暗橙封面边仍应输出亮色且避开橙色撞色。
+        let mut dark_orange_border = vec![255u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                if x < 3 || x >= w - 3 || y < 3 || y >= h - 3 {
+                    let idx = ((y * w + x) * 4) as usize;
+                    dark_orange_border[idx..idx + 4].copy_from_slice(&[138, 62, 18, 255]);
+                }
+            }
+        }
+        let ec = edge_color(&dark_orange_border, w, h).expect("edge color");
+        assert!(ec[0] > ec[2] + 80 && relative_luminance(ec) < 0.25);
+        let mut light_orange = Skin::builtin(BuiltinSkinId::LightMinimal);
+        light_orange.apply_accent_seed([234, 88, 12, 255]);
+        let picked = light_orange
+            .cover_edge_progress_color(Some(ec), edge_luminance(&dark_orange_border, w, h));
+        assert!(
+            relative_luminance(picked) > relative_luminance(ec) + 0.20,
+            "expected bright edge progress on dark-orange border, got {picked:?} vs {ec:?}"
+        );
+        assert!(
+            contrast_ratio(picked, ec) >= 3.2,
+            "expected readable contrast on dark-orange border, got {:.2}",
+            contrast_ratio(picked, ec)
+        );
     }
 }

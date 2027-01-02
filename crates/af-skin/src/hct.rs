@@ -263,6 +263,12 @@ pub fn extract_cover_seed(rgba: &[u8]) -> Option<Rgba8> {
         let sb = b.score + b.chroma * 0.12;
         sa.total_cmp(&sb)
     })?;
+    let best_hct = Hct::from_rgb(best.rgb);
+    if best_hct.chroma < 38.0 {
+        let boosted_c = (best_hct.chroma + 18.0).clamp(36.0, 46.0);
+        let boosted_t = best_hct.tone.clamp(42.0, 68.0);
+        return Some(Hct::new(best_hct.hue, boosted_c, boosted_t).to_rgba(255));
+    }
     Some([best.rgb[0], best.rgb[1], best.rgb[2], 255])
 }
 
