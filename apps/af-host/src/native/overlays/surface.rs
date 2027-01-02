@@ -30,15 +30,17 @@ use windows::{
             },
             WindowsAndMessaging::{
                 CS_HREDRAW, CS_VREDRAW, CallNextHookEx, CreateWindowExW, DefWindowProcW,
-                DestroyWindow, GWLP_USERDATA, GetDesktopWindow, GetWindowLongPtrW, HC_ACTION,
-                HHOOK, HTCLIENT, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW, IsWindow, LoadCursorW,
-                MA_NOACTIVATE, MSLLHOOKSTRUCT, PostThreadMessageW, RegisterClassW, SW_HIDE,
-                SW_SHOW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetWindowLongPtrW,
-                SetWindowPos, SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WA_INACTIVE,
-                WH_MOUSE_LL, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN,
+                DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, GetDesktopWindow, GetWindowLongPtrW,
+                HC_ACTION, HHOOK, HTCLIENT, HTTRANSPARENT, HWND_TOPMOST, IDC_ARROW, IsWindow,
+                LoadCursorW, MA_NOACTIVATE, MSLLHOOKSTRUCT, PostThreadMessageW, RegisterClassW,
+                SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+                SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WA_INACTIVE, WH_MOUSE_LL,
+                WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN,
                 WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
                 WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN,
                 WM_NULL, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN, WNDCLASSW,
+                WS_EX_TRANSPARENT,
             },
         },
     },
@@ -826,6 +828,37 @@ impl OverlayWindow {
     ) -> bool {
         self.backdrop
             .sync(self.hwnd, material, is_dark, corner_round, !self.visible)
+    }
+
+    /// 运行时动态切换浮窗是否点击穿透（如普通切歌通知穿透、计时到期横幅可点快捷按钮）。
+    pub(in crate::native) fn set_click_through(&mut self, click_through: bool) {
+        if self.options.click_through == click_through {
+            return;
+        }
+        self.options.click_through = click_through;
+        if let Some(events) = self.events.as_ref() {
+            events.borrow_mut().click_through = click_through;
+        }
+        if !self.hwnd.is_invalid() {
+            // SAFETY: 仅切换本线程自有浮窗的 `WS_EX_TRANSPARENT` 扩展样式位。
+            unsafe {
+                let ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+                let flag = WS_EX_TRANSPARENT.0 as isize;
+                let next = if click_through { ex | flag } else { ex & !flag };
+                if next != ex {
+                    SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, next);
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        }
     }
 
     /// 仅更新 DPI 并在需要时重配交换链尺寸，不提前调整 `HWND` 几何，

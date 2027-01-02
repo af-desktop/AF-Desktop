@@ -493,6 +493,7 @@ impl std::hash::Hash for EditToolbarHit {
                 v.hash(state)
             }
             Self::TimerSizeTier(v) => v.hash(state),
+            Self::TimerVisualStyle(v) => v.hash(state),
             Self::MetricsSurfaceOverride(v) | Self::TimerSurfaceOverride(v) => v.hash(state),
             Self::AccentSwatch(v)
             | Self::MetricsAccentSwatch(v)
@@ -616,6 +617,7 @@ impl std::hash::Hash for EditToolbarHit {
             | Self::TimerLongBreakMinutes
             | Self::TimerAutoAdvance
             | Self::TimerNotifyOnComplete
+            | Self::TimerSoundOnComplete
             | Self::TimerShowDesktopCard
             | Self::ResetDefault
             | Self::MoreSettings

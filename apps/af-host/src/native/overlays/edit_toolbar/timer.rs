@@ -1,6 +1,6 @@
 //! 计时器插件专属内联编辑浮卡（468 DIP 整齐表单 + S/M 岛形态挡位 + 独立配色覆写 + 贴边锁位动作坞）。
 
-use af_contract::settings::{PluginSurfaceOverride, TimerSizeTier};
+use af_contract::settings::{PluginSurfaceOverride, TimerSizeTier, TimerVisualStyle};
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{
@@ -16,6 +16,12 @@ use super::{
 const TIMER_SIZE_TIER_OPTIONS: [(TimerSizeTier, &str); 2] = [
     (TimerSizeTier::Compact, "紧凑挡 (S)"),
     (TimerSizeTier::Standard, "标准挡 (M)"),
+];
+
+const TIMER_VISUAL_STYLE_OPTIONS: [(TimerVisualStyle, &str); 3] = [
+    (TimerVisualStyle::MinimalLine, "极简线"),
+    (TimerVisualStyle::MiniRing, "微圆环"),
+    (TimerVisualStyle::CapsuleFill, "胶囊充能"),
 ];
 
 const SURFACE_OVERRIDE_OPTIONS: [(PluginSurfaceOverride, &str); 3] = [
@@ -40,6 +46,18 @@ pub(super) fn build_scene(
                 &TIMER_SIZE_TIER_OPTIONS,
                 st.timer_size_tier,
                 EditToolbarHit::TimerSizeTier,
+                hov,
+                prs,
+                skin,
+            ),
+            skin,
+        ),
+        form_row(
+            "外观样式",
+            seg_full(
+                &TIMER_VISUAL_STYLE_OPTIONS,
+                st.timer_visual_style,
+                EditToolbarHit::TimerVisualStyle,
                 hov,
                 prs,
                 skin,
@@ -104,6 +122,15 @@ pub(super) fn build_scene(
                     "到期提醒",
                     EditToolbarHit::TimerNotifyOnComplete,
                     st.timer_notify_on_complete,
+                    false,
+                    hov,
+                    prs,
+                    skin,
+                ),
+                chip(
+                    "提示音",
+                    EditToolbarHit::TimerSoundOnComplete,
+                    st.timer_sound_on_complete,
                     false,
                     hov,
                     prs,

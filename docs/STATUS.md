@@ -5,8 +5,9 @@
   - 发版与门禁：`tools/dev.ps1 -Action Docs` 与 `Check` 全绿 · `token_guard` **`11/11`** · `hygiene_guard` **`3/3`**（纯有效生产行 **SLOC** 统计：自动剥离 `#[cfg(test)]`、注释与空行，新建 ≤ 800 SLOC、存量老文件基线 +150 SLOC 缓冲与重复 `with_alpha`/`WHEEL_NOTCH` 拦截） · `[profile.dist]` 单可执行便携包 `AF-Desktop-v2.0.0-win64-portable.zip` **`24.13 MiB`**（仅含 `AF-Desktop.exe` `65.48 MiB` + `LICENSE`；非 UI 依赖瘦身后 **520** 个外部生产依赖许可证审计通过，`Cargo.lock` `861 -> 830`）
   - 稳定性与黑盒演练：50 次切歌内存门禁 **`+0.14/+0.08 MiB`** · `runtime_process` 黑盒演练 **`6/6`** · `unified_cli` 单二进制黑盒演练 **`3/3`** · 实机单进程冒烟与任务栏三项实机验证通过（Win11 Build 29728 + TranslucentTB：静置透明零黑底、`outsideRgnChangedPixels=0`、开开始菜单持续 1.1s 像素 `15400/15400` 保持且 `generation=1` 零重建、右键任务栏持续 1.1s 零跳动）
   - 任务栏与多岛套件：`multi_island_avoidance_suite` **`5/5`** · `af-taskbar` 含自动隐藏运动状态机 **`15/15`** · `taskbar_suite_tests` **`8/8`**
-  - 视觉像素门禁：Release 离屏像素门禁 **`108/108`**（4 确定性 + 99 单因子探针 + 5 无障碍，`layout_ok: true`）；支持 `--acceptance-export <dir> [--section all|oob|taskbar|desktop-card|overlays|spectrum|lyrics|timer] [--verify]` 局部特写切片与频谱真实柱数/亮度波峰结构断言
+  - 视觉像素门禁：Release 离屏像素门禁 **`114/114`**（4 确定性 + 105 单因子探针 + 5 无障碍，`layout_ok: true`）；支持 `--acceptance-export <dir> [--section all|oob|taskbar|desktop-card|overlays|spectrum|lyrics|timer] [--verify]` 局部特写切片与频谱真实柱数/亮度波峰结构断言
   - Step 1 体验抛光已落地：频谱 `9–48` 柱（默认 `22`）真生效与 `preferred_width_dip` 定宽动态伸展；歌词 `Char + SoftFeather` 跨字世界坐标连续柔光羽化 + 桌面卡/任务栏双端比例对齐与 `~200ms` 余辉渐隐；8 区域上下文分流右键菜单 + 关闭/恢复组件 + 修复 `Choice::Exit` 孤儿设置进程；独立岛（性能监控/计时器）3 选 1 `PluginSurfaceOverride`（`CoverBackdrop` 自动回退 `Frosted`）
+  - Step 2 计时器进化与弹簧过渡已落地：任务栏计时器岛 3 套视觉样式（`MinimalLine`/`MiniRing`/`CapsuleFill`）+ 番茄阶段微胶囊/轮次圆点 + 末 10 秒呼吸脉冲；桌面计时卡无阻塞 `Spring` 缩放变形（缩小精工桌表 ↔ 拉大预设胶囊/自定义任务标签/番茄轮次预览/正计时计次 Lap 列表）+ 完成态呼吸提示 + 灵动到期横幅（`再来一轮 / +5 分钟 / 关闭`）与纯 Rust 合成双音风铃提示音；内联编辑浮卡与音频混音浮层接入共享 `PanelHeightSpring`（近临界零过冲、锚定边 0 像素漂移）；6 条长期架构与设计铁律沉淀至原生设计规范
 
 ## 1. 核心已落地资产摘要
 

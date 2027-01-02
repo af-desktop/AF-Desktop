@@ -27,6 +27,7 @@ mod menu_builders;
 mod overlays;
 mod power;
 mod preferences;
+mod preferences_timer;
 mod probe;
 mod quick_launch;
 mod render;
@@ -34,6 +35,7 @@ mod taskbar_export;
 #[cfg(test)]
 mod taskbar_suite_tests;
 mod timer_card;
+mod timer_chime;
 mod tray;
 mod visual;
 mod win32;

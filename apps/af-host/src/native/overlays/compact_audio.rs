@@ -23,6 +23,7 @@ use super::{
         VOLUME_WHEEL_STEP, device_option_row, draw_scrollbar, percent_str, pick_primary_app_index,
         rect_contains, slider_percent_vertical, wheel_notches, win11_slider,
     },
+    panel_spring::{PanelHeightSpring, anchored_height_rect},
     surface::{
         OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions, PopupAnchor,
         PopupMotion, PopupPlacement, PresentOutcome, compute_popup_rect, draw_overlay_surface,
@@ -387,6 +388,7 @@ pub(super) struct CompactAudioOverlay {
     window: OverlayWindow,
     open: bool,
     motion: PopupMotion,
+    height_spring: PanelHeightSpring,
     base_rect: RECT,
     mode: CompactAudioMode,
     placement: Option<PopupPlacement>,
@@ -420,6 +422,7 @@ impl CompactAudioOverlay {
             window: OverlayWindow::new(),
             open: false,
             motion: PopupMotion::default(),
+            height_spring: PanelHeightSpring::new(popup_motion_policy()),
             base_rect: RECT::default(),
             mode: CompactAudioMode::OutputDevice,
             placement: None,
@@ -463,7 +466,8 @@ impl CompactAudioOverlay {
                     || self.needs_relayout
                     || self.pending_slider.is_some()
                     || self.dragging_slider
-                    || self.motion.is_animating()))
+                    || self.motion.is_animating()
+                    || self.height_spring.is_animating()))
     }
 
     pub(super) fn active_rects(&self, out: &mut Vec<RECT>) {
@@ -487,6 +491,7 @@ impl CompactAudioOverlay {
         self.window.hide();
         self.open = false;
         self.motion.reset_hidden();
+        self.height_spring.reset();
         self.placement = None;
         self.scroll_dip = 0.0;
         self.max_scroll_dip = 0.0;
@@ -522,14 +527,23 @@ impl CompactAudioOverlay {
 
     fn animated_rect(&self, dpi: u32) -> RECT {
         let scale = DpiScale::from_dpi(dpi);
+        let anchor_bottom = self
+            .placement
+            .is_some_and(|p| p.edge == super::surface::TaskbarEdge::Bottom);
+        let h_base = if self.height_spring.is_animating() {
+            let h_px = scale.dip_to_px_size(self.height_spring.current_height_dip());
+            anchored_height_rect(self.base_rect, h_px, anchor_bottom, self.work_area)
+        } else {
+            self.base_rect
+        };
         let offset = self
             .motion
             .slide_offset_px(self.motion.current_slide_dip(), scale.factor());
         let anchor_y = self
             .placement
-            .map_or(self.base_rect.bottom, |p| rect_center(p.trigger_rect).y);
-        let (dx, dy) = slide_offset_for_placement(self.placement, self.base_rect, anchor_y, offset);
-        offset_rect(self.base_rect, dx, dy)
+            .map_or(h_base.bottom, |p| rect_center(p.trigger_rect).y);
+        let (dx, dy) = slide_offset_for_placement(self.placement, h_base, anchor_y, offset);
+        offset_rect(h_base, dx, dy)
     }
 
     pub(super) fn dismiss_from_outside_click(&mut self) {
@@ -574,6 +588,7 @@ impl CompactAudioOverlay {
         self.snapshot = snapshot;
         self.motion = PopupMotion::new(popup_motion_policy());
         self.motion.open();
+        self.height_spring = PanelHeightSpring::new(popup_motion_policy());
         self.window
             .sync_backdrop(&skin.surface_card, skin.is_dark, true);
         self.last_skin = Some(skin.clone());
@@ -666,6 +681,13 @@ impl CompactAudioOverlay {
                 return actions;
             }
             self.window.apply_bounds(self.animated_rect(active_dpi));
+            self.dirty = true;
+        }
+        if self.height_spring.is_animating() {
+            self.height_spring.set_policy(popup_motion_policy());
+            let _ = self.height_spring.step(now);
+            self.window
+                .place(gpu, self.animated_rect(active_dpi), active_dpi);
             self.dirty = true;
         }
         if self.motion.is_closing() {
@@ -1024,6 +1046,9 @@ impl CompactAudioOverlay {
             margin_px,
         );
         self.base_rect = target;
+        self.height_spring.set_policy(popup_motion_policy());
+        self.height_spring
+            .retarget(size_dip[1], false, Instant::now());
         let placed = self.animated_rect(dpi);
         self.window.place(gpu, placed, dpi);
     }
@@ -1071,18 +1096,45 @@ impl CompactAudioOverlay {
 
         let backdrop_active = self.window.backdrop_active();
         let alpha = self.motion.progress();
-        let outer = DipRect::new(0.0, 0.0, scenes.total_size_dip[0], scenes.total_size_dip[1]);
+        let anim_h_dip = if self.height_spring.is_animating() {
+            self.height_spring.current_height_dip().max(1.0)
+        } else {
+            scenes.total_size_dip[1]
+        };
+        let outer = DipRect::new(0.0, 0.0, scenes.total_size_dip[0], anim_h_dip);
         let mut frame = Frame::new(dpi.max(96), Duration::ZERO);
         draw_with_popup_opacity(&mut frame, outer, alpha, |target_frame| {
-            paint_compact_scenes(
-                target_frame,
-                [0.0, 0.0],
-                &scenes,
-                self.scroll_dip,
-                skin,
-                backdrop_active,
-                overlay_opacity,
-            );
+            if self.height_spring.is_animating() {
+                let mut inner = Frame::new(dpi.max(96), Duration::ZERO);
+                paint_compact_scenes(
+                    &mut inner,
+                    [0.0, 0.0],
+                    &scenes,
+                    self.scroll_dip,
+                    skin,
+                    backdrop_active,
+                    overlay_opacity,
+                );
+                target_frame.layer(Layer::new(outer), inner, None);
+                target_frame.quad(
+                    outer,
+                    skin.radius.card_dip,
+                    af_render::Paint::Outline {
+                        color: skin.colors.border,
+                        width_dip: skin.radius.border_width_dip,
+                    },
+                );
+            } else {
+                paint_compact_scenes(
+                    target_frame,
+                    [0.0, 0.0],
+                    &scenes,
+                    self.scroll_dip,
+                    skin,
+                    backdrop_active,
+                    overlay_opacity,
+                );
+            }
         });
         match self.window.present(gpu, &frame, fonts) {
             Ok(PresentOutcome::Presented) => {

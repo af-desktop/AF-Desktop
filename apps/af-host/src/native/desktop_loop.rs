@@ -1346,19 +1346,34 @@ pub(super) fn desktop_loop(
             .unwrap_or(0);
         let timer_snapshot = if let Some(media_client) = &mut media {
             media_client.set_timer_lease(live_preferences.timer_plugin_enabled());
-            if let Some((phase, count)) = media_client.take_timer_completed()
-                && live_preferences.timer.notify_on_complete
-            {
-                wave3.notify_timer_completed(phase, count);
+            if let Some((phase, count)) = media_client.take_timer_completed() {
+                if live_preferences.timer.notify_on_complete {
+                    wave3.notify_timer_completed_with_label(
+                        phase,
+                        count,
+                        &live_preferences.timer.task_label,
+                    );
+                }
+                if live_preferences.timer.sound_on_complete {
+                    super::timer_chime::play_completion_chime_async();
+                }
             }
             media_client.timer_snapshot()
         } else {
             af_contract::timer::Snapshot::default()
         };
-        let timer_display_digits =
-            af_widgets::resolve_timer_display(&timer_snapshot, timer_now_unix_ms).digits;
+        let timer_display_now =
+            af_widgets::resolve_timer_display(&timer_snapshot, timer_now_unix_ms);
+        let timer_final_pulse = timer_display_now.is_final_countdown_pulse()
+            && crate::native::win32::animations_enabled()
+            && live_preferences.timer_taskbar_enabled()
+            && hosts
+                .iter()
+                .any(|h| h.enabled && !h.moving && !h.fullscreen_occluded);
+        let timer_display_digits = timer_display_now.digits;
         let timer_visual_changed = last_timer_snapshot != timer_snapshot
-            || last_timer_display_sec.as_deref() != Some(timer_display_digits.as_str());
+            || last_timer_display_sec.as_deref() != Some(timer_display_digits.as_str())
+            || timer_final_pulse;
         if timer_visual_changed {
             last_timer_snapshot = timer_snapshot.clone();
             last_timer_display_sec = Some(timer_display_digits);
@@ -1368,7 +1383,9 @@ pub(super) fn desktop_loop(
                 }
             }
         }
-        let taskbar_timer_wake_delay_ms = if live_preferences.timer_taskbar_enabled()
+        let taskbar_timer_wake_delay_ms = if timer_final_pulse {
+            Some(33)
+        } else if live_preferences.timer_taskbar_enabled()
             && hosts
                 .iter()
                 .any(|h| h.enabled && !h.moving && !h.fullscreen_occluded)
@@ -2351,6 +2368,15 @@ pub(super) fn desktop_loop(
                     system_appearance_dirty |= timer_tick.system_appearance_changed;
                     for action in timer_tick.timer_actions {
                         media_client.send_timer_action(action);
+                    }
+                    if let Some(next_label) = timer_tick.task_label_to_save {
+                        let patch = preferences::TimerQuickPatch {
+                            task_label: Some(next_label),
+                            ..Default::default()
+                        };
+                        live_preferences =
+                            Arc::new(live_preferences.with_timer_quick_patch(&patch));
+                        media_client.save_timer_quick_patch(patch);
                     }
                     if let Some(placement) = timer_tick.placement_to_save {
                         media_client.save_desktop_card_placement(placement);
@@ -3627,7 +3653,7 @@ pub(super) fn desktop_loop(
                 cover.as_ref(),
                 None,
             );
-            wave3.tick_track_toast(
+            if let Some(toast_action) = wave3.tick_track_toast(
                 &mut gpu,
                 song.as_ref(),
                 cover.as_ref(),
@@ -3635,7 +3661,33 @@ pub(super) fn desktop_loop(
                 toast_skin,
                 overlay_opacity,
                 fonts,
-            );
+            ) && let Some(media_client) = &media
+            {
+                use crate::native::overlays::timer_toast::TimerToastAction;
+                match toast_action {
+                    TimerToastAction::RestartRound => {
+                        let next_action =
+                            if matches!(timer_snapshot.mode, af_contract::timer::Mode::Pomodoro(_))
+                                && timer_snapshot.state == af_contract::timer::State::Completed
+                            {
+                                af_contract::timer::Action::Resume
+                            } else {
+                                af_contract::timer::Action::Start {
+                                    mode: timer_snapshot.mode,
+                                }
+                            };
+                        media_client.send_timer_action(next_action);
+                    }
+                    TimerToastAction::AddFiveMinutes => {
+                        media_client.send_timer_action(af_contract::timer::Action::Start {
+                            mode: af_contract::timer::Mode::Countdown {
+                                duration_ms: 5 * 60 * 1_000,
+                            },
+                        });
+                    }
+                    TimerToastAction::Dismiss => {}
+                }
+            }
         }
         system_appearance_dirty |=
             overlays.take_system_appearance_changed() || wave3.take_system_appearance_changed();

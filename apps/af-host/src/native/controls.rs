@@ -276,8 +276,9 @@ impl FrameOptions {
             skin,
         );
         let (timer_pref_dip, timer_min_dip) =
-            af_widgets::TaskbarTimerView::preferred_width_dip_for_tier(
+            af_widgets::TaskbarTimerView::preferred_width_dip_for_style(
                 prefs.timer.size_tier,
+                prefs.timer.visual_style,
                 5,
                 skin,
             );

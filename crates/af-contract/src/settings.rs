@@ -124,6 +124,23 @@ pub enum TimerSizeTier {
     Standard,
 }
 
+/// 任务栏计时器岛视觉样式。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerVisualStyle {
+    /// 极简线：精修版 + 细腻平滑底部进度条。
+    #[default]
+    MinimalLine,
+    /// 微圆环：左侧图标位高精度矢量圆环进度弧 + 状态色内核。
+    MiniRing,
+    /// 胶囊充能：克制的强调色半透明柔光从左向右漫过胶囊底。
+    CapsuleFill,
+}
+
+impl TimerVisualStyle {
+    pub const ALL: [Self; 3] = [Self::MinimalLine, Self::MiniRing, Self::CapsuleFill];
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MetricsSettings {
@@ -162,12 +179,18 @@ pub struct TimerSettings {
     pub show_desktop_card: bool,
     #[serde(default)]
     pub size_tier: TimerSizeTier,
+    #[serde(default)]
+    pub visual_style: TimerVisualStyle,
     pub focus_minutes: u16,
     pub short_break_minutes: u16,
     pub long_break_minutes: u16,
     pub long_break_every: u8,
     pub auto_advance: bool,
     pub notify_on_complete: bool,
+    #[serde(default = "default_true")]
+    pub sound_on_complete: bool,
+    #[serde(default)]
+    pub task_label: String,
     #[serde(default)]
     pub accent_override: PluginAccentOverride,
     #[serde(default)]
@@ -181,12 +204,15 @@ impl Default for TimerSettings {
             show_in_taskbar: true,
             show_desktop_card: true,
             size_tier: TimerSizeTier::Standard,
+            visual_style: TimerVisualStyle::MinimalLine,
             focus_minutes: 25,
             short_break_minutes: 5,
             long_break_minutes: 15,
             long_break_every: 4,
             auto_advance: false,
             notify_on_complete: true,
+            sound_on_complete: true,
+            task_label: String::new(),
             accent_override: PluginAccentOverride::FollowGlobal,
             surface_override: PluginSurfaceOverride::FollowGlobal,
         }
@@ -1722,6 +1748,10 @@ impl Settings {
         }
         if !(1..=12).contains(&self.timer.long_break_every) {
             return Err("Invalid timer long break interval");
+        }
+        normalize_optional_text(&mut self.timer.task_label)?;
+        if self.timer.task_label.chars().count() > 64 {
+            return Err("Invalid timer task label");
         }
         self.timer.accent_override.normalize()?;
         Ok(())

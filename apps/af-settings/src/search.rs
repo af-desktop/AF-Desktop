@@ -674,7 +674,7 @@ pub(crate) const SEARCH_INDEX: &[SearchEntry] = &[
         group: None,
         title: "任务栏计时模块与桌面计时器卡片",
         section_path: "计时器",
-        keywords: "jsq rwl zmkp timer taskbar desktop card 任务栏 桌面 卡片 计时器",
+        keywords: "jsq rwl zmkp timer taskbar desktop card style ring capsule 极简线 微圆环 胶囊充能 任务栏 桌面 卡片 计时器",
         inline_toggle: None,
     },
     SearchEntry {

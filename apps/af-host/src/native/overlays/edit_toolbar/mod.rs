@@ -11,6 +11,7 @@ mod media_bar_tabs;
 mod media_bar_tabs_ext;
 mod metrics;
 mod shell;
+mod shell_actions;
 mod timer;
 
 use af_components::Layout as ComponentLayout;
@@ -22,6 +23,7 @@ use af_contract::settings::{
     MetricsVisualStyle, NotificationSettings, PluginAccentOverride, PluginSurfaceOverride,
     QuickControlButton, SpectrumColorMode, SpectrumSourceMode, SpectrumStyle, SurfaceMode,
     TaskbarPlacementMode, TextAlignMode, TextLayoutMode, TimerSettings, TimerSizeTier,
+    TimerVisualStyle,
 };
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::Skin;
@@ -175,11 +177,13 @@ pub(in crate::native) enum EditToolbarHit {
     MetricsSurfaceOverride(PluginSurfaceOverride),
     // 计时器
     TimerSizeTier(TimerSizeTier),
+    TimerVisualStyle(TimerVisualStyle),
     TimerFocusMinutes,
     TimerShortBreakMinutes,
     TimerLongBreakMinutes,
     TimerAutoAdvance,
     TimerNotifyOnComplete,
+    TimerSoundOnComplete,
     TimerShowDesktopCard,
     TimerAccentMode(PluginAccentMode),
     TimerAccentSwatch(u8),
@@ -262,11 +266,13 @@ pub(in crate::native) enum EditToolbarAction {
     SetMetricsSurfaceOverride(PluginSurfaceOverride),
     // 计时器
     SetTimerSizeTier(TimerSizeTier),
+    SetTimerVisualStyle(TimerVisualStyle),
     SetTimerFocusMinutes(u16),
     SetTimerShortBreakMinutes(u16),
     SetTimerLongBreakMinutes(u16),
     ToggleTimerAutoAdvance,
     ToggleTimerNotifyOnComplete,
+    ToggleTimerSoundOnComplete,
     ToggleTimerShowDesktopCard,
     SetTimerAccentMode(PluginAccentMode),
     SetTimerAccentHex(&'static str),
@@ -356,11 +362,13 @@ pub(in crate::native) struct EditToolbarState {
     pub metrics_surface_override: PluginSurfaceOverride,
     // 计时器
     pub timer_size_tier: TimerSizeTier,
+    pub timer_visual_style: TimerVisualStyle,
     pub timer_focus_minutes: u16,
     pub timer_short_break_minutes: u16,
     pub timer_long_break_minutes: u16,
     pub timer_auto_advance: bool,
     pub timer_notify_on_complete: bool,
+    pub timer_sound_on_complete: bool,
     pub timer_show_desktop_card: bool,
     pub timer_accent: PluginAccentOverride,
     pub timer_surface_override: PluginSurfaceOverride,
@@ -490,11 +498,13 @@ impl EditToolbarState {
             metrics_accent: PluginAccentOverride::FollowGlobal,
             metrics_surface_override: PluginSurfaceOverride::FollowGlobal,
             timer_size_tier: TimerSizeTier::Standard,
+            timer_visual_style: TimerVisualStyle::MinimalLine,
             timer_focus_minutes: 25,
             timer_short_break_minutes: 5,
             timer_long_break_minutes: 15,
             timer_auto_advance: false,
             timer_notify_on_complete: true,
+            timer_sound_on_complete: true,
             timer_show_desktop_card: true,
             timer_accent: PluginAccentOverride::FollowGlobal,
             timer_surface_override: PluginSurfaceOverride::FollowGlobal,
@@ -595,11 +605,13 @@ impl EditToolbarState {
 
     pub(in crate::native) fn with_timer(mut self, t: &TimerSettings) -> Self {
         self.timer_size_tier = t.size_tier;
+        self.timer_visual_style = t.visual_style;
         self.timer_focus_minutes = t.focus_minutes;
         self.timer_short_break_minutes = t.short_break_minutes;
         self.timer_long_break_minutes = t.long_break_minutes;
         self.timer_auto_advance = t.auto_advance;
         self.timer_notify_on_complete = t.notify_on_complete;
+        self.timer_sound_on_complete = t.sound_on_complete;
         self.timer_show_desktop_card = t.show_desktop_card;
         self.timer_accent.clone_from(&t.accent_override);
         self.timer_surface_override = t.surface_override;
@@ -1008,10 +1020,10 @@ mod tests {
         let (timer_rect, timer_scene) =
             build_edit_toolbar_scene([0.0, 0.0], &timer_state, None, None, &skin, &mut fonts);
         assert!((timer_rect.w - EDIT_CARD_WIDTH_DIP).abs() <= 1.0);
-        // 2(S/M) + 3(sliders) + 3(chips) + 3(surface) + 4(accent modes) + 8(swatches) + 3(dock actions)
+        // 2(S/M) + 3(visual styles) + 3(sliders) + 4(chips) + 3(surface) + 4(accent modes) + 8(swatches) + 3(dock actions)
         assert_eq!(
             timer_scene.hit_map().entries().len(),
-            2 + 3 + 3 + 3 + 4 + af_skin::ACCENT_SWATCH_HEXES.len() + 3
+            2 + 3 + 3 + 4 + 3 + 4 + af_skin::ACCENT_SWATCH_HEXES.len() + 3
         );
         assert_no_hit_overlap(timer_scene.hit_map().entries());
 

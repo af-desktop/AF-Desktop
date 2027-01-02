@@ -996,6 +996,9 @@ fn timer_settings_defaults_validate_preference_changes_and_reset() {
     assert_eq!(defaults.timer.long_break_every, 4);
     assert!(!defaults.timer.auto_advance);
     assert!(defaults.timer.notify_on_complete);
+    assert!(defaults.timer.sound_on_complete);
+    assert_eq!(defaults.timer.visual_style, TimerVisualStyle::MinimalLine);
+    assert!(defaults.timer.task_label.is_empty());
     defaults.timer.pomodoro_config().validate().unwrap();
 
     let legacy: Settings = serde_json::from_str("{}").unwrap();
@@ -1003,13 +1006,17 @@ fn timer_settings_defaults_validate_preference_changes_and_reset() {
 
     let mut custom = defaults.clone();
     custom.timer.enabled = true;
+    custom.timer.visual_style = TimerVisualStyle::CapsuleFill;
     custom.timer.focus_minutes = 50;
     custom.timer.short_break_minutes = 10;
     custom.timer.long_break_minutes = 20;
     custom.timer.long_break_every = 3;
     custom.timer.auto_advance = true;
     custom.timer.notify_on_complete = false;
+    custom.timer.sound_on_complete = false;
+    custom.timer.task_label = " 会议 ".into();
     custom.normalize().unwrap();
+    assert_eq!(custom.timer.task_label, "会议");
 
     let diff = PreferenceChanges::between(&defaults, &custom).expect("timer diff");
     assert_eq!(diff.timer.as_ref(), Some(&custom.timer));
@@ -1047,6 +1054,10 @@ fn timer_settings_defaults_validate_preference_changes_and_reset() {
         },
         TimerSettings {
             long_break_every: 13,
+            ..Default::default()
+        },
+        TimerSettings {
+            task_label: "a".repeat(65),
             ..Default::default()
         },
     ] {

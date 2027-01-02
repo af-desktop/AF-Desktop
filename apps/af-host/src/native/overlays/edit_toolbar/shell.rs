@@ -3,9 +3,9 @@
 use std::time::{Duration, Instant};
 
 use af_render::{DpiScale, FontSystem, Frame, Rect as DipRect};
-use af_skin::{ACCENT_SWATCH_HEXES, FontWeight, LYRIC_HIGHLIGHT_SWATCH_HEXES, Skin, TextSize};
+use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{
-    CompactSlider, CyclePart, HitEvent, HitMap, LayoutBounds, LayoutScene, PointerInput,
+    CompactSlider, HitEvent, HitMap, LayoutBounds, LayoutScene, PointerInput,
     TOOLBAR_CONTROL_HEIGHT_DIP, ValuePulse, WheelAccumulator, div, text,
 };
 use windows::{
@@ -18,7 +18,9 @@ use super::{
     EditToolbarState, ToolbarPulses, build_edit_toolbar_scene_with_pulses,
     media_bar::{clamp_slider, slider_action, slider_spec, slider_value},
     media_bar_tabs_ext::{apply_preview, cycle_step_action},
+    shell_actions::click_action,
 };
+use crate::native::overlays::panel_spring::{PanelHeightSpring, anchored_height_rect};
 use crate::native::overlays::surface::{
     AnchorAlign, OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions,
     PopupAnchor, PopupMotion, PopupPlacement, PresentOutcome, TaskbarEdge, compute_popup_rect,
@@ -29,78 +31,6 @@ use crate::native::overlays::surface::{
 const TOOLBAR_EDGE_GAP_DIP: f32 = 6.0;
 const TOOLBAR_VIEWPORT_MARGIN_DIP: f32 = 8.0;
 const HUD_MIN_EXTRA_HEIGHT_DIP: f32 = 4.0;
-
-fn click_action(st: &EditToolbarState, hit: EditToolbarHit) -> Option<EditToolbarAction> {
-    use EditToolbarAction as A;
-    use EditToolbarHit as H;
-    Some(match hit {
-        H::Placement(v) => A::SetPlacement(v),
-        H::AutoWidth => A::ToggleAutoWidth,
-        H::TextLayout(v) => A::SetTextLayout(v),
-        H::TextAlign(v) => A::SetTextAlign(v),
-        H::MarqueeEnabled => A::ToggleMarqueeEnabled,
-        H::CoverProgress(v) => A::SetCoverProgress(v),
-        H::CoverCompact => A::ToggleCoverCompact,
-        H::Toggle(v) => A::ToggleUnit(v),
-        H::NoMediaToggle(v) => A::ToggleNoMediaUnit(v),
-        H::ThemePreset(p) => A::SetTheme(p.theme_id()),
-        H::SurfaceMode(v) => A::SetSurfaceMode(v),
-        H::FrostTint(v) => A::SetFrostTint(v),
-        H::BlurredCoverStyle(v) => A::SetBlurredCoverStyle(v),
-        H::TaskbarBorder => A::ToggleTaskbarBorder,
-        H::BottomProgressBar => A::ToggleBottomProgressBar,
-        H::MediaBarAccentMode(m) => A::SetMediaBarAccentMode(m),
-        H::AccentSwatch(i) => A::SetMediaBarAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
-        H::IconPack(p) => A::SetIconPack(p.pack_id()),
-        H::LyricsLines(v) => A::SetLyricsLines(v),
-        H::LyricsWordByWord => A::ToggleLyricsWordByWord,
-        H::LyricsTranslation => A::ToggleLyricsTranslation,
-        H::LyricsRomanization => A::ToggleLyricsRomanization,
-        H::LyricsSimplified => A::ToggleLyricsSimplified,
-        H::LyricsAutoColor => A::ToggleLyricsAutoColor,
-        H::LyricsHighlightSwatch(i) => {
-            A::SetLyricsCustomHighlightHex(LYRIC_HIGHLIGHT_SWATCH_HEXES.get(i as usize)?)
-        }
-        H::LyricsGranularity(v) => A::SetLyricsGranularity(v),
-        H::LyricsFill(v) => A::SetLyricsFill(v),
-        H::LyricsMotion(v) => A::SetLyricsMotion(v),
-        H::LyricsWordGlow => A::ToggleLyricsWordGlow,
-        H::LyricsUnsungDefocus => A::ToggleLyricsUnsungDefocus,
-        H::SpectrumColorMode(v) => A::SetSpectrumColorMode(v),
-        H::SpectrumSourceMode(v) => A::SetSpectrumSourceMode(v),
-        H::SpectrumIgnoreMute => A::ToggleSpectrumIgnoreEndpointMute,
-        H::HoverMode(v) => A::SetHoverControlsMode(v),
-        H::CoverHover(v) => A::SetCoverHoverMode(v),
-        H::TooltipEnabled => A::ToggleTooltipEnabled,
-        H::TrackToastEnabled => A::ToggleTrackToastEnabled,
-        H::QuickControl(v) => A::ToggleQuickControlButton(v),
-        H::MetricKind(v) => A::ToggleMetricKind(v),
-        H::MetricsMode(v) => A::SetMetricsMode(v),
-        H::MetricsAccentMode(m) => A::SetMetricsAccentMode(m),
-        H::MetricsAccentSwatch(i) => A::SetMetricsAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
-        H::MetricsSurfaceOverride(ov) => A::SetMetricsSurfaceOverride(ov),
-        H::TimerSizeTier(t) => A::SetTimerSizeTier(t),
-        H::TimerAutoAdvance => A::ToggleTimerAutoAdvance,
-        H::TimerNotifyOnComplete => A::ToggleTimerNotifyOnComplete,
-        H::TimerShowDesktopCard => A::ToggleTimerShowDesktopCard,
-        H::TimerAccentMode(m) => A::SetTimerAccentMode(m),
-        H::TimerAccentSwatch(i) => A::SetTimerAccentHex(ACCENT_SWATCH_HEXES.get(i as usize)?),
-        H::TimerSurfaceOverride(ov) => A::SetTimerSurfaceOverride(ov),
-        H::ResetDefault => A::ResetDefault,
-        H::MoreSettings => A::OpenMoreSettings,
-        H::Done => A::Done,
-        c if c.is_cycle() => cycle_step_action(
-            st,
-            c,
-            if c.cycle_part() == Some(CyclePart::Prev) {
-                -1
-            } else {
-                1
-            },
-        )?,
-        _ => return None,
-    })
-}
 
 pub(super) fn build_drag_hud_scene(
     origin: [f32; 2],
@@ -186,6 +116,8 @@ pub(in crate::native) fn draw_edit_toolbar_into<'a>(
 pub(in crate::native) struct EditToolbarOverlay {
     window: OverlayWindow,
     motion: PopupMotion,
+    height_spring: PanelHeightSpring,
+    last_rendered_group: Option<EditToolbarGroup>,
     last_target: EditTarget,
     active_group: Option<EditToolbarGroup>,
     modules_scope: EditModulesScope,
@@ -223,6 +155,8 @@ impl EditToolbarOverlay {
         Self {
             window: OverlayWindow::new(),
             motion: PopupMotion::new(popup_motion_policy()),
+            height_spring: PanelHeightSpring::new(popup_motion_policy()),
+            last_rendered_group: Some(EditToolbarGroup::Appearance),
             last_target: EditTarget::MediaBar,
             active_group: Some(EditToolbarGroup::Appearance),
             modules_scope: EditModulesScope::HasMedia,
@@ -264,6 +198,8 @@ impl EditToolbarOverlay {
 
     fn reset_hidden_state(&mut self) {
         self.motion.reset_hidden();
+        self.height_spring.reset();
+        self.last_rendered_group = Some(EditToolbarGroup::Appearance);
         self.active_group = Some(EditToolbarGroup::Appearance);
         self.modules_scope = EditModulesScope::HasMedia;
         self.base_rect = RECT::default();
@@ -280,6 +216,7 @@ impl EditToolbarOverlay {
         self.present_retry_after.is_none_or(|until| now >= until)
             && (self.dirty
                 || self.motion.is_animating()
+                || self.height_spring.is_animating()
                 || self.pulses.is_active(now)
                 || self.pulse_was_active)
             && (self.window.is_visible() || self.window.hwnd().is_some())
@@ -669,6 +606,8 @@ impl EditToolbarOverlay {
         if self.last_target != state.target {
             self.last_target = state.target;
             self.active_group = Some(EditToolbarGroup::Appearance);
+            self.last_rendered_group = Some(EditToolbarGroup::Appearance);
+            self.height_spring.reset();
             self.reset_interaction();
             self.dirty = true;
         }
@@ -681,7 +620,9 @@ impl EditToolbarOverlay {
         if self.present_retry_after.is_some_and(|until| now < until) {
             return;
         }
-        self.motion.set_policy(popup_motion_policy());
+        let policy = popup_motion_policy();
+        self.motion.set_policy(policy);
+        self.height_spring.set_policy(policy);
         let opts = OverlayWindowOptions {
             activatable: false,
             click_through: false,
@@ -692,8 +633,9 @@ impl EditToolbarOverlay {
         }
         if self.motion.is_hidden() || self.motion.is_closing() {
             self.motion.open_at(now);
+            self.height_spring.reset();
         }
-        let (motion_opacity, animating) = self.motion.step(now);
+        let (motion_opacity, mut animating) = self.motion.step(now);
         let pulse_animating = self.pulses.prune(now);
         let dpi_scale = DpiScale::from_dpi(dpi);
         let effective_dpi = dpi_scale.dpi();
@@ -702,7 +644,9 @@ impl EditToolbarOverlay {
             .window
             .sync_backdrop(&skin.surface_card, skin.is_dark, true);
         let backdrop_changed = next_backdrop != prev_backdrop;
-        let motion_changed = animating || (self.last_motion_opacity - motion_opacity).abs() > 1e-4;
+        let motion_changed = animating
+            || self.height_spring.is_animating()
+            || (self.last_motion_opacity - motion_opacity).abs() > 1e-4;
         let needs_redraw = self.dirty
             || !self.window.is_visible()
             || backdrop_changed
@@ -730,6 +674,11 @@ impl EditToolbarOverlay {
             skin,
             fonts,
         );
+        let group_switched = self.last_rendered_group != state.active_group;
+        self.last_rendered_group = state.active_group;
+        self.height_spring.retarget(rect.h, group_switched, now);
+        let (anim_h_dip, content_fade, height_animating) = self.height_spring.step(now);
+        animating |= height_animating;
         let align = match edge {
             TaskbarEdge::Bottom | TaskbarEdge::Top => AnchorAlign::Center,
             TaskbarEdge::Left | TaskbarEdge::Right => AnchorAlign::Cursor,
@@ -748,25 +697,61 @@ impl EditToolbarOverlay {
             effective_dpi,
             rect,
         );
+        let anchor_bottom = state.dock_edge == super::DockEdge::Bottom;
+        let (draw_rect, draw_scene, base_hits_opt, target_base_rect) = if height_animating {
+            let clamped_h_dip = anim_h_dip.max(1.0);
+            let scene_origin_y = if anchor_bottom {
+                clamped_h_dip - rect.h
+            } else {
+                0.0
+            };
+            let (_, shifted_scene) = build_edit_toolbar_scene_with_pulses(
+                [0.0, scene_origin_y],
+                &state,
+                self.hovered,
+                self.pressed,
+                pulse_view,
+                skin,
+                fonts,
+            );
+            let anim_base = anchored_height_rect(
+                popup_rect,
+                dpi_scale.dip_to_px_size(clamped_h_dip),
+                anchor_bottom,
+                work_area,
+            );
+            (
+                DipRect::new(0.0, 0.0, rect.w, clamped_h_dip),
+                shifted_scene,
+                Some(scene.into_hit_map()),
+                anim_base,
+            )
+        } else {
+            (rect, scene, None, popup_rect)
+        };
         let offset_px = self
             .motion
             .slide_offset_px(self.motion.current_slide_dip(), dpi_scale.factor());
-        let (dx, dy) =
-            slide_offset_for_placement(Some(placement), popup_rect, trigger_rect.top, offset_px);
+        let (dx, dy) = slide_offset_for_placement(
+            Some(placement),
+            target_base_rect,
+            trigger_rect.top,
+            offset_px,
+        );
         if self.present_scene(
             gpu,
-            rect,
-            &scene,
-            offset_rect(popup_rect, dx, dy),
+            draw_rect,
+            &draw_scene,
+            offset_rect(target_base_rect, dx, dy),
             dpi_scale,
             skin,
             overlay_opacity,
-            motion_opacity,
+            (motion_opacity * content_fade).clamp(0.0, 1.0),
             true,
             fonts,
             now,
         ) {
-            self.hits = scene.into_hit_map();
+            self.hits = base_hits_opt.unwrap_or_else(|| draw_scene.into_hit_map());
             self.base_rect = popup_rect;
             self.pulse_was_active = pulse_animating;
             self.dirty = animating || pulse_animating;

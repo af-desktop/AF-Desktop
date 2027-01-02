@@ -1634,12 +1634,14 @@ fn export_track_toast_sheet(
         artist: "林澈 · 午夜漫游".into(),
         source_label: "网易云音乐".into(),
         icon_override: None,
+        timer_actions: None,
     };
     let content_b = TrackToastContent {
         title: "Starlight Reverie (Live)".into(),
         artist: "Aoi & The Horizon".into(),
         source_label: "Apple Music".into(),
         icon_override: None,
+        timer_actions: None,
     };
 
     let sheet_w = layout.width_dip * 2.0 + 76.0;

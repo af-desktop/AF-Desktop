@@ -37,6 +37,9 @@ use super::surface::{
     OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions, PresentOutcome,
     draw_overlay_surface, draw_with_popup_opacity,
 };
+use super::timer_toast::{
+    self, TIMER_TOAST_ACTIONS_GAP_DIP, TIMER_TOAST_ACTIONS_H_DIP, TimerToastAction, TimerToastMeta,
+};
 use crate::native::{
     media::{DecodedCover, Song},
     win32::animations_enabled,
@@ -98,6 +101,7 @@ pub(in crate::native) struct TrackToastContent {
     pub artist: String,
     pub source_label: String,
     pub icon_override: Option<af_skin::IconId>,
+    pub timer_actions: Option<TimerToastMeta>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +112,7 @@ pub(in crate::native) struct TrackToastLayout {
     pub badge_rect: DipRect,
     pub title_rect: DipRect,
     pub artist_rect: DipRect,
+    pub actions_rect: Option<DipRect>,
 }
 
 impl TrackToastLayout {
@@ -123,17 +128,30 @@ impl TrackToastLayout {
         skin: &Skin,
         cover_size: Option<[u32; 2]>,
     ) -> Self {
+        Self::compute_for_skin_with_options(skin, cover_size, false)
+    }
+
+    pub(in crate::native) fn compute_for_skin_with_options(
+        skin: &Skin,
+        cover_size: Option<[u32; 2]>,
+        with_timer_actions: bool,
+    ) -> Self {
         let badge_h = (skin.typography.popover_caption_dip * 1.4).ceil().max(16.0);
         let title_h = (skin.typography.popover_title_dip * 1.42).ceil().max(20.0);
         let artist_h = (skin.typography.popover_caption_dip * 1.4).ceil().max(16.0);
         let row_gap = skin.spacing.xxs_dip.max(2.0);
         let pad = skin.spacing.sm_dip.max(10.0);
         let text_total_h = badge_h + row_gap + title_h + row_gap * 0.5 + artist_h;
-        let height_dip = (pad * 2.0 + text_total_h).max(TOAST_HEIGHT_DIP).ceil();
+        let base_h = (pad * 2.0 + text_total_h).max(TOAST_HEIGHT_DIP).ceil();
+        let height_dip = if with_timer_actions {
+            base_h + TIMER_TOAST_ACTIONS_GAP_DIP + TIMER_TOAST_ACTIONS_H_DIP
+        } else {
+            base_h
+        };
         let scale = (skin.typography.popover_title_dip / 14.0).clamp(0.9, 1.35);
         let width_dip = (TOAST_WIDTH_DIP * scale).max(TOAST_WIDTH_DIP).round();
         let gap = skin.spacing.md_dip.max(12.0);
-        let cover_max_h = (height_dip - pad * 2.0).max(48.0);
+        let cover_max_h = (base_h - pad * 2.0).max(48.0);
         let cover_max_w =
             (cover_max_h * 1.45).min((width_dip - pad * 2.0 - gap - 132.0).max(cover_max_h));
         let [cover_w, cover_h] = af_widgets::adaptive_cover_size(
@@ -142,13 +160,21 @@ impl TrackToastLayout {
             cover_max_h,
             af_widgets::CoverAdaptivePolicy::TrackToast,
         );
-        let cover_y = ((height_dip - cover_h) * 0.5).floor().max(pad);
+        let cover_y = ((base_h - cover_h) * 0.5).floor().max(pad);
         let text_x = pad + cover_w + gap;
         let text_w = (width_dip - text_x - pad).max(60.0);
-        let text_y = ((height_dip - text_total_h) * 0.5).floor().max(pad);
+        let text_y = ((base_h - text_total_h) * 0.5).floor().max(pad);
         let badge_y = text_y;
         let title_y = badge_y + badge_h + row_gap;
         let artist_y = title_y + title_h + row_gap * 0.5;
+        let actions_rect = with_timer_actions.then(|| {
+            DipRect::new(
+                pad,
+                base_h - pad * 0.25 + TIMER_TOAST_ACTIONS_GAP_DIP * 0.5,
+                (width_dip - pad * 2.0).max(60.0),
+                TIMER_TOAST_ACTIONS_H_DIP,
+            )
+        });
         Self {
             width_dip,
             height_dip,
@@ -156,6 +182,7 @@ impl TrackToastLayout {
             badge_rect: DipRect::new(text_x, badge_y, text_w, badge_h),
             title_rect: DipRect::new(text_x, title_y, text_w, title_h),
             artist_rect: DipRect::new(text_x, artist_y, text_w, artist_h),
+            actions_rect,
         }
     }
 }
@@ -174,7 +201,7 @@ pub(in crate::native) fn draw_track_toast_into<'a>(
     backdrop_active: bool,
     overlay_opacity: f32,
 ) {
-    draw_track_toast_into_with_opacity(
+    draw_track_toast_into_with_opacity_and_actions(
         frame,
         origin_dip,
         layout,
@@ -182,6 +209,8 @@ pub(in crate::native) fn draw_track_toast_into<'a>(
         cover,
         placeholder_icon,
         hovered,
+        None,
+        None,
         skin,
         backdrop_active,
         overlay_opacity,
@@ -189,9 +218,8 @@ pub(in crate::native) fn draw_track_toast_into<'a>(
     );
 }
 
-/// 纯绘制函数（带整体 `opacity: 0..=1`）：直接缩放各图元与文字 alpha，零额外离屏 `Layer` 分配。
 #[allow(clippy::too_many_arguments)]
-pub(in crate::native) fn draw_track_toast_into_with_opacity<'a>(
+pub(in crate::native) fn draw_track_toast_into_with_opacity_and_actions<'a>(
     frame: &mut Frame<'a>,
     origin_dip: [f32; 2],
     layout: &TrackToastLayout,
@@ -199,6 +227,8 @@ pub(in crate::native) fn draw_track_toast_into_with_opacity<'a>(
     cover: Option<&'a Image>,
     placeholder_icon: Option<&'a Image>,
     hovered: bool,
+    hovered_action: Option<TimerToastAction>,
+    pressed_action: Option<TimerToastAction>,
     skin: &'a Skin,
     backdrop_active: bool,
     overlay_opacity: f32,
@@ -336,6 +366,20 @@ pub(in crate::native) fn draw_track_toast_into_with_opacity<'a>(
         family,
         align: TextAlign::Left,
     });
+
+    // 计时到期横幅快捷按钮（再来一轮 / +5 分钟 / 关闭）
+    if content.timer_actions.is_some()
+        && let Some(actions_r) = layout.actions_rect
+    {
+        timer_toast::draw_actions(
+            frame,
+            shift(actions_r),
+            hovered_action,
+            pressed_action,
+            skin,
+            alpha,
+        );
+    }
 }
 
 /// 纯函数：按 6 锚点计算通知在目标显示器工作区内的屏幕像素矩形（含弹簧滑动偏移 `slide_progress: 0..=1`）。
@@ -551,6 +595,7 @@ impl TrackToastGate {
             artist: artist.to_owned(),
             source_label: friendly_source_name(source_id),
             icon_override: None,
+            timer_actions: None,
         };
         self.pending = Some((id, content, now + TRACK_DEBOUNCE));
         true
@@ -787,6 +832,8 @@ pub(super) struct TrackToastOverlay {
     last_opacity: f32,
     last_anchor: Anchor,
     last_hovered: bool,
+    hovered_action: Option<TimerToastAction>,
+    pressed_action: Option<TimerToastAction>,
     animating: bool,
     dirty: bool,
     present_retry_after: Option<Instant>,
@@ -811,6 +858,8 @@ impl TrackToastOverlay {
             last_opacity: 0.0,
             last_anchor: Anchor::TopCenter,
             last_hovered: false,
+            hovered_action: None,
+            pressed_action: None,
             animating: false,
             dirty: false,
             present_retry_after: None,
@@ -829,6 +878,8 @@ impl TrackToastOverlay {
         self.dirty = false;
         self.present_retry_after = None;
         self.last_hovered = false;
+        self.hovered_action = None;
+        self.pressed_action = None;
         self.window.destroy();
     }
 
@@ -853,6 +904,8 @@ impl TrackToastOverlay {
         self.dirty = false;
         self.present_retry_after = None;
         self.last_hovered = false;
+        self.hovered_action = None;
+        self.pressed_action = None;
     }
 
     pub(super) fn push_custom_toast(&mut self, content: TrackToastContent, now: Instant) {
@@ -902,8 +955,9 @@ impl TrackToastOverlay {
         skin: &Skin,
         overlay_opacity: f32,
         fonts: &mut FontSystem,
-    ) {
+    ) -> Option<TimerToastAction> {
         let now = Instant::now();
+        let mut clicked_action = None;
         if self.window.is_alive() {
             let mut events = std::mem::take(&mut self.event_buf);
             self.window.drain_events(&mut events);
@@ -920,6 +974,45 @@ impl TrackToastOverlay {
                     OverlayInputEvent::Paint | OverlayInputEvent::DpiChanged(_) => {
                         self.dirty = true;
                     }
+                    OverlayInputEvent::PointerMove(pt) => {
+                        let next_hov = self
+                            .layout
+                            .actions_rect
+                            .and_then(|r| timer_toast::hit_action(r, pt));
+                        if next_hov != self.hovered_action {
+                            self.hovered_action = next_hov;
+                            self.dirty = true;
+                        }
+                    }
+                    OverlayInputEvent::PointerLeave => {
+                        if self.hovered_action.take().is_some()
+                            || self.pressed_action.take().is_some()
+                        {
+                            self.dirty = true;
+                        }
+                    }
+                    OverlayInputEvent::MouseDown(pt) => {
+                        self.pressed_action = self
+                            .layout
+                            .actions_rect
+                            .and_then(|r| timer_toast::hit_action(r, pt));
+                        if self.pressed_action.is_some() {
+                            self.dirty = true;
+                        }
+                    }
+                    OverlayInputEvent::MouseUp(pt) => {
+                        if let Some(pressed) = self.pressed_action.take() {
+                            if self
+                                .layout
+                                .actions_rect
+                                .and_then(|r| timer_toast::hit_action(r, pt))
+                                == Some(pressed)
+                            {
+                                clicked_action = Some(pressed);
+                            }
+                            self.dirty = true;
+                        }
+                    }
                     OverlayInputEvent::Destroyed => {
                         destroyed = true;
                     }
@@ -931,6 +1024,13 @@ impl TrackToastOverlay {
                 self.gate.finish_exit();
                 self.hide_window();
             }
+        }
+        if clicked_action.is_some() {
+            self.gate.exiting = true;
+            self.gate.last_tick = None;
+            self.hovered_action = None;
+            self.pressed_action = None;
+            self.dirty = true;
         }
         if self
             .last_policy_check
@@ -964,7 +1064,7 @@ impl TrackToastOverlay {
             }
             self.motion.reset();
             self.motion_clock.reset();
-            return;
+            return clicked_action;
         }
 
         let (mon_rect, work_area, dpi) = resolve_toast_monitor(settings.fixed_display.as_deref());
@@ -985,7 +1085,13 @@ impl TrackToastOverlay {
 
         let skin_changed = self.last_skin.as_ref() != Some(skin);
         let cover_size = cover.map(|c| c.size);
-        let next_layout = TrackToastLayout::compute_for_skin_with_cover(skin, cover_size);
+        let with_timer_actions = self
+            .gate
+            .active_content
+            .as_ref()
+            .is_some_and(|c| c.timer_actions.is_some());
+        let next_layout =
+            TrackToastLayout::compute_for_skin_with_options(skin, cover_size, with_timer_actions);
         if skin_changed || self.layout != next_layout {
             self.layout = next_layout;
         }
@@ -1001,26 +1107,28 @@ impl TrackToastOverlay {
             self.hide_window();
             self.motion.reset();
             self.motion_clock.reset();
-            return;
+            return clicked_action;
         }
 
         let Some(content) = self.gate.active_content.clone() else {
             self.hide_window();
             self.motion.reset();
-            return;
+            return clicked_action;
         };
 
+        let interactive_toast = content.timer_actions.is_some() && !self.gate.exiting;
         let options = OverlayWindowOptions {
             activatable: false,
-            click_through: true,
+            click_through: !interactive_toast,
             topmost: true,
         };
         if !self
             .window
             .ensure_ready(gpu, options, w!("AFD Track Notification"))
         {
-            return;
+            return clicked_action;
         }
+        self.window.set_click_through(!interactive_toast);
 
         let scale = DpiScale::from_dpi(dpi);
         let w_px = scale.dip_to_px_size(self.layout.width_dip);
@@ -1099,7 +1207,7 @@ impl TrackToastOverlay {
             };
             let cover_img = self.cover_cache.as_ref().map(|c| &c.image);
             let mut frame = Frame::new(scale.dpi(), Duration::ZERO);
-            draw_track_toast_into_with_opacity(
+            draw_track_toast_into_with_opacity_and_actions(
                 &mut frame,
                 [0.0, 0.0],
                 &self.layout,
@@ -1107,6 +1215,8 @@ impl TrackToastOverlay {
                 cover_img,
                 placeholder_icon.as_ref(),
                 hovered,
+                self.hovered_action,
+                self.pressed_action,
                 skin,
                 backdrop_active,
                 overlay_opacity,
@@ -1126,6 +1236,7 @@ impl TrackToastOverlay {
                 }
             }
         }
+        clicked_action
     }
 
     fn sync_cover(&mut self, gpu: &mut OverlayGpuShared, cover: Option<&DecodedCover>) -> bool {

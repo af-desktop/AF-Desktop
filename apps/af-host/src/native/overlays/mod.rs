@@ -6,7 +6,9 @@ pub(super) mod compact_audio;
 pub(super) mod edit_toolbar;
 pub(super) mod export;
 pub(super) mod menu_popup;
+pub(super) mod panel_spring;
 pub(super) mod surface;
+pub(super) mod timer_toast;
 pub(super) mod track_toast;
 
 use std::{
@@ -269,15 +271,31 @@ impl Wave3Overlays {
         self.menu.is_closing() || self.compact_audio.wants_tick() || self.audio_control.wants_tick()
     }
 
-    /// 复用切歌灵动通知原生磨砂浮窗发送计时器到期柔和提醒。
+    /// 复用切歌灵动通知原生磨砂浮窗发送计时器到期柔和提醒（兼容无标签入口）。
+    #[cfg(test)]
     pub(super) fn notify_timer_completed(
         &mut self,
         phase: Option<af_contract::timer::PomodoroPhase>,
         completed_focus_count: u32,
     ) {
+        self.notify_timer_completed_with_label(phase, completed_focus_count, "");
+    }
+
+    /// 发送带自定义任务标签与快捷操作按钮的计时器到期灵动横幅。
+    pub(super) fn notify_timer_completed_with_label(
+        &mut self,
+        phase: Option<af_contract::timer::PomodoroPhase>,
+        completed_focus_count: u32,
+        task_label: &str,
+    ) {
+        let label = task_label.trim();
         let (title, artist, icon_id) = match phase {
             Some(af_contract::timer::PomodoroPhase::Focus) => (
-                "专注阶段已完成".into(),
+                if label.is_empty() {
+                    "专注阶段已完成".into()
+                } else {
+                    format!("{label} · 专注已完成")
+                },
                 format!("已完成第 {completed_focus_count} 轮专注，休息一下吧"),
                 af_skin::IconId::Repeat,
             ),
@@ -292,7 +310,11 @@ impl Wave3Overlays {
                 af_skin::IconId::Repeat,
             ),
             None => (
-                "计时结束".into(),
+                if label.is_empty() {
+                    "计时结束".into()
+                } else {
+                    format!("{label} · 计时结束")
+                },
                 "倒计时已到达设定时长".into(),
                 af_skin::IconId::Timer,
             ),
@@ -303,12 +325,16 @@ impl Wave3Overlays {
                 artist,
                 source_label: "计时器提醒".into(),
                 icon_override: Some(icon_id),
+                timer_actions: Some(timer_toast::TimerToastMeta {
+                    phase,
+                    completed_focus_count,
+                }),
             },
             Instant::now(),
         );
     }
 
-    /// 每帧同步切歌灵动通知（6 锚点 + 弹簧进退场 + 悬停保活 + 全屏避让）。
+    /// 每帧同步切歌/计时到期灵动通知（6 锚点 + 弹簧进退场 + 悬停保活 + 快捷按钮点击）。
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tick_track_toast(
         &mut self,
@@ -319,9 +345,9 @@ impl Wave3Overlays {
         skin: &Skin,
         overlay_opacity: f32,
         fonts: &mut FontSystem,
-    ) {
+    ) -> Option<timer_toast::TimerToastAction> {
         self.track_toast
-            .sync(gpu, song, cover, settings, skin, overlay_opacity, fonts);
+            .sync(gpu, song, cover, settings, skin, overlay_opacity, fonts)
     }
 
     /// 仅轮询任务栏编辑态微工具条的输入动作与外观变更事件（不触发渲染提交）。

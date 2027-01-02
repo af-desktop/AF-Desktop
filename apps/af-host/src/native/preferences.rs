@@ -18,7 +18,7 @@ use af_contract::{
         MetricsSettings, MetricsVisualStyle, NotificationSettings, PluginAccentOverride,
         PluginSurfaceOverride, QuickControlButton, QuickLaunchMode, QuickLaunchSettings,
         SpectrumColorMode, SpectrumSourceMode, SpectrumStyle, SurfaceMode, TaskbarPlacementMode,
-        TextAlignMode, TextLayoutMode, TimerSettings, TimerSizeTier,
+        TextAlignMode, TextLayoutMode, TimerSettings,
     },
 };
 use af_skin::{
@@ -1437,70 +1437,8 @@ impl MetricsQuickPatch {
     }
 }
 
-/// 计时器内联编辑栏高频快捷补丁。
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(in crate::native) struct TimerQuickPatch {
-    pub size_tier: Option<TimerSizeTier>,
-    pub focus_minutes: Option<u16>,
-    pub short_break_minutes: Option<u16>,
-    pub long_break_minutes: Option<u16>,
-    pub auto_advance: Option<bool>,
-    pub notify_on_complete: Option<bool>,
-    pub show_desktop_card: Option<bool>,
-    pub accent_override: Option<PluginAccentOverride>,
-    pub surface_override: Option<PluginSurfaceOverride>,
-}
-
-impl TimerQuickPatch {
-    pub(in crate::native) fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-
-    pub(in crate::native) fn merge(&mut self, other: Self) {
-        merge_opts!(
-            self,
-            other,
-            size_tier,
-            focus_minutes,
-            short_break_minutes,
-            long_break_minutes,
-            auto_advance,
-            notify_on_complete,
-            show_desktop_card,
-            accent_override,
-            surface_override,
-        );
-    }
-
-    pub(in crate::native) fn apply_to(&self, timer: &mut TimerSettings) -> bool {
-        let mut dirty = false;
-        apply_fields!(dirty;
-            timer.size_tier => self.size_tier,
-            timer.focus_minutes => self.focus_minutes.map(|v| v.clamp(1, 120)),
-            timer.short_break_minutes => self.short_break_minutes.map(|v| v.clamp(1, 60)),
-            timer.long_break_minutes => self.long_break_minutes.map(|v| v.clamp(1, 90)),
-            timer.auto_advance => self.auto_advance,
-            timer.notify_on_complete => self.notify_on_complete,
-            timer.show_desktop_card => self.show_desktop_card,
-            timer.surface_override => self.surface_override,
-        );
-        if let Some(ov) = &self.accent_override
-            && is_valid_accent_override(ov)
-            && timer.accent_override != *ov
-        {
-            timer.accent_override = ov.clone();
-            dirty = true;
-        }
-        dirty
-    }
-}
-
-fn is_valid_accent_override(ov: &PluginAccentOverride) -> bool {
-    match ov {
-        PluginAccentOverride::Custom { hex } => parse_hex_rgba(hex).is_ok(),
-        _ => true,
-    }
-}
+pub(in crate::native) use super::preferences_timer::TimerQuickPatch;
+use super::preferences_timer::is_valid_accent_override;
 
 impl Preferences {
     /// 应用性能监控快捷补丁（供实时预览与持久化闭环共享）。
@@ -1760,8 +1698,9 @@ impl Preferences {
                                 }
                                 af_components::Unit::Timer => {
                                     let (p, _) =
-                                        af_widgets::TaskbarTimerView::preferred_width_dip_for_tier(
+                                        af_widgets::TaskbarTimerView::preferred_width_dip_for_style(
                                             self.timer.size_tier,
+                                            self.timer.visual_style,
                                             5,
                                             skin,
                                         );
@@ -3904,7 +3843,7 @@ mod tests {
         prefs.metrics.enabled_metrics = vec![MetricKind::Cpu, MetricKind::Memory, MetricKind::Gpu];
         prefs.timer.enabled = true;
         prefs.timer.show_in_taskbar = true;
-        prefs.timer.size_tier = TimerSizeTier::Compact;
+        prefs.timer.size_tier = af_contract::settings::TimerSizeTier::Compact;
         for id in ["metrics", "timer"] {
             if let Some(m) = builtin_catalog().into_iter().find(|m| m.id == id) {
                 prefs.plugins.set_state(&m, true, true);
@@ -3926,7 +3865,7 @@ mod tests {
         ));
 
         // 计时器 S 挡严格窄于 M 挡。
-        prefs.timer.size_tier = TimerSizeTier::Standard;
+        prefs.timer.size_tier = af_contract::settings::TimerSizeTier::Standard;
         let islands_m = prefs.taskbar_islands("primary");
         let timer_m = islands_m.iter().find(|i| i.id == "timer").expect("timer");
         assert!(timer_s.preferred_dip < timer_m.preferred_dip);

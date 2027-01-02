@@ -208,6 +208,10 @@ labels! {
     TIMER_SIZE_TIER_HINT => "紧凑挡仅展示纯时间数字；标准挡包含状态色点与微进度条。", "緊湊檔僅顯示純時間數字；標準檔包含狀態色點與微進度條。", "Compact shows only time digits; Standard adds a status dot and micro progress bar.", "Gọn chỉ hiện số thời gian; Tiêu chuẩn thêm chấm trạng thái và thanh tiến độ nhỏ.";
     TIMER_SIZE_COMPACT => "紧凑挡 (S)", "緊湊檔 (S)", "Compact (S)", "Gọn (S)";
     TIMER_SIZE_STANDARD => "标准挡 (M)", "標準檔 (M)", "Standard (M)", "Tiêu chuẩn (M)";
+    TIMER_VISUAL_STYLE => "任务栏视觉样式", "工作列視覺樣式", "Taskbar Visual Style", "Kiểu hiển thị thanh tác vụ";
+    TIMER_STYLE_MINIMAL_LINE => "极简线", "極簡線", "Minimal Line", "Đường tối giản";
+    TIMER_STYLE_MINI_RING => "微圆环", "微圓環", "Mini Ring", "Vòng nhỏ";
+    TIMER_STYLE_CAPSULE_FILL => "胶囊充能", "膠囊充能", "Capsule Fill", "Đổ đầy viên nang";
     TIMER_SHOW_DESKTOP_CARD => "桌面计时器卡片", "桌面計時器卡片", "Desktop Timer Card", "Thẻ hẹn giờ desktop";
     TIMER_TASKBAR_ACCENT_OVERRIDE => "任务栏岛强调色", "工作列島強調色", "Taskbar Island Accent", "Màu nhấn đảo thanh tác vụ";
     TIMER_CARD_ACCENT_OVERRIDE => "桌面卡片强调色", "桌面卡片強調色", "Desktop Card Accent", "Màu nhấn thẻ desktop";
@@ -216,6 +220,7 @@ labels! {
     TIMER_LONG_BREAK_MINUTES => "长休息时长", "長休息時長", "Long Break", "Nghỉ dài";
     TIMER_AUTO_ADVANCE => "自动进入下一阶段", "自動進入下一階段", "Auto-advance Phases", "Tự động chuyển giai đoạn";
     TIMER_NOTIFY_COMPLETE => "到期柔和提醒", "到期柔和提醒", "Gentle Completion Alert", "Nhắc nhẹ khi hết giờ";
+    TIMER_SOUND_COMPLETE => "到期清脆提示音", "到期清脆提示音", "Completion Chime", "Âm báo khi hết giờ";
 
     // Media Control: Taskbar & Desktop Card
     VISUAL_LAYOUT_EDIT => "可视化布局编辑", "視覺化配置編輯", "Visual Layout Editing", "Chỉnh sửa bố cục trực quan";

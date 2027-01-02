@@ -3627,10 +3627,16 @@ fn export_sheet_03_desktop_cards(
         let caption = format_timer_caption(&display).into_owned();
         let is_running = display.is_running;
         let is_pomo = display.is_pomodoro;
+        let is_sw = display.is_stopwatch;
         let (quick_images, action_images) = rasterize_timer_control_icons(
-            renderer, device, queue, EXPORT_DPI, &layout, &skin, is_running, is_pomo, pinned,
+            renderer, device, queue, EXPORT_DPI, &layout, &skin, is_running, is_pomo, is_sw, pinned,
         );
-        let action_disabled = [false, false, !is_pomo, false];
+        let action_disabled = [
+            false,
+            false,
+            if is_sw { !is_running } else { !is_pomo },
+            false,
+        ];
         let quick_active = [pinned, false];
         let backdrop_active = !skin.high_contrast && skin.surface_card.is_glass();
         prepared_timers.push(PreparedTimerCard {
@@ -3653,11 +3659,30 @@ fn export_sheet_03_desktop_cards(
 
     let timer_contents: Vec<TimerCardContent<'_>> = prepared_timers
         .iter()
-        .map(|pt| TimerCardContent {
-            display: &pt.display,
-            active_tab: pt.active_tab,
-            pinned: pt.pinned,
-            snapped: pt.snapped,
+        .map(|pt| {
+            let layout = compute_timer_layout_at(
+                pt.origin,
+                [TIMER_DEFAULT_WIDTH_DIP, TIMER_DEFAULT_HEIGHT_DIP],
+                &pt.skin,
+            );
+            TimerCardContent {
+                display: &pt.display,
+                active_tab: pt.active_tab,
+                pinned: pt.pinned,
+                snapped: pt.snapped,
+                task_label: "",
+                next_phase_preview: None,
+                laps: &[],
+                laps_scroll_dip: 0.0,
+                motion: crate::native::timer_card::TimerMotionSnapshot {
+                    digits_y: layout.digits_rect.y,
+                    digits_size: layout.digits_font_dip,
+                    ..Default::default()
+                },
+                hovered_preset: None,
+                hovered_task_label: false,
+                hovered_clear_laps: false,
+            }
         })
         .collect();
     let timer_visuals: Vec<TimerControlVisuals> = prepared_timers
@@ -3749,12 +3774,17 @@ fn export_sheet_04_overlays_and_edit(
         artist: "林澈 · 午夜漫游 EP".into(),
         source_label: "网易云音乐".into(),
         icon_override: None,
+        timer_actions: None,
     };
     let timer_toast_content = TrackToastContent {
         title: "专注时间结束".into(),
         artist: "已完成 1 轮番茄钟 · 休息一下".into(),
         source_label: "计时器".into(),
         icon_override: Some(IconId::Timer),
+        timer_actions: Some(crate::native::overlays::timer_toast::TimerToastMeta {
+            phase: Some(af_contract::timer::PomodoroPhase::Focus),
+            completed_focus_count: 1,
+        }),
     };
     let hover_caps = HoverCapabilities {
         playing: true,
@@ -3812,6 +3842,7 @@ fn export_sheet_04_overlays_and_edit(
         hover_icons: Vec<Option<Image>>,
         tip_metrics: super::hover_bar::TooltipMetrics,
         toast_layout: TrackToastLayout,
+        timer_toast_layout: TrackToastLayout,
         toast_placeholder: Option<Image>,
         timer_toast_icon: Option<Image>,
         preview_size: [f32; 2],
@@ -3848,6 +3879,7 @@ fn export_sheet_04_overlays_and_edit(
             fonts,
         );
         let toast_layout = TrackToastLayout::compute_for_skin(&skin);
+        let timer_toast_layout = TrackToastLayout::compute_for_skin_with_options(&skin, None, true);
         let toast_placeholder = rasterize_placeholder_icon(
             renderer,
             device,
@@ -3956,7 +3988,7 @@ fn export_sheet_04_overlays_and_edit(
             + 26.0
             + (22.0 + toast_layout.height_dip)
             + 26.0
-            + (22.0 + toast_layout.height_dip);
+            + (22.0 + timer_toast_layout.height_dip);
         let col2_h = (22.0 + c_out.total_size_dip[1]) + 28.0 + (22.0 + c_in.total_size_dip[1]);
         let preview_row_offset = col1_base_h.max(col2_h) + 26.0;
         let left_block_h = preview_row_offset + 22.0 + preview_h;
@@ -3992,6 +4024,7 @@ fn export_sheet_04_overlays_and_edit(
             hover_icons,
             tip_metrics,
             toast_layout,
+            timer_toast_layout,
             toast_placeholder,
             timer_toast_icon,
             preview_size: [preview_w, preview_h],
@@ -4371,8 +4404,8 @@ fn export_sheet_04_overlays_and_edit(
         let timer_toast_r = DipRect::new(
             timer_toast_pos[0],
             timer_toast_pos[1],
-            plan.toast_layout.width_dip,
-            plan.toast_layout.height_dip,
+            plan.timer_toast_layout.width_dip,
+            plan.timer_toast_layout.height_dip,
         );
         draw_glass_backing(
             &mut frame,
@@ -4384,7 +4417,7 @@ fn export_sheet_04_overlays_and_edit(
         draw_track_toast_into(
             &mut frame,
             timer_toast_pos,
-            &plan.toast_layout,
+            &plan.timer_toast_layout,
             &timer_toast_content,
             None,
             plan.timer_toast_icon.as_ref(),

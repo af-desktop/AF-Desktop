@@ -27,6 +27,7 @@ use super::{
         draw_scrollbar, icon_ghost_button, percent_str, rect_contains, slider_percent_horizontal,
         wheel_notches, win11_slider,
     },
+    panel_spring::{PanelHeightSpring, anchored_height_rect},
     surface::{
         OverlayGpuShared, OverlayInputEvent, OverlayWindow, OverlayWindowOptions, PopupAnchor,
         PopupMotion, PopupPlacement, PresentOutcome, compute_popup_rect, draw_overlay_surface,
@@ -1094,6 +1095,7 @@ pub(super) struct AudioControlOverlay {
     dropdown_win: OverlayWindow,
     open: bool,
     root_motion: PopupMotion,
+    root_height_spring: PanelHeightSpring,
     dropdown_motion: PopupMotion,
     root_base_rect: RECT,
     dropdown_base_rect: RECT,
@@ -1124,6 +1126,7 @@ impl AudioControlOverlay {
             dropdown_win: OverlayWindow::new(),
             open: false,
             root_motion: PopupMotion::default(),
+            root_height_spring: PanelHeightSpring::new(popup_motion_policy()),
             dropdown_motion: PopupMotion::default(),
             root_base_rect: RECT::default(),
             dropdown_base_rect: RECT::default(),
@@ -1180,6 +1183,7 @@ impl AudioControlOverlay {
                     || self.pending_slider.is_some()
                     || self.state.dragging_slider.is_some()
                     || self.root_motion.is_animating()
+                    || self.root_height_spring.is_animating()
                     || self.dropdown_motion.is_animating()))
     }
 
@@ -1204,6 +1208,7 @@ impl AudioControlOverlay {
         self.root_win.hide();
         self.open = false;
         self.root_motion.reset_hidden();
+        self.root_height_spring.reset();
         self.placement = None;
         self.state = AudioControlDrawState::default();
         self.scenes = None;
@@ -1250,17 +1255,25 @@ impl AudioControlOverlay {
 
     fn root_animated_rect(&self, dpi: u32) -> RECT {
         let scale = DpiScale::from_dpi(dpi);
+        let anchor_bottom = self
+            .placement
+            .is_some_and(|p| p.edge == super::surface::TaskbarEdge::Bottom);
+        let h_base = if self.root_height_spring.is_animating() {
+            let h_px = scale.dip_to_px_size(self.root_height_spring.current_height_dip());
+            anchored_height_rect(self.root_base_rect, h_px, anchor_bottom, self.work_area)
+        } else {
+            self.root_base_rect
+        };
         let offset = self
             .root_motion
             .slide_offset_px(self.root_motion.current_slide_dip(), scale.factor());
-        let anchor_y = self.placement.map_or(self.root_base_rect.bottom, |p| {
+        let anchor_y = self.placement.map_or(h_base.bottom, |p| {
             p.trigger_rect
                 .top
                 .saturating_add(p.trigger_rect.bottom.saturating_sub(p.trigger_rect.top) / 2)
         });
-        let (dx, dy) =
-            slide_offset_for_placement(self.placement, self.root_base_rect, anchor_y, offset);
-        offset_rect(self.root_base_rect, dx, dy)
+        let (dx, dy) = slide_offset_for_placement(self.placement, h_base, anchor_y, offset);
+        offset_rect(h_base, dx, dy)
     }
 
     fn dropdown_animated_rect(&self, dpi: u32) -> RECT {
@@ -1344,6 +1357,7 @@ impl AudioControlOverlay {
         self.state = AudioControlDrawState::default();
         self.root_motion = PopupMotion::new(popup_motion_policy());
         self.root_motion.open();
+        self.root_height_spring = PanelHeightSpring::new(popup_motion_policy());
         self.last_skin = Some(skin.clone());
         self.last_opacity = overlay_opacity;
         self.open = true;
@@ -1548,6 +1562,14 @@ impl AudioControlOverlay {
             }
             let dpi = self.root_win.dpi().max(96);
             self.root_win.apply_bounds(self.root_animated_rect(dpi));
+            self.dirty = true;
+        }
+        if self.root_height_spring.is_animating() {
+            let policy = popup_motion_policy();
+            self.root_height_spring.set_policy(policy);
+            let (_, _, _) = self.root_height_spring.step(now);
+            let dpi = self.root_win.dpi().max(96);
+            self.root_win.place(gpu, self.root_animated_rect(dpi), dpi);
             self.dirty = true;
         }
         if self.state.open_dropdown.is_some() && self.dropdown_motion.is_animating() {
@@ -2241,6 +2263,9 @@ impl AudioControlOverlay {
                 margin_px,
             );
             self.root_base_rect = target;
+            self.root_height_spring.set_policy(popup_motion_policy());
+            self.root_height_spring
+                .retarget(scenes.total_size_dip[1], false, Instant::now());
             let placed = self.root_animated_rect(dpi);
             self.root_win.place(gpu, placed, dpi);
         }
@@ -2260,18 +2285,45 @@ impl AudioControlOverlay {
         let dpi = self.root_win.dpi().max(96);
         let backdrop_active = self.root_win.backdrop_active();
         let alpha = self.root_motion.progress();
-        let outer = DipRect::new(0.0, 0.0, scenes.total_size_dip[0], scenes.total_size_dip[1]);
+        let anim_h_dip = if self.root_height_spring.is_animating() {
+            self.root_height_spring.current_height_dip().max(1.0)
+        } else {
+            scenes.total_size_dip[1]
+        };
+        let outer = DipRect::new(0.0, 0.0, scenes.total_size_dip[0], anim_h_dip);
         let mut frame = Frame::new(dpi, std::time::Duration::ZERO);
         draw_with_popup_opacity(&mut frame, outer, alpha, |target_frame| {
-            paint_audio_control_scenes(
-                target_frame,
-                [0.0, 0.0],
-                scenes,
-                self.state.apps_scroll_dip,
-                skin,
-                backdrop_active,
-                overlay_opacity,
-            );
+            if self.root_height_spring.is_animating() {
+                let mut inner = Frame::new(dpi, std::time::Duration::ZERO);
+                paint_audio_control_scenes(
+                    &mut inner,
+                    [0.0, 0.0],
+                    scenes,
+                    self.state.apps_scroll_dip,
+                    skin,
+                    backdrop_active,
+                    overlay_opacity,
+                );
+                target_frame.layer(Layer::new(outer), inner, None);
+                target_frame.quad(
+                    outer,
+                    skin.radius.card_dip,
+                    Paint::Outline {
+                        color: skin.colors.border,
+                        width_dip: skin.radius.border_width_dip,
+                    },
+                );
+            } else {
+                paint_audio_control_scenes(
+                    target_frame,
+                    [0.0, 0.0],
+                    scenes,
+                    self.state.apps_scroll_dip,
+                    skin,
+                    backdrop_active,
+                    overlay_opacity,
+                );
+            }
         });
         match self.root_win.present(gpu, &frame, fonts) {
             Ok(PresentOutcome::Presented) => {

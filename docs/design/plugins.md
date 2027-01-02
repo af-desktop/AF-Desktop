@@ -42,7 +42,8 @@
 
 - **独立插件四件套铁律**：**独立插件必须拥有独立任务栏岛、右键菜单、内联编辑浮卡（`edit_toolbar/` 强类型 `EditTarget` 专属 `468 DIP` 整齐表单壳层）与独立设置页，严禁杂糅进媒体栏**（即便用户手动将插件合并进同一任务栏区域，右键命中该对象仍直达对应插件菜单与专属编辑态，互不串扰）。
 - **插件独立配色继承与覆写契约**：媒体栏、性能监控与计时器三插件统一接入 `af_contract::settings::PluginAccentOverride`（`FollowGlobal` / `System` / `FromCover` / `Custom { hex }`，默认 `FollowGlobal`），并在各自内联编辑浮卡与设置页均提供 4 态选择与 8 枚共享预设色点；任一插件生效 `FromCover` 而在无媒体、无封面或无法提取有效 HCT 主色时，自动平滑回退至 Windows DWM 系统强调色。
-- **插件任务栏岛双物种尺寸契约**：独立性能监控岛与独立计时器岛归属物种 B（`IslandSizeSpecies::FixedStructure`），编辑态隐藏左右无极拉宽把手，仅保留拖动定位、合岛/拆岛与右键专属编辑；性能监控岛按「6 款样式 × 轮播/并列指标数」严丝合缝算宽，计时器岛按 `TimerSizeTier::{Compact(S), Standard(M)}` 两档形态严丝合缝锁宽。
+- **插件任务栏岛双物种尺寸契约**：独立性能监控岛与独立计时器岛归属物种 B（`IslandSizeSpecies::FixedStructure`），编辑态隐藏左右无极拉宽把手，仅保留拖动定位、合岛/拆岛与右键专属编辑；性能监控岛按「6 款样式 × 轮播/并列指标数」严丝合缝算宽，计时器岛按 `TimerSizeTier::{Compact(S), Standard(M)}` × `TimerVisualStyle` 严丝合缝锁宽。
+- **独立岛表面自治与右键权限分级**：独立插件岛仅通过极简 3 选 1 `PluginSurfaceOverride`（`FollowGlobal` / `Transparent` / `Frosted`）管理背景，其中 `FollowGlobal` 遇主岛专属材质（`CoverBackdrop`）自动回退 `Frosted` 磨砂（禁给每岛膨胀冗余材质参数）；全局重运维项（重载宿主/重启/诊断/全局退出）仅归系统托盘右键所有，组件右键仅提供当前命中区操作与「关闭当前组件」，触发全局退出时必须 100% 回收所有派生子进程（含 `--settings` 临时设置窗）。
 - **双层侧边栏与 `PLUGIN_CONFIG_MOUNTS`**：`apps/af-settings` 第一层固定为全局核心页 `CORE_PAGES`（通用 / 外观 / 快捷键 / 插件管理）；第二层由 `PLUGIN_CONFIG_MOUNTS`（`PluginConfigMount { plugin_id, page, label, icon, is_available }`）动态挂载专属配置页：
   - `media_control` → `PageId::MediaControl`：当 `media_bar` 或 `media_card` 至少一项未被禁用时显示，并在「插件管理」页对应行提供「配置」跳转按钮。
   - `timer` → `PageId::Timer`：当全局 `application.plugins_enabled` 开启时显示，并在「插件管理」页 `timer` 非 `Quarantined` 态提供「配置」跳转按钮。

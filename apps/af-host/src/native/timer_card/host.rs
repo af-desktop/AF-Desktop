@@ -1,17 +1,15 @@
-//! M2 正式可嵌入桌面计时器卡片宿主（零自建消息循环，复用 `DesktopCardShell` 并由 `desktop_loop` 每帧驱动）。
-//!
-//! - 惰性创建：未启用时不注册/创建 HWND，也不申请 DX12 / `wgpu` 资源。
-//! - 严格 RAII：`destroy()` 与 `Drop` 均经 `DesktopCardShell` 先释放 `wgpu::Surface` / 渲染器，再清零 `GWLP_USERDATA` 并 `DestroyWindow`。
-//! - 按需渲染：静止、暂停、隐藏或全遮挡时返回 `wants_frame = false`，零后台重绘与计时器唤醒。
+//! M2 正式可嵌入桌面计时器卡片宿主（弹簧缩放变形 + 预设胶囊 + 自定义任务标签 + 计次列表 + 完成态呼吸）。
 
 use std::time::{Duration, Instant};
 
 use af_contract::{
     settings::DesktopCardPlacement,
-    timer::{Action as TimerAction, Snapshot as TimerSnapshot, State as TimerState},
+    timer::{
+        Action as TimerAction, Mode as TimerMode, Snapshot as TimerSnapshot, State as TimerState,
+    },
 };
 use af_motion::{FrameRequest, MotionPolicy};
-use af_render::FontSystem;
+use af_render::{FontSystem, Rect as DipRect};
 use af_widgets::{
     ButtonMotion, HoverTip, WheelRoute, next_timer_tick_delay_ms, resolve_timer_display,
     route_wheel,
@@ -22,15 +20,17 @@ use windows::{
 };
 
 use super::{
+    laps::{LapRecorder, QUICK_PRESET_COUNT, QUICK_PRESET_MINUTES, next_task_label},
     layout::{
         ACTION_COUNT, DEFAULT_HEIGHT_DIP, DEFAULT_WIDTH_DIP, MAX_HEIGHT_DIP, MAX_WIDTH_DIP,
         MIN_HEIGHT_DIP, MIN_WIDTH_DIP, QUICK_COUNT, TAB_COUNT, TIMER_CARD_ID, TimerCardControlId,
         TimerCardModeTab, TimerControlSlot, TimerQuickSlot, build_timer_card_controls,
-        clamp_timer_rect_size, compute_timer_layout, hit_timer_action, hit_timer_quick,
-        hit_timer_tab, resolve_initial_timer_rect, resolve_initial_timer_rect_avoiding_peers,
-        timer_mode_tab_for_mode,
+        clamp_timer_rect_size, compute_timer_layout_for_mode, hit_rect_opt, hit_timer_action,
+        hit_timer_preset, hit_timer_quick, hit_timer_tab, resolve_initial_timer_rect,
+        resolve_initial_timer_rect_avoiding_peers, timer_mode_tab_for_mode,
     },
-    render::{TimerCardContent, TimerCardRenderer},
+    motion::TimerCardMotion,
+    render::{TimerCardContent, TimerCardRenderer, format_next_phase_preview},
 };
 use crate::native::{
     desktop_card::{PixelRect, ResizeSizeBoundsDip, read_motion_policy},
@@ -45,6 +45,7 @@ use crate::native::{
 };
 
 const WHEEL_DURATION_STEP_MS: i64 = 60_000;
+const LAP_ROW_SCROLL_STEP_DIP: f32 = 22.0;
 const TIMER_CARD_RESIZE_BOUNDS: ResizeSizeBoundsDip = ResizeSizeBoundsDip {
     min_width_dip: MIN_WIDTH_DIP,
     min_height_dip: MIN_HEIGHT_DIP,
@@ -52,7 +53,6 @@ const TIMER_CARD_RESIZE_BOUNDS: ResizeSizeBoundsDip = ResizeSizeBoundsDip {
     max_height_dip: Some(MAX_HEIGHT_DIP),
 };
 
-/// 桌面计时器卡片当前悬停控件的双级提示与锚点矩形（供外层统一路由 ToolTip）。
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::native) struct TimerCardHoverTip {
     pub control_id: TimerCardControlId,
@@ -62,12 +62,12 @@ pub(in crate::native) struct TimerCardHoverTip {
     pub dpi: u32,
 }
 
-/// 单次 `DesktopTimerCard::sync` 返回的帧调度与外层动作请求。
 #[derive(Clone, Debug, Default)]
 pub(in crate::native) struct TimerCardTickResult {
     pub wants_frame: bool,
     pub next_wake_delay_ms: Option<u32>,
     pub timer_actions: Vec<TimerAction>,
+    pub task_label_to_save: Option<String>,
     pub context_menu: Option<POINT>,
     pub placement_to_save: Option<DesktopCardPlacement>,
     pub disable_card: bool,
@@ -77,37 +77,57 @@ pub(in crate::native) struct TimerCardTickResult {
 }
 
 struct TimerCardExtra {
-    tab_rects: [af_render::Rect; TAB_COUNT],
-    quick_rects: [af_render::Rect; QUICK_COUNT],
-    action_rects: [af_render::Rect; ACTION_COUNT],
-    hovered_tab: Option<TimerCardModeTab>,
-    hovered_quick: Option<TimerQuickSlot>,
-    hovered_action: Option<TimerControlSlot>,
-    pressed_tab: Option<TimerCardModeTab>,
-    clicked_tab: Option<TimerCardModeTab>,
-    pressed_quick: Option<TimerQuickSlot>,
-    clicked_quick: Option<TimerQuickSlot>,
-    pressed_action: Option<TimerControlSlot>,
-    clicked_action: Option<TimerControlSlot>,
+    tab_rects: [DipRect; TAB_COUNT],
+    quick_rects: [DipRect; QUICK_COUNT],
+    action_rects: [DipRect; ACTION_COUNT],
+    preset_rects: [DipRect; QUICK_PRESET_COUNT],
+    task_label_rect: Option<DipRect>,
+    clear_laps_rect: Option<DipRect>,
+    extra_rect: Option<DipRect>,
+    hovered_id: Option<TimerCardControlId>,
+    pressed_id: Option<TimerCardControlId>,
+    clicked_id: Option<TimerCardControlId>,
 }
 
 impl Default for TimerCardExtra {
     fn default() -> Self {
-        let empty = af_render::Rect::new(0.0, 0.0, 0.0, 0.0);
+        let empty = DipRect::new(0.0, 0.0, 0.0, 0.0);
         Self {
             tab_rects: [empty; TAB_COUNT],
             quick_rects: [empty; QUICK_COUNT],
             action_rects: [empty; ACTION_COUNT],
-            hovered_tab: None,
-            hovered_quick: None,
-            hovered_action: None,
-            pressed_tab: None,
-            clicked_tab: None,
-            pressed_quick: None,
-            clicked_quick: None,
-            pressed_action: None,
-            clicked_action: None,
+            preset_rects: [empty; QUICK_PRESET_COUNT],
+            task_label_rect: None,
+            clear_laps_rect: None,
+            extra_rect: None,
+            hovered_id: None,
+            pressed_id: None,
+            clicked_id: None,
         }
+    }
+}
+
+impl TimerCardExtra {
+    fn hit_any(&self, dip: [f32; 2]) -> Option<TimerCardControlId> {
+        if let Some(q) = hit_timer_quick(&self.quick_rects, dip) {
+            return Some(TimerCardControlId::Quick(q));
+        }
+        if let Some(t) = hit_timer_tab(&self.tab_rects, dip) {
+            return Some(TimerCardControlId::Tab(t));
+        }
+        if hit_rect_opt(self.task_label_rect, dip) {
+            return Some(TimerCardControlId::TaskLabel);
+        }
+        if let Some(a) = hit_timer_action(&self.action_rects, dip) {
+            return Some(TimerCardControlId::Action(a));
+        }
+        if let Some(idx) = hit_timer_preset(&self.preset_rects, dip) {
+            return Some(TimerCardControlId::Preset(idx));
+        }
+        if hit_rect_opt(self.clear_laps_rect, dip) {
+            return Some(TimerCardControlId::ClearLaps);
+        }
+        None
     }
 }
 
@@ -115,9 +135,7 @@ struct TimerCardHooks;
 
 impl CardInputHooks<TimerCardExtra> for TimerCardHooks {
     fn is_over_control(extra: &TimerCardExtra, _shell: &ShellWindowEvents, dip: [f32; 2]) -> bool {
-        hit_timer_quick(&extra.quick_rects, dip).is_some()
-            || hit_timer_tab(&extra.tab_rects, dip).is_some()
-            || hit_timer_action(&extra.action_rects, dip).is_some()
+        extra.hit_any(dip).is_some()
     }
 
     fn on_hover_move(
@@ -126,27 +144,12 @@ impl CardInputHooks<TimerCardExtra> for TimerCardHooks {
         dip: [f32; 2],
         _was_outside: bool,
     ) -> bool {
-        let next_quick = hit_timer_quick(&extra.quick_rects, dip);
-        let next_tab = if next_quick.is_some() {
-            None
-        } else {
-            hit_timer_tab(&extra.tab_rects, dip)
-        };
-        let next_action = if next_quick.is_some() || next_tab.is_some() {
-            None
-        } else {
-            hit_timer_action(&extra.action_rects, dip)
-        };
-        if next_quick != extra.hovered_quick
-            || next_tab != extra.hovered_tab
-            || next_action != extra.hovered_action
-        {
-            extra.hovered_quick = next_quick;
-            extra.hovered_tab = next_tab;
-            extra.hovered_action = next_action;
+        let next = extra.hit_any(dip);
+        if next != extra.hovered_id {
+            extra.hovered_id = next;
             shell.paint = true;
         }
-        next_quick.is_some() || next_tab.is_some() || next_action.is_some()
+        next.is_some()
     }
 
     fn on_mouse_leave(
@@ -154,10 +157,7 @@ impl CardInputHooks<TimerCardExtra> for TimerCardHooks {
         shell: &mut ShellWindowEvents,
         _had_pointer: bool,
     ) {
-        let cleared_tab = extra.hovered_tab.take().is_some();
-        let cleared_quick = extra.hovered_quick.take().is_some();
-        let cleared_action = extra.hovered_action.take().is_some();
-        if cleared_tab || cleared_quick || cleared_action {
+        if extra.hovered_id.take().is_some() {
             shell.paint = true;
         }
     }
@@ -167,19 +167,9 @@ impl CardInputHooks<TimerCardExtra> for TimerCardHooks {
         shell: &mut ShellWindowEvents,
         dip: [f32; 2],
     ) -> LeftDownOutcome {
-        if let Some(quick) = hit_timer_quick(&extra.quick_rects, dip) {
-            extra.hovered_quick = Some(quick);
-            extra.pressed_quick = Some(quick);
-            shell.paint = true;
-            LeftDownOutcome::ControlCaptured
-        } else if let Some(tab) = hit_timer_tab(&extra.tab_rects, dip) {
-            extra.hovered_tab = Some(tab);
-            extra.pressed_tab = Some(tab);
-            shell.paint = true;
-            LeftDownOutcome::ControlCaptured
-        } else if let Some(action) = hit_timer_action(&extra.action_rects, dip) {
-            extra.hovered_action = Some(action);
-            extra.pressed_action = Some(action);
+        if let Some(id) = extra.hit_any(dip) {
+            extra.hovered_id = Some(id);
+            extra.pressed_id = Some(id);
             shell.paint = true;
             LeftDownOutcome::ControlCaptured
         } else {
@@ -193,31 +183,16 @@ impl CardInputHooks<TimerCardExtra> for TimerCardHooks {
         dip: [f32; 2],
         _drag_moved: Option<bool>,
     ) {
-        if let Some(pressed) = extra.pressed_quick.take() {
-            if Some(pressed) == hit_timer_quick(&extra.quick_rects, dip) {
-                extra.clicked_quick = Some(pressed);
-            }
-            shell.paint = true;
-        }
-        if let Some(pressed) = extra.pressed_tab.take() {
-            if Some(pressed) == hit_timer_tab(&extra.tab_rects, dip) {
-                extra.clicked_tab = Some(pressed);
-            }
-            shell.paint = true;
-        }
-        if let Some(pressed) = extra.pressed_action.take() {
-            if Some(pressed) == hit_timer_action(&extra.action_rects, dip) {
-                extra.clicked_action = Some(pressed);
+        if let Some(pressed) = extra.pressed_id.take() {
+            if Some(pressed) == extra.hit_any(dip) {
+                extra.clicked_id = Some(pressed);
             }
             shell.paint = true;
         }
     }
 
     fn on_cancel_interaction(extra: &mut TimerCardExtra, shell: &mut ShellWindowEvents) {
-        let cleared_tab = extra.pressed_tab.take().is_some();
-        let cleared_quick = extra.pressed_quick.take().is_some();
-        let cleared_action = extra.pressed_action.take().is_some();
-        if cleared_tab || cleared_quick || cleared_action {
+        if extra.pressed_id.take().is_some() {
             shell.paint = true;
         }
     }
@@ -230,6 +205,8 @@ pub(in crate::native) struct DesktopTimerCard {
     last_rendered_digits: String,
     last_rendered_progress_bits: Option<u32>,
     tick_wake_at: Option<Instant>,
+    card_motion: TimerCardMotion,
+    laps: LapRecorder,
     tab_motions: [ButtonMotion; TAB_COUNT],
     quick_motions: [ButtonMotion; QUICK_COUNT],
     action_motions: [ButtonMotion; ACTION_COUNT],
@@ -242,7 +219,6 @@ impl Default for DesktopTimerCard {
 }
 
 impl DesktopTimerCard {
-    /// 惰性构造：不创建窗口，不申请 GPU 资源。
     pub(in crate::native) fn new() -> Self {
         let policy = MotionPolicy::Standard;
         Self {
@@ -256,6 +232,8 @@ impl DesktopTimerCard {
             last_rendered_digits: String::new(),
             last_rendered_progress_bits: None,
             tick_wake_at: None,
+            card_motion: TimerCardMotion::new(policy),
+            laps: LapRecorder::default(),
             tab_motions: [ButtonMotion::new(policy); TAB_COUNT],
             quick_motions: [ButtonMotion::new(policy); QUICK_COUNT],
             action_motions: [ButtonMotion::new(policy); ACTION_COUNT],
@@ -282,12 +260,9 @@ impl DesktopTimerCard {
         self.shell.window_rect()
     }
 
-    /// 取消进行中的拖动或缩放并回滚至起点矩形（供全局 `Esc` 保底调用）。
     pub(in crate::native) fn cancel_drag(&mut self) -> bool {
         self.shell.cancel_drag(|extra| {
-            extra.pressed_tab = None;
-            extra.pressed_quick = None;
-            extra.pressed_action = None;
+            extra.pressed_id = None;
         })
     }
 
@@ -295,22 +270,18 @@ impl DesktopTimerCard {
         self.shell.monitor_rect()
     }
 
-    /// 仅释放中间 `scratch` 纹理池。
     pub(in crate::native) fn release_scratch(&mut self) {
         self.shell.release_scratch();
     }
 
-    /// 释放离屏留存渲染目标与 `scratch` 纹理池。
     pub(in crate::native) fn release_targets(&mut self) {
         self.shell.release_targets();
     }
 
-    /// 仅释放 GPU 表面与缓存（保留 HWND 与布局，供 `device_lost` 广播后重建）。
     pub(in crate::native) fn release_gpu_surface(&mut self) {
         self.shell.release_gpu_surface();
     }
 
-    /// 严格 RAII 销毁：先释放 `wgpu::Surface` / 渲染器，再清零 `GWLP_USERDATA` 并 `DestroyWindow`。
     pub(in crate::native) fn destroy(&mut self) {
         self.shell.destroy();
         self.clear_timer_state();
@@ -321,9 +292,11 @@ impl DesktopTimerCard {
         self.last_rendered_digits.clear();
         self.last_rendered_progress_bits = None;
         self.tick_wake_at = None;
+        self.card_motion.reset();
     }
 
     fn apply_motion_policy(&mut self, policy: MotionPolicy) {
+        self.card_motion.set_policy(policy);
         for bm in &mut self.tab_motions {
             bm.set_policy(policy);
         }
@@ -335,7 +308,6 @@ impl DesktopTimerCard {
         }
     }
 
-    /// 由外层 `desktop_loop` 每轮调用：同步计时器快照/偏好并按需绘制单帧。
     #[allow(clippy::too_many_arguments)]
     pub(in crate::native) fn sync(
         &mut self,
@@ -394,30 +366,13 @@ impl DesktopTimerCard {
 
         let ev = self.shell.drain_events(gpu);
         if let Some(pt) = ev.context_menu {
+            self.card_motion.acknowledge_completion();
             result.context_menu = Some(pt);
         }
-        let (
-            clicked_tab,
-            clicked_quick,
-            clicked_action,
-            pressed_tab,
-            pressed_quick,
-            pressed_action,
-        ) = self
-            .shell
-            .state
-            .as_ref()
-            .map_or((None, None, None, None, None, None), |state| {
-                let mut extra = state.extra.borrow_mut();
-                (
-                    extra.clicked_tab.take(),
-                    extra.clicked_quick.take(),
-                    extra.clicked_action.take(),
-                    extra.pressed_tab,
-                    extra.pressed_quick,
-                    extra.pressed_action,
-                )
-            });
+        let (clicked_id, pressed_id) = self.shell.state.as_ref().map_or((None, None), |state| {
+            let mut extra = state.extra.borrow_mut();
+            (extra.clicked_id.take(), extra.pressed_id)
+        });
         if ev.destroyed {
             let delay_ms = self.shell.handle_destroyed(now);
             self.clear_timer_state();
@@ -458,48 +413,55 @@ impl DesktopTimerCard {
             self.shell.dirty = true;
         }
 
-        // 处理顶部快捷按钮点击。
-        if let Some(quick) = clicked_quick {
-            match quick {
-                TimerQuickSlot::Pin => {
+        // 同步完成态柔和呼吸提示（任意点击/拖动/滚轮立即确认停止）
+        self.card_motion
+            .sync_completed(snapshot.state == TimerState::Completed);
+        if clicked_id.is_some() || ev.is_dragging || ev.is_resizing || !ev.wheel_events.is_empty() {
+            self.card_motion.acknowledge_completion();
+        }
+
+        let active_tab = timer_mode_tab_for_mode(snapshot.mode);
+        let display = resolve_timer_display(snapshot, now_unix_ms);
+
+        // 处理控件点击
+        if let Some(id) = clicked_id {
+            match id {
+                TimerCardControlId::Quick(TimerQuickSlot::Pin) => {
                     self.shell.pinned = !self.shell.pinned;
                     apply_pinned_zorder(hwnd, self.shell.pinned);
                     if let Some(placement) = self.shell.build_current_placement(hwnd, false) {
                         result.placement_to_save = Some(placement);
                         result.placement_changed = true;
                     }
-                    self.shell.dirty = true;
                 }
-                TimerQuickSlot::Close => {
+                TimerCardControlId::Quick(TimerQuickSlot::Close) => {
                     self.shell.handle_close_hidden();
                     self.clear_timer_state();
                     result.disable_card = true;
                     return result;
                 }
-            }
-        }
-
-        // 处理顶部模式标签点击。
-        let active_tab = timer_mode_tab_for_mode(snapshot.mode);
-        if let Some(tab) = clicked_tab
-            && tab != active_tab
-        {
-            let mode = match tab {
-                TimerCardModeTab::Pomodoro => {
-                    af_contract::timer::Mode::Pomodoro(prefs.timer_pomodoro_config())
+                TimerCardControlId::Tab(tab) => {
+                    if tab != active_tab {
+                        let mode = match tab {
+                            TimerCardModeTab::Pomodoro => {
+                                TimerMode::Pomodoro(prefs.timer_pomodoro_config())
+                            }
+                            other => other.default_mode(),
+                        };
+                        result.timer_actions.push(TimerAction::SetMode { mode });
+                    }
                 }
-                other => other.default_mode(),
-            };
-            result.timer_actions.push(TimerAction::SetMode { mode });
-            self.shell.dirty = true;
-        }
-
-        // 处理底部 4 键控制栏点击。
-        let display = resolve_timer_display(snapshot, now_unix_ms);
-        if let Some(slot) = clicked_action {
-            match slot {
-                TimerControlSlot::Reset => result.timer_actions.push(TimerAction::Reset),
-                TimerControlSlot::ToggleRun => {
+                TimerCardControlId::TaskLabel => {
+                    let next = next_task_label(&prefs.timer.task_label);
+                    result.task_label_to_save = Some(next.to_owned());
+                }
+                TimerCardControlId::Action(TimerControlSlot::Reset) => {
+                    if display.is_stopwatch {
+                        self.laps.clear();
+                    }
+                    result.timer_actions.push(TimerAction::Reset);
+                }
+                TimerCardControlId::Action(TimerControlSlot::ToggleRun) => {
                     let action = match snapshot.state {
                         TimerState::Running => TimerAction::Pause,
                         TimerState::Paused => TimerAction::Resume,
@@ -509,33 +471,48 @@ impl DesktopTimerCard {
                     };
                     result.timer_actions.push(action);
                 }
-                TimerControlSlot::SkipPhase => {
-                    if display.is_pomodoro {
+                TimerCardControlId::Action(TimerControlSlot::SkipOrLap) => {
+                    if display.is_stopwatch && display.is_running {
+                        let (live_elapsed, _) = snapshot.interpolate(now_unix_ms);
+                        self.laps.record(live_elapsed);
+                    } else if display.is_pomodoro {
                         result.timer_actions.push(TimerAction::SkipPhase);
                     }
                 }
-                TimerControlSlot::Presets => {
-                    let anchor = self
+                TimerCardControlId::Action(TimerControlSlot::Presets) => {
+                    if let Some(anchor) = self
                         .shell
                         .state
                         .as_ref()
                         .and_then(|s| {
-                            let rect = s.extra.borrow().action_rects[slot.index()];
+                            let rect =
+                                s.extra.borrow().action_rects[TimerControlSlot::Presets.index()];
                             dip_rect_to_screen_rect(hwnd, rect, self.shell.dpi)
                         })
                         .map(|r| POINT {
                             x: r.left,
                             y: r.bottom,
-                        });
-                    if let Some(pt) = anchor {
-                        result.context_menu = Some(pt);
+                        })
+                    {
+                        result.context_menu = Some(anchor);
                     }
+                }
+                TimerCardControlId::Preset(idx) => {
+                    if let Some(&mins) = QUICK_PRESET_MINUTES.get(idx) {
+                        result.timer_actions.push(TimerAction::Start {
+                            mode: TimerMode::Countdown {
+                                duration_ms: u64::from(mins) * 60 * 1_000,
+                            },
+                        });
+                    }
+                }
+                TimerCardControlId::ClearLaps => {
+                    self.laps.clear();
                 }
             }
             self.shell.dirty = true;
         }
 
-        // 处理拖动/缩放完成后的位置落盘与夹取。
         if ev.persist_placement {
             if let Some(placement) = self.shell.clamp_after_interaction_and_build_placement(
                 gpu,
@@ -559,7 +536,6 @@ impl DesktopTimerCard {
             );
         }
 
-        // 同步皮肤与 DWM 材质（严格走独立表面深浅色唯一真相源）。
         let overlay_opacity =
             (f32::from(prefs.appearance.card_overlay_opacity) / 100.0).clamp(0.0, 1.0);
         let next_skin =
@@ -567,7 +543,6 @@ impl DesktopTimerCard {
         self.shell
             .sync_backdrop_and_skin(hwnd, next_skin, overlay_opacity, force_backdrop);
 
-        // 检测快照或实时插值读数变化。
         let progress_bits = display.progress.map(f32::to_bits);
         if self.last_snapshot.as_ref() != Some(snapshot)
             || self.last_rendered_digits != display.digits
@@ -584,7 +559,7 @@ impl DesktopTimerCard {
             self.tick_wake_at = None;
         }
 
-        // 滚轮路由与双级 HoverTip 收集。
+        // 滚轮路由（计次列表优先独占滚动，防止误改时长）与双级 HoverTip
         let card_size_px = self.shell.card_size_px();
         if !ev.is_dragging
             && !ev.is_resizing
@@ -593,13 +568,21 @@ impl DesktopTimerCard {
         {
             let scale = self.shell.dpi.max(96) as f32 / 96.0;
             let card_size_dip = [w_px as f32 / scale, h_px as f32 / scale];
-            let layout = compute_timer_layout(card_size_dip, skin);
+            let layout = compute_timer_layout_for_mode([0.0, 0.0], card_size_dip, active_tab, skin);
             let controls =
                 build_timer_card_controls(&layout, active_tab, self.shell.pinned, &display);
 
             if !ev.wheel_events.is_empty() {
                 let mut notches: i32 = 0;
                 for &(pt_dip, delta) in &ev.wheel_events {
+                    if display.is_stopwatch && hit_rect_opt(layout.extra_rect, pt_dip) {
+                        let step =
+                            -(f32::from(delta) / WHEEL_NOTCH as f32) * LAP_ROW_SCROLL_STEP_DIP;
+                        if self.laps.scroll_by(step) {
+                            self.shell.dirty = true;
+                        }
+                        continue;
+                    }
                     let route = route_wheel(&controls, pt_dip);
                     let accepts_adjust = matches!(
                         route,
@@ -651,17 +634,18 @@ impl DesktopTimerCard {
         let tick_delay_ms = next_timer_tick_delay_ms(snapshot, now_unix_ms);
         self.tick_wake_at = tick_delay_ms.map(|ms| now + Duration::from_millis(u64::from(ms)));
 
+        let next_phase_preview = format_next_phase_preview(snapshot);
         let (wants_frame, retry_delay_ms) = self.render_current_frame(
             gpu,
             hwnd,
             now,
             active_tab,
             &display,
+            &prefs.timer.task_label,
+            next_phase_preview.as_deref(),
             fonts,
             ev.pointer_dip,
-            pressed_tab,
-            pressed_quick,
-            pressed_action,
+            pressed_id,
             ev.is_dragging,
             ev.is_resizing,
         );
@@ -682,11 +666,11 @@ impl DesktopTimerCard {
         now: Instant,
         active_tab: TimerCardModeTab,
         display: &af_widgets::TimerDisplayData,
+        task_label: &str,
+        next_phase_preview: Option<&str>,
         fonts: &mut FontSystem,
         pointer_dip: Option<[f32; 2]>,
-        pressed_tab: Option<TimerCardModeTab>,
-        pressed_quick: Option<TimerQuickSlot>,
-        pressed_action: Option<TimerControlSlot>,
+        pressed_id: Option<TimerCardControlId>,
         is_dragging: bool,
         is_resizing: bool,
     ) -> (bool, Option<u32>) {
@@ -705,33 +689,32 @@ impl DesktopTimerCard {
 
         let scale = self.shell.dpi.max(96) as f32 / 96.0;
         let card_size_dip = [w_px as f32 / scale, h_px as f32 / scale];
-        let layout = compute_timer_layout(card_size_dip, skin);
+        let layout = compute_timer_layout_for_mode([0.0, 0.0], card_size_dip, active_tab, skin);
+
+        if let Some(extra_rect) = layout.extra_rect {
+            let content_h = self.laps.entries().len() as f32 * 22.0;
+            let vp_h = (extra_rect.h - 28.0).max(0.0);
+            self.laps.set_max_scroll_dip((content_h - vp_h).max(0.0));
+        }
         {
             state.shell.borrow_mut().card_size_dip = card_size_dip;
             let mut extra = state.extra.borrow_mut();
             extra.tab_rects = layout.tab_rects;
             extra.quick_rects = layout.quick_rects;
             extra.action_rects = layout.action_rects;
+            extra.preset_rects = layout.preset_rects;
+            extra.task_label_rect = layout.task_label_rect;
+            extra.clear_laps_rect = layout.clear_laps_rect;
+            extra.extra_rect = layout.extra_rect;
         }
 
-        let hovered_quick = if is_dragging || is_resizing {
+        let hovered_id = if is_dragging || is_resizing {
             None
         } else {
-            pointer_dip.and_then(|pt| hit_timer_quick(&layout.quick_rects, pt))
+            pointer_dip.and_then(|pt| state.extra.borrow().hit_any(pt))
         };
-        let hovered_tab = if is_dragging || is_resizing || hovered_quick.is_some() {
-            None
-        } else {
-            pointer_dip.and_then(|pt| hit_timer_tab(&layout.tab_rects, pt))
-        };
-        let hovered_action =
-            if is_dragging || is_resizing || hovered_quick.is_some() || hovered_tab.is_some() {
-                None
-            } else {
-                pointer_dip.and_then(|pt| hit_timer_action(&layout.action_rects, pt))
-            };
 
-        let button_dt = if self.shell.animating {
+        let motion_dt = if self.shell.animating {
             dt
         } else {
             dt.min(1.0 / 60.0)
@@ -739,9 +722,9 @@ impl DesktopTimerCard {
         let mut animating = false;
         for tab in TimerCardModeTab::ALL {
             let req = self.tab_motions[tab.index()].step(
-                hovered_tab == Some(tab),
-                pressed_tab == Some(tab),
-                button_dt,
+                hovered_id == Some(TimerCardControlId::Tab(tab)),
+                pressed_id == Some(TimerCardControlId::Tab(tab)),
+                motion_dt,
             );
             if req == FrameRequest::Continue {
                 animating = true;
@@ -749,32 +732,60 @@ impl DesktopTimerCard {
         }
         for slot in TimerQuickSlot::ALL {
             let req = self.quick_motions[slot.index()].step(
-                hovered_quick == Some(slot),
-                pressed_quick == Some(slot),
-                button_dt,
+                hovered_id == Some(TimerCardControlId::Quick(slot)),
+                pressed_id == Some(TimerCardControlId::Quick(slot)),
+                motion_dt,
             );
             if req == FrameRequest::Continue {
                 animating = true;
             }
         }
         for slot in TimerControlSlot::ALL {
-            let disabled = slot == TimerControlSlot::SkipPhase && !display.is_pomodoro;
+            let disabled = match slot {
+                TimerControlSlot::SkipOrLap => {
+                    if display.is_stopwatch {
+                        !display.is_running
+                    } else {
+                        !display.is_pomodoro
+                    }
+                }
+                _ => false,
+            };
             let req = self.action_motions[slot.index()].step(
-                !disabled && hovered_action == Some(slot),
-                !disabled && pressed_action == Some(slot),
-                button_dt,
+                !disabled && hovered_id == Some(TimerCardControlId::Action(slot)),
+                !disabled && pressed_id == Some(TimerCardControlId::Action(slot)),
+                motion_dt,
             );
             if req == FrameRequest::Continue {
                 animating = true;
             }
         }
+
+        let has_extra =
+            active_tab == TimerCardModeTab::Pomodoro || active_tab == TimerCardModeTab::Stopwatch;
+        self.card_motion
+            .set_targets(layout.motion_targets(has_extra));
+        let (motion_snap, card_animating) = self.card_motion.step(motion_dt);
+        animating |= card_animating;
         self.shell.animating = animating;
 
+        let hovered_preset = match hovered_id {
+            Some(TimerCardControlId::Preset(idx)) => Some(idx),
+            _ => None,
+        };
         let content = TimerCardContent {
             display,
             active_tab,
             pinned: self.shell.pinned,
             snapped: self.shell.snapped_edges,
+            task_label,
+            next_phase_preview,
+            laps: self.laps.entries(),
+            laps_scroll_dip: self.laps.scroll_dip(),
+            motion: motion_snap,
+            hovered_preset,
+            hovered_task_label: hovered_id == Some(TimerCardControlId::TaskLabel),
+            hovered_clear_laps: hovered_id == Some(TimerCardControlId::ClearLaps),
         };
         let draw_res = {
             let mut renderer_guard = state.renderer.borrow_mut();

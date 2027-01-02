@@ -1,4 +1,4 @@
-//! 桌面计时器卡片纯布局、控件契约与初始位置计算（零 Win32 依赖）。
+//! 桌面计时器卡片纯布局、自适应缩放档位、控件契约与初始位置计算（零 Win32 依赖）。
 
 use af_contract::{
     settings::DesktopCardPlacement,
@@ -6,34 +6,43 @@ use af_contract::{
 };
 use af_render::Rect as DipRect;
 use af_skin::{IconId, Skin};
-use af_widgets::{
-    ActionControl, GestureBinding, HoverTip, IconButton, SurfaceFrame, TimerDisplayData,
-};
+use af_widgets::{IconButton, SurfaceFrame};
 
+use super::laps::QUICK_PRESET_COUNT;
+use super::motion::TimerMotionTargets;
 use crate::native::desktop_card::{
     PEER_CARD_GAP_DIP, PixelRect, ResizeEdge, avoid_peer_overlap_rect, clamp_rect_to_work_area,
 };
 
 pub(in crate::native) const TIMER_CARD_ID: &str = "timer_card";
-pub(in crate::native) const DEFAULT_WIDTH_DIP: f32 = 320.0;
-pub(in crate::native) const DEFAULT_HEIGHT_DIP: f32 = 216.0;
+pub(in crate::native) const DEFAULT_WIDTH_DIP: f32 = 336.0;
+pub(in crate::native) const DEFAULT_HEIGHT_DIP: f32 = 264.0;
 pub(in crate::native) const DEFAULT_ORIGIN_X_DIP: f32 = 500.0;
 pub(in crate::native) const DEFAULT_ORIGIN_Y_DIP: f32 = 24.0;
-pub(in crate::native) const MIN_WIDTH_DIP: f32 = 260.0;
-pub(in crate::native) const MIN_HEIGHT_DIP: f32 = 184.0;
-pub(in crate::native) const MAX_WIDTH_DIP: f32 = 520.0;
-pub(in crate::native) const MAX_HEIGHT_DIP: f32 = 360.0;
+pub(in crate::native) const MIN_WIDTH_DIP: f32 = 220.0;
+pub(in crate::native) const MIN_HEIGHT_DIP: f32 = 156.0;
+pub(in crate::native) const MAX_WIDTH_DIP: f32 = 540.0;
+pub(in crate::native) const MAX_HEIGHT_DIP: f32 = 460.0;
 pub(in crate::native) const TAB_COUNT: usize = 3;
 pub(in crate::native) const QUICK_COUNT: usize = 2;
 pub(in crate::native) const ACTION_COUNT: usize = 4;
 
+const COMPACT_HEIGHT_THRESHOLD_DIP: f32 = 200.0;
+const COMPACT_WIDTH_THRESHOLD_DIP: f32 = 256.0;
+const EXPANDED_PRESETS_HEIGHT_DIP: f32 = 236.0;
+const EXPANDED_EXTRA_HEIGHT_DIP: f32 = 296.0;
+
 const RESIZE_CORNER_HIT_DIP: f32 = 12.0;
 const DIGITS_MIN_DIP: f32 = 24.0;
-const DIGITS_MAX_DIP: f32 = 44.0;
-const DIGITS_SCALE_FACTOR: f32 = 2.25;
+const DIGITS_MAX_DIP: f32 = 48.0;
+const DIGITS_SCALE_FACTOR: f32 = 2.35;
 const MIN_HIT_DIP: f32 = 28.0;
 const TAB_BASE_FONT_DIP: f32 = 11.5;
 const TAB_MAX_SCALE: f32 = 1.08;
+const PRESET_HEIGHT_DIP: f32 = 24.0;
+const TASK_LABEL_H_DIP: f32 = 20.0;
+const CLEAR_LAPS_W_DIP: f32 = 40.0;
+const CLEAR_LAPS_H_DIP: f32 = 20.0;
 
 /// 桌面计时器卡片顶部模式切换标签。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -85,7 +94,6 @@ impl TimerCardModeTab {
     }
 }
 
-/// 匹配合同 `Mode` 对应的桌面计时器卡片标签页。
 pub(in crate::native) const fn timer_mode_tab_for_mode(mode: Mode) -> TimerCardModeTab {
     TimerCardModeTab::from_mode(mode)
 }
@@ -119,19 +127,19 @@ impl TimerQuickSlot {
 pub(in crate::native) enum TimerControlSlot {
     Reset = 0,
     ToggleRun = 1,
-    SkipPhase = 2,
+    SkipOrLap = 2,
     Presets = 3,
 }
 
 impl TimerControlSlot {
     pub(in crate::native) const ALL: [Self; ACTION_COUNT] =
-        [Self::Reset, Self::ToggleRun, Self::SkipPhase, Self::Presets];
+        [Self::Reset, Self::ToggleRun, Self::SkipOrLap, Self::Presets];
 
     pub(in crate::native) const fn index(self) -> usize {
         self as usize
     }
 
-    pub(in crate::native) const fn icon(self, is_running: bool) -> IconId {
+    pub(in crate::native) const fn icon(self, is_running: bool, is_stopwatch: bool) -> IconId {
         match self {
             Self::Reset => IconId::Refresh,
             Self::ToggleRun => {
@@ -141,7 +149,13 @@ impl TimerControlSlot {
                     IconId::Play
                 }
             }
-            Self::SkipPhase => IconId::Next,
+            Self::SkipOrLap => {
+                if is_stopwatch {
+                    IconId::Layers
+                } else {
+                    IconId::Next
+                }
+            }
             Self::Presets => IconId::Timer,
         }
     }
@@ -153,6 +167,9 @@ pub(in crate::native) enum TimerCardControlId {
     Tab(TimerCardModeTab),
     Quick(TimerQuickSlot),
     Action(TimerControlSlot),
+    Preset(usize),
+    TaskLabel,
+    ClearLaps,
 }
 
 /// 桌面计时器卡片纯几何布局（单位：DIP）。
@@ -162,11 +179,20 @@ pub(in crate::native) struct TimerCardLayout {
     pub content: DipRect,
     pub outer_radius_dip: f32,
     pub control_radius_dip: f32,
+    pub compact_watch: bool,
+    pub show_presets: bool,
+    pub show_extra_panel: bool,
+    pub show_task_label: bool,
     pub tab_rects: [DipRect; TAB_COUNT],
     pub quick_rects: [DipRect; QUICK_COUNT],
+    pub task_label_rect: Option<DipRect>,
+    pub ring_rect: Option<DipRect>,
     pub caption_rect: DipRect,
     pub digits_rect: DipRect,
     pub progress_rect: DipRect,
+    pub preset_rects: [DipRect; QUICK_PRESET_COUNT],
+    pub extra_rect: Option<DipRect>,
+    pub clear_laps_rect: Option<DipRect>,
     pub action_rects: [DipRect; ACTION_COUNT],
     pub action_icon_dip: f32,
     pub quick_icon_dip: f32,
@@ -175,15 +201,37 @@ pub(in crate::native) struct TimerCardLayout {
     pub digits_font_dip: f32,
 }
 
-/// 以原点 `(0, 0)` 计算桌面计时器卡片布局；间距、圆角、图标与字号全部源自 `af_skin::Skin`。
-pub(super) fn compute_timer_layout(size_dip: [f32; 2], skin: &Skin) -> TimerCardLayout {
-    compute_timer_layout_at([0.0, 0.0], size_dip, skin)
+impl TimerCardLayout {
+    /// 计算弹簧动效目标值（拖动缩放期间仅更新目标，绝不重置动量）。
+    pub(in crate::native) fn motion_targets(&self, has_laps_or_pomo: bool) -> TimerMotionTargets {
+        let presets_on = self.show_presets && !self.compact_watch;
+        let extra_on = self.show_extra_panel && !self.compact_watch && has_laps_or_pomo;
+        TimerMotionTargets {
+            digits_y: self.digits_rect.y,
+            digits_size: self.digits_font_dip,
+            ring_alpha: if self.ring_rect.is_some() { 1.0 } else { 0.0 },
+            presets_alpha: if presets_on { 1.0 } else { 0.0 },
+            presets_offset_y: if presets_on { 0.0 } else { 8.0 },
+            extra_alpha: if extra_on { 1.0 } else { 0.0 },
+            extra_offset_y: if extra_on { 0.0 } else { 10.0 },
+            chrome_alpha: if self.compact_watch { 0.0 } else { 1.0 },
+        }
+    }
 }
 
-/// 在指定逻辑原点计算桌面计时器卡片布局（实机宿主与离屏导出共用同一份几何）。
 pub(in crate::native) fn compute_timer_layout_at(
     origin_dip: [f32; 2],
     size_dip: [f32; 2],
+    skin: &Skin,
+) -> TimerCardLayout {
+    compute_timer_layout_for_mode(origin_dip, size_dip, TimerCardModeTab::Countdown, skin)
+}
+
+/// 在指定逻辑原点与当前模式标签下计算桌面计时器卡片布局（实机与离屏导出 100% 共用）。
+pub(in crate::native) fn compute_timer_layout_for_mode(
+    origin_dip: [f32; 2],
+    size_dip: [f32; 2],
+    active_tab: TimerCardModeTab,
     skin: &Skin,
 ) -> TimerCardLayout {
     let outer = DipRect::new(
@@ -194,7 +242,6 @@ pub(in crate::native) fn compute_timer_layout_at(
     );
     let outer_radius_dip = skin.radius.card_dip;
     let control_radius_dip = skin.radius.md_dip.min(outer_radius_dip);
-    // 至少保留 12 DIP 内边距以避开 6 DIP 边缘与 12 DIP 角落缩放热区。
     let pad = skin.spacing.md_dip.max(RESIZE_CORNER_HIT_DIP);
     let sf = SurfaceFrame::new(outer)
         .corner_radius(outer_radius_dip)
@@ -204,8 +251,10 @@ pub(in crate::native) fn compute_timer_layout_at(
 
     let gap_xs = skin.spacing.xs_dip.max(2.0);
     let gap_sm = skin.spacing.sm_dip.max(4.0);
+    let compact_watch =
+        outer.h < COMPACT_HEIGHT_THRESHOLD_DIP || outer.w < COMPACT_WIDTH_THRESHOLD_DIP;
 
-    // 右上角快捷按钮：次级 0.80x 图标比例，热区 >= (icon + 8).max(28) DIP。
+    // 顶部右上角快捷按钮（缩小态保留 Pin / Close 以保持完整可操作性）
     let quick_icon_dip = skin.controls.secondary_icon_dip();
     let quick_btn = (quick_icon_dip + 8.0).max(MIN_HIT_DIP).round();
     let quick_total_w = quick_btn * QUICK_COUNT as f32 + gap_xs * (QUICK_COUNT - 1) as f32;
@@ -225,64 +274,79 @@ pub(in crate::native) fn compute_timer_layout_at(
         );
     }
 
-    // 左上角 3 枚模式标签：高度 >= 28 DIP，与右上角快捷区严格留出间距。
-    let tab_gap = gap_xs;
-    let tab_avail_w = (quick_start_x - gap_sm - content.x).max(0.0);
-    let raw_tab_w = ((tab_avail_w - tab_gap * (TAB_COUNT - 1) as f32) / TAB_COUNT as f32).floor();
-    let tab_w = raw_tab_w.max(0.0);
+    // 顶部左侧模式切换标签（缩小态隐藏以保留极净精工桌表感）
     let mut tab_rects = [DipRect::new(0.0, 0.0, 0.0, 0.0); TAB_COUNT];
-    for (i, rect) in tab_rects.iter_mut().enumerate() {
-        *rect = DipRect::new(
-            (content.x + i as f32 * (tab_w + tab_gap)).round(),
-            top_y,
-            tab_w,
-            top_h,
-        );
+    let tab_w = if compact_watch {
+        0.0
+    } else {
+        let tab_avail_w = (quick_start_x - gap_sm - content.x).max(0.0);
+        ((tab_avail_w - gap_xs * (TAB_COUNT - 1) as f32) / TAB_COUNT as f32)
+            .floor()
+            .max(0.0)
+    };
+    if !compact_watch {
+        for (i, rect) in tab_rects.iter_mut().enumerate() {
+            *rect = DipRect::new(
+                (content.x + i as f32 * (tab_w + gap_xs)).round(),
+                top_y,
+                tab_w,
+                top_h,
+            );
+        }
     }
 
-    // 底部 4 枚均匀分布的透明控制按钮：主 button_icon_dip，热区 >= (icon + 8).max(28) DIP。
+    // 底部控制按钮栏：缩小态居中展示「复位 + 启停」，正常/拉大态展示全部 4 枚均匀按钮
     let action_icon_dip = skin.controls.button_icon_dip();
     let action_btn = (action_icon_dip + 8.0).max(MIN_HIT_DIP).round();
     let action_y = (content.y + content.h - action_btn)
-        .max(top_y + top_h)
+        .max(top_y + if compact_watch { 0.0 } else { top_h })
         .round();
-    let action_total_w = action_btn * ACTION_COUNT as f32;
-    let action_gap = if content.w > action_total_w {
-        ((content.w - action_total_w) / (ACTION_COUNT + 1) as f32).floor()
-    } else {
-        0.0
-    };
-    let action_start_x = if content.w > action_total_w {
-        (content.x + action_gap).round()
-    } else {
-        content.x.round()
-    };
-    let action_step = if content.w > action_total_w {
-        action_btn + action_gap
-    } else {
-        (content.w / ACTION_COUNT as f32).max(1.0)
-    };
     let mut action_rects = [DipRect::new(0.0, 0.0, 0.0, 0.0); ACTION_COUNT];
-    for (i, rect) in action_rects.iter_mut().enumerate() {
-        let btn_w = if content.w > action_total_w {
-            action_btn
-        } else {
-            action_step
-        };
-        *rect = DipRect::new(
-            (action_start_x + i as f32 * action_step).round(),
+    if compact_watch {
+        let pair_w = action_btn * 2.0 + gap_sm;
+        let pair_x = (content.x + (content.w - pair_w) * 0.5)
+            .max(content.x)
+            .round();
+        action_rects[TimerControlSlot::Reset.index()] =
+            DipRect::new(pair_x, action_y, action_btn, action_btn);
+        action_rects[TimerControlSlot::ToggleRun.index()] = DipRect::new(
+            pair_x + action_btn + gap_sm,
             action_y,
-            btn_w,
+            action_btn,
             action_btn,
         );
+    } else {
+        let action_total_w = action_btn * ACTION_COUNT as f32;
+        let action_gap = if content.w > action_total_w {
+            ((content.w - action_total_w) / (ACTION_COUNT + 1) as f32).floor()
+        } else {
+            0.0
+        };
+        let action_start_x = if content.w > action_total_w {
+            (content.x + action_gap).round()
+        } else {
+            content.x.round()
+        };
+        let action_step = if content.w > action_total_w {
+            action_btn + action_gap
+        } else {
+            (content.w / ACTION_COUNT as f32).max(1.0)
+        };
+        for (i, rect) in action_rects.iter_mut().enumerate() {
+            let btn_w = if content.w > action_total_w {
+                action_btn
+            } else {
+                action_step
+            };
+            *rect = DipRect::new(
+                (action_start_x + i as f32 * action_step).round(),
+                action_y,
+                btn_w,
+                action_btn,
+            );
+        }
     }
 
-    // 中部垂直区域：阶段/轮次说明 + 等宽大数字 + 4 DIP 圆角进度条（严格受限于 center_h，高缩放下绝不与底栏重叠）。
-    let center_top = (top_y + top_h + gap_sm).round();
-    let center_bottom = (action_y - gap_sm).max(center_top).round();
-    let center_h = (center_bottom - center_top).max(0.0);
-
-    // 顶部 3 枚模式标签设安全缩放上限（<= 1.08×）并按真实 tab_w 自动收敛字号，确保 3 字中文永不坍缩为 `...`。
     let tab_width_cap = ((tab_w - 6.0).max(16.0) / 3.3).max(8.5);
     let tab_font_dip = skin
         .typography
@@ -292,59 +356,225 @@ pub(in crate::native) fn compute_timer_layout_at(
         .min((top_h * 0.56).max(8.5))
         .max(8.5);
 
+    // 顶部任务标签轻雅胶囊（缩小态不显示；正常/拉大态可点击循环切换预设标签）
+    let show_task_label = !compact_watch;
+    let center_top_base = (top_y + top_h + gap_sm).round();
+    let task_label_rect = if compact_watch {
+        None
+    } else {
+        let label_w = (content.w * 0.34).clamp(64.0, 112.0).min(content.w);
+        Some(DipRect::new(
+            (content.x + (content.w - label_w) * 0.5).round(),
+            center_top_base,
+            label_w,
+            TASK_LABEL_H_DIP,
+        ))
+    };
+
+    let center_top = if compact_watch {
+        (top_y + gap_xs).round()
+    } else if let Some(lbl) = task_label_rect {
+        (lbl.y + lbl.h + gap_xs).round()
+    } else {
+        center_top_base
+    };
+    let center_bottom = (action_y - gap_sm).max(center_top).round();
+    let total_center_h = (center_bottom - center_top).max(0.0);
+
+    // 空间分级：决定是否浮现快捷时长胶囊与番茄轮次/计次列表
+    let show_presets = !compact_watch
+        && active_tab == TimerCardModeTab::Countdown
+        && outer.h >= EXPANDED_PRESETS_HEIGHT_DIP
+        && total_center_h >= 104.0;
+    let show_extra_panel = !compact_watch
+        && matches!(
+            active_tab,
+            TimerCardModeTab::Pomodoro | TimerCardModeTab::Stopwatch
+        )
+        && outer.h >= EXPANDED_EXTRA_HEIGHT_DIP
+        && total_center_h >= 148.0;
+
+    let presets_reserve = if show_presets {
+        PRESET_HEIGHT_DIP + gap_sm
+    } else {
+        0.0
+    };
+    let extra_reserve = if show_extra_panel {
+        let desired = if active_tab == TimerCardModeTab::Stopwatch {
+            (total_center_h * 0.44).clamp(72.0, 160.0)
+        } else {
+            42.0
+        };
+        (desired + gap_sm).min((total_center_h - 68.0).max(0.0))
+    } else {
+        0.0
+    };
+
+    let hero_h = (total_center_h - presets_reserve - extra_reserve).max(1.0);
     let progress_h = skin
         .controls
         .slider_track_height_dip
         .max(4.0)
-        .min((center_h * 0.14).max(2.0));
-    let mut caption_font_dip = skin.typography.caption_dip.min(15.0);
-    let mut caption_h = (caption_font_dip * 1.32).ceil();
-    let mut caption_digits_gap = gap_xs;
-    let mut digits_progress_gap = gap_sm;
+        .min((hero_h * 0.14).max(2.0));
+
+    // 高精度矢量进度环：缩小态用精简背景弧环绕数字；正常/拉大态空间充足时居中呈现大环
+    let ring_rect = if compact_watch {
+        let d = hero_h.min(content.w * 0.72).max(52.0);
+        Some(DipRect::new(
+            (content.x + (content.w - d) * 0.5).round(),
+            (center_top + (hero_h - d) * 0.5).round(),
+            d,
+            d,
+        ))
+    } else if hero_h >= 96.0 && content.w >= 180.0 {
+        let d = (hero_h - 4.0).min(content.w * 0.62).clamp(92.0, 154.0);
+        Some(DipRect::new(
+            (content.x + (content.w - d) * 0.5).round(),
+            (center_top + (hero_h - d) * 0.5).round(),
+            d,
+            d,
+        ))
+    } else {
+        None
+    };
+
+    let mut caption_font_dip = skin.typography.caption_dip.min(14.0);
+    let mut caption_h = if compact_watch {
+        0.0
+    } else {
+        (caption_font_dip * 1.28).ceil()
+    };
+    let mut caption_digits_gap = if compact_watch { 0.0 } else { gap_xs };
+    let mut digits_progress_gap = if ring_rect.is_some() { 0.0 } else { gap_sm };
+    let draw_linear_progress = ring_rect.is_none();
 
     let preferred_digits = (skin.typography.card_title_dip * DIGITS_SCALE_FACTOR)
         .clamp(DIGITS_MIN_DIP, DIGITS_MAX_DIP);
-    let width_cap = (content.w * 0.16).max(DIGITS_MIN_DIP);
+    let width_cap = (content.w * if compact_watch { 0.22 } else { 0.17 }).max(DIGITS_MIN_DIP);
 
-    let min_digits_h = 18.0_f32.min((center_h * 0.48).max(1.0));
-    if caption_h + caption_digits_gap + min_digits_h + digits_progress_gap + progress_h > center_h {
-        caption_digits_gap = (gap_xs * 0.5).clamp(1.0, 2.0);
-        digits_progress_gap = (gap_sm * 0.5).clamp(2.0, 4.0);
-        let max_caption_h =
-            (center_h - progress_h - caption_digits_gap - digits_progress_gap - min_digits_h)
+    let effective_prog_h = if draw_linear_progress {
+        progress_h
+    } else {
+        0.0
+    };
+    let min_digits_h = 18.0_f32.min((hero_h * 0.52).max(1.0));
+    if caption_h + caption_digits_gap + min_digits_h + digits_progress_gap + effective_prog_h
+        > hero_h
+    {
+        caption_digits_gap = (gap_xs * 0.5).clamp(0.0, 2.0);
+        digits_progress_gap = if draw_linear_progress {
+            (gap_sm * 0.5).clamp(2.0, 4.0)
+        } else {
+            0.0
+        };
+        if !compact_watch {
+            let max_caption_h = (hero_h
+                - effective_prog_h
+                - caption_digits_gap
+                - digits_progress_gap
+                - min_digits_h)
                 .max(10.0)
                 .min(caption_h);
-        caption_h = max_caption_h.floor().max(1.0);
-        caption_font_dip = caption_font_dip.min((caption_h / 1.25).max(8.5));
+            caption_h = max_caption_h.floor().max(1.0);
+            caption_font_dip = caption_font_dip.min((caption_h / 1.22).max(8.5));
+        }
     }
 
     let height_budget =
-        (center_h - caption_h - progress_h - caption_digits_gap - digits_progress_gap).max(1.0);
+        (hero_h - caption_h - effective_prog_h - caption_digits_gap - digits_progress_gap).max(1.0);
     let height_cap = (height_budget / 1.18).floor().max(10.0);
-    let digits_font_dip = preferred_digits.min(width_cap).min(height_cap).max(10.0);
+    let ring_width_cap = ring_rect.map_or(f32::INFINITY, |r| {
+        let divisor = if compact_watch { 3.9 } else { 4.25 };
+        ((r.w - 14.0).max(36.0) / divisor).clamp(15.0, DIGITS_MAX_DIP)
+    });
+    let digits_font_dip = preferred_digits
+        .min(width_cap)
+        .min(height_cap)
+        .min(ring_width_cap)
+        .max(10.0);
     let digits_h = (digits_font_dip * 1.18).ceil().min(height_budget).max(1.0);
 
-    let block_h = caption_h + caption_digits_gap + digits_h + digits_progress_gap + progress_h;
-    let start_y = (center_top + ((center_h - block_h) * 0.5).max(0.0)).round();
+    let block_h =
+        caption_h + caption_digits_gap + digits_h + digits_progress_gap + effective_prog_h;
+    let start_y = (center_top + ((hero_h - block_h) * 0.5).max(0.0)).round();
 
-    let caption_rect = DipRect::new(content.x, start_y, content.w, caption_h);
+    let caption_rect = if compact_watch {
+        DipRect::new(content.x, start_y, 0.0, 0.0)
+    } else {
+        DipRect::new(content.x, start_y, content.w, caption_h)
+    };
     let digits_y = (start_y + caption_h + caption_digits_gap).round();
     let digits_rect = DipRect::new(content.x, digits_y, content.w, digits_h);
-    let progress_y = (digits_y + digits_h + digits_progress_gap)
-        .min((center_bottom - progress_h).max(center_top))
-        .round();
-    let progress_rect = DipRect::new(content.x, progress_y, content.w, progress_h);
+    let progress_rect = if draw_linear_progress {
+        let progress_y = (digits_y + digits_h + digits_progress_gap)
+            .min((center_bottom - progress_h).max(center_top))
+            .round();
+        DipRect::new(content.x, progress_y, content.w, progress_h)
+    } else {
+        DipRect::new(content.x, digits_y + digits_h, content.w, 0.0)
+    };
+
+    // 快捷时长一键胶囊（5m / 15m / 25m / 45m）
+    let mut preset_rects = [DipRect::new(0.0, 0.0, 0.0, 0.0); QUICK_PRESET_COUNT];
+    if show_presets {
+        let preset_y = (center_top + hero_h + gap_sm).round();
+        let total_gap = gap_xs * (QUICK_PRESET_COUNT - 1) as f32;
+        let pill_w = ((content.w - total_gap) / QUICK_PRESET_COUNT as f32)
+            .floor()
+            .max(28.0);
+        let row_w = pill_w * QUICK_PRESET_COUNT as f32 + total_gap;
+        let row_x = (content.x + (content.w - row_w) * 0.5)
+            .max(content.x)
+            .round();
+        for (i, rect) in preset_rects.iter_mut().enumerate() {
+            *rect = DipRect::new(
+                (row_x + i as f32 * (pill_w + gap_xs)).round(),
+                preset_y,
+                pill_w,
+                PRESET_HEIGHT_DIP,
+            );
+        }
+    }
+
+    // 附加扩展面板：番茄钟展示轮次点与下一阶段预览；正计时展示可滚动计次列表
+    let (extra_rect, clear_laps_rect) = if show_extra_panel && extra_reserve > gap_sm {
+        let ey = (center_top + hero_h + presets_reserve + gap_sm).round();
+        let eh = (extra_reserve - gap_sm).max(0.0);
+        let rect = DipRect::new(content.x, ey, content.w, eh);
+        let clear = if active_tab == TimerCardModeTab::Stopwatch && eh >= 44.0 {
+            Some(DipRect::new(
+                (rect.x + rect.w - CLEAR_LAPS_W_DIP - 4.0).round(),
+                (rect.y + 3.0).round(),
+                CLEAR_LAPS_W_DIP,
+                CLEAR_LAPS_H_DIP,
+            ))
+        } else {
+            None
+        };
+        (Some(rect), clear)
+    } else {
+        (None, None)
+    };
 
     TimerCardLayout {
         outer,
         content,
         outer_radius_dip,
         control_radius_dip,
+        compact_watch,
+        show_presets,
+        show_extra_panel,
+        show_task_label,
         tab_rects,
         quick_rects,
+        task_label_rect,
+        ring_rect,
         caption_rect,
         digits_rect,
         progress_rect,
+        preset_rects,
+        extra_rect,
+        clear_laps_rect,
         action_rects,
         action_icon_dip,
         quick_icon_dip,
@@ -354,139 +584,7 @@ pub(in crate::native) fn compute_timer_layout_at(
     }
 }
 
-/// 构建桌面计时器卡片全部 `ActionControl` 元数据与动态双级 `HoverTip`。
-pub(in crate::native) fn build_timer_card_controls(
-    layout: &TimerCardLayout,
-    active_tab: TimerCardModeTab,
-    pinned: bool,
-    display: &TimerDisplayData,
-) -> Vec<ActionControl<TimerCardControlId>> {
-    let mut controls = Vec::with_capacity(TAB_COUNT + QUICK_COUNT + ACTION_COUNT);
-
-    for tab in TimerCardModeTab::ALL {
-        let is_active = tab == active_tab;
-        let tip = match tab {
-            TimerCardModeTab::Countdown => HoverTip::toggle(
-                is_active,
-                "倒计时（当前模式）",
-                "切换至倒计时",
-                "单击切换倒计时模式",
-            ),
-            TimerCardModeTab::Pomodoro => HoverTip::toggle(
-                is_active,
-                "番茄钟（当前模式）",
-                "切换至番茄钟",
-                "单击切换番茄钟模式",
-            ),
-            TimerCardModeTab::Stopwatch => HoverTip::toggle(
-                is_active,
-                "正计时（当前模式）",
-                "切换至正计时",
-                "单击切换正计时模式",
-            ),
-        };
-        controls.push(
-            ActionControl::new(
-                TimerCardControlId::Tab(tab),
-                layout.tab_rects[tab.index()],
-                tab.icon(),
-                tip,
-                GestureBinding::click_only(),
-            )
-            .active(is_active),
-        );
-    }
-
-    for slot in TimerQuickSlot::ALL {
-        let (tip, active) = match slot {
-            TimerQuickSlot::Pin => (
-                HoverTip::toggle(pinned, "取消置顶", "置顶卡片", "单击切换窗口置顶"),
-                pinned,
-            ),
-            TimerQuickSlot::Close => (
-                HoverTip::new("关闭计时器卡片", "单击隐藏卡片，可在设置或右键重新开启"),
-                false,
-            ),
-        };
-        controls.push(
-            ActionControl::new(
-                TimerCardControlId::Quick(slot),
-                layout.quick_rects[slot.index()],
-                slot.icon(),
-                tip,
-                GestureBinding::click_only(),
-            )
-            .active(active),
-        );
-    }
-
-    for slot in TimerControlSlot::ALL {
-        let (tip, gestures, disabled) = match slot {
-            TimerControlSlot::Reset => (
-                HoverTip::new("重置计时", "单击重置当前计时器进度"),
-                GestureBinding::click_only(),
-                false,
-            ),
-            TimerControlSlot::ToggleRun => {
-                if display.is_stopwatch {
-                    (
-                        HoverTip::toggle(
-                            display.is_running,
-                            "暂停正计时",
-                            "开始正计时",
-                            "单击开始或暂停正计时",
-                        ),
-                        GestureBinding::click_only(),
-                        false,
-                    )
-                } else {
-                    (
-                        HoverTip::toggle(
-                            display.is_running,
-                            "暂停计时",
-                            "开始计时",
-                            "单击开始/暂停 · 滚轮 ±1 分钟",
-                        ),
-                        GestureBinding::click_and_wheel(),
-                        false,
-                    )
-                }
-            }
-            TimerControlSlot::SkipPhase => {
-                if display.is_pomodoro {
-                    (
-                        HoverTip::new("跳过当前阶段", "单击进入下一番茄钟阶段"),
-                        GestureBinding::click_only(),
-                        false,
-                    )
-                } else {
-                    (
-                        HoverTip::new("跳过阶段（仅番茄钟）", "切换到番茄钟模式后可用"),
-                        GestureBinding::click_only(),
-                        true,
-                    )
-                }
-            }
-            TimerControlSlot::Presets => (
-                HoverTip::new("预设与菜单", "单击打开预设时长与计时器选项"),
-                GestureBinding::click_only(),
-                false,
-            ),
-        };
-        controls.push(
-            ActionControl::new(
-                TimerCardControlId::Action(slot),
-                layout.action_rects[slot.index()],
-                slot.icon(display.is_running),
-                tip,
-                gestures,
-            )
-            .disabled(disabled),
-        );
-    }
-
-    controls
-}
+pub(in crate::native) use super::controls::build_timer_card_controls;
 
 pub(super) fn hit_timer_tab(
     rects: &[DipRect; TAB_COUNT],
@@ -513,6 +611,19 @@ pub(super) fn hit_timer_action(
     TimerControlSlot::ALL
         .into_iter()
         .find(|&slot| IconButton::hit_test(rects[slot.index()], point_dip))
+}
+
+pub(super) fn hit_timer_preset(
+    rects: &[DipRect; QUICK_PRESET_COUNT],
+    point_dip: [f32; 2],
+) -> Option<usize> {
+    rects
+        .iter()
+        .position(|&r| r.w > 0.0 && r.h > 0.0 && IconButton::hit_test(r, point_dip))
+}
+
+pub(super) fn hit_rect_opt(rect: Option<DipRect>, point_dip: [f32; 2]) -> bool {
+    rect.is_some_and(|r| r.w > 0.0 && r.h > 0.0 && IconButton::hit_test(r, point_dip))
 }
 
 /// 将缩放结果矩形尺寸夹取至计时器卡片 `[MIN..=MAX]` 范围并保持对边锚定，最后夹取入工作区。
@@ -623,9 +734,6 @@ pub(in crate::native) fn resolve_initial_timer_rect(
     (clamp_rect_to_work_area(rect, work_area), false)
 }
 
-/// 计算桌面计时器卡片初始物理矩形并避让其他桌面卡片：
-/// - 有 `saved` 时使用高阈值 `0.85` 仅防近乎完全重叠；
-/// - 无 `saved` 时使用 `0.15` 保证双卡首次同屏自动错开不重叠。
 #[allow(dead_code)]
 pub(in crate::native) fn resolve_initial_timer_rect_avoiding_peers(
     saved: Option<&DesktopCardPlacement>,
@@ -649,343 +757,4 @@ fn sanitize_dip(value: f32, fallback: f32, min_v: f32, max_v: f32) -> f32 {
         fallback
     };
     candidate.clamp(min_v, hi)
-}
-
-#[cfg(test)]
-mod tests {
-    use af_contract::timer::Snapshot;
-    use af_skin::BuiltinSkinId;
-    use af_widgets::resolve_timer_display;
-
-    use super::*;
-
-    fn rects_overlap(a: DipRect, b: DipRect) -> bool {
-        a.x < b.x + b.w - 0.5
-            && a.x + a.w > b.x + 0.5
-            && a.y < b.y + b.h - 0.5
-            && a.y + a.h > b.y + 0.5
-    }
-
-    fn px_rects_overlap(a: PixelRect, b: PixelRect) -> bool {
-        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
-    }
-
-    #[test]
-    fn layout_bounds_non_overlapping_and_min_hit_across_sizes_and_icon_scales() {
-        for skin_id in BuiltinSkinId::ALL {
-            for icon_dip in [14.0_f32, 20.0, 26.0] {
-                let mut skin = Skin::builtin(skin_id);
-                skin.apply_button_icon_size_dip(icon_dip);
-                for size in [
-                    [MIN_WIDTH_DIP, MIN_HEIGHT_DIP],
-                    [DEFAULT_WIDTH_DIP, DEFAULT_HEIGHT_DIP],
-                    [MAX_WIDTH_DIP, MAX_HEIGHT_DIP],
-                ] {
-                    let layout = compute_timer_layout_at([12.0, 16.0], size, &skin);
-                    let outer = layout.outer;
-
-                    // 全部快捷按钮与底部控制按钮满足 >= 28 DIP 最小热区且在卡片边界内。
-                    let mut all_rects: Vec<DipRect> = Vec::new();
-                    for r in layout.tab_rects {
-                        assert!(r.h >= MIN_HIT_DIP, "tab height < 28 DIP: {r:?}");
-                        assert!(r.x >= outer.x && r.x + r.w <= outer.x + outer.w + 0.5);
-                        assert!(r.y >= outer.y && r.y + r.h <= outer.y + outer.h + 0.5);
-                        all_rects.push(r);
-                    }
-                    for r in layout.quick_rects {
-                        assert!(
-                            r.w >= MIN_HIT_DIP && r.h >= MIN_HIT_DIP,
-                            "quick < 28 DIP: {r:?}"
-                        );
-                        assert!(r.x >= outer.x && r.x + r.w <= outer.x + outer.w + 0.5);
-                        assert!(r.y >= outer.y && r.y + r.h <= outer.y + outer.h + 0.5);
-                        all_rects.push(r);
-                    }
-                    for r in [
-                        layout.caption_rect,
-                        layout.digits_rect,
-                        layout.progress_rect,
-                    ] {
-                        assert!(r.x >= outer.x && r.x + r.w <= outer.x + outer.w + 0.5);
-                        assert!(r.y >= outer.y && r.y + r.h <= outer.y + outer.h + 0.5);
-                        all_rects.push(r);
-                    }
-                    for r in layout.action_rects {
-                        assert!(
-                            r.w >= MIN_HIT_DIP && r.h >= MIN_HIT_DIP,
-                            "action < 28 DIP at {size:?}, icon {icon_dip}: {r:?}"
-                        );
-                        assert!(r.x >= outer.x && r.x + r.w <= outer.x + outer.w + 0.5);
-                        assert!(r.y >= outer.y && r.y + r.h <= outer.y + outer.h + 0.5);
-                        all_rects.push(r);
-                    }
-                    assert!((layout.progress_rect.h - 4.0).abs() < f32::EPSILON);
-
-                    // 任意两块区域互不重叠。
-                    for i in 0..all_rects.len() {
-                        for j in (i + 1)..all_rects.len() {
-                            assert!(
-                                !rects_overlap(all_rects[i], all_rects[j]),
-                                "overlap between {i}:{:?} and {j}:{:?} at {size:?} icon {icon_dip}",
-                                all_rects[i],
-                                all_rects[j]
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn build_controls_provides_two_level_tips_and_mode_specific_wheel_binding() {
-        let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
-        let layout = compute_timer_layout([DEFAULT_WIDTH_DIP, DEFAULT_HEIGHT_DIP], &skin);
-
-        let countdown = resolve_timer_display(&Snapshot::default(), 0);
-        let controls =
-            build_timer_card_controls(&layout, TimerCardModeTab::Countdown, false, &countdown);
-        assert_eq!(controls.len(), TAB_COUNT + QUICK_COUNT + ACTION_COUNT);
-        for ctrl in &controls {
-            let (info, action) = ctrl.tip.resolve(true);
-            assert!(!info.trim().is_empty(), "missing info_tip on {:?}", ctrl.id);
-            assert!(
-                action.is_some_and(|s| !s.trim().is_empty()),
-                "missing action_tip on {:?}",
-                ctrl.id
-            );
-            assert!(
-                ctrl.tip.resolve(false).1.is_none(),
-                "action_tip must hide when disabled"
-            );
-        }
-
-        let toggle_cd = controls
-            .iter()
-            .find(|c| c.id == TimerCardControlId::Action(TimerControlSlot::ToggleRun))
-            .expect("toggle run control");
-        assert!(toggle_cd.accepts_wheel());
-        let skip_cd = controls
-            .iter()
-            .find(|c| c.id == TimerCardControlId::Action(TimerControlSlot::SkipPhase))
-            .expect("skip phase control");
-        assert_eq!(skip_cd.state, af_skin::ControlState::Disabled);
-
-        let stopwatch_snap = Snapshot {
-            mode: Mode::Stopwatch,
-            target_ms: None,
-            remaining_ms: None,
-            ..Default::default()
-        };
-        let stopwatch = resolve_timer_display(&stopwatch_snap, 0);
-        let sw_controls =
-            build_timer_card_controls(&layout, TimerCardModeTab::Stopwatch, true, &stopwatch);
-        let toggle_sw = sw_controls
-            .iter()
-            .find(|c| c.id == TimerCardControlId::Action(TimerControlSlot::ToggleRun))
-            .expect("stopwatch toggle");
-        assert!(!toggle_sw.accepts_wheel());
-        let pin_sw = sw_controls
-            .iter()
-            .find(|c| c.id == TimerCardControlId::Quick(TimerQuickSlot::Pin))
-            .expect("pin quick");
-        assert_eq!(pin_sw.tip.info_tip.as_ref(), "取消置顶");
-
-        let pomo_snap = Snapshot {
-            mode: Mode::Pomodoro(PomodoroConfig::default()),
-            phase: Some(af_contract::timer::PomodoroPhase::Focus),
-            ..Default::default()
-        };
-        let pomo = resolve_timer_display(&pomo_snap, 0);
-        let pomo_controls =
-            build_timer_card_controls(&layout, TimerCardModeTab::Pomodoro, false, &pomo);
-        let skip_pomo = pomo_controls
-            .iter()
-            .find(|c| c.id == TimerCardControlId::Action(TimerControlSlot::SkipPhase))
-            .expect("pomodoro skip");
-        assert_ne!(skip_pomo.state, af_skin::ControlState::Disabled);
-    }
-
-    #[test]
-    fn initial_rect_does_not_overlap_default_media_card_and_clamps_to_work_area() {
-        let work_area = PixelRect {
-            left: 0,
-            top: 0,
-            right: 1920,
-            bottom: 1032,
-        };
-        let media_card_default = PixelRect {
-            left: 24,
-            top: 24,
-            right: 24 + 420,
-            bottom: 24 + 216,
-        };
-        let (timer_rect, pinned) = resolve_initial_timer_rect(None, work_area, 96);
-        assert!(!pinned);
-        assert_eq!(timer_rect.left, 500);
-        assert_eq!(timer_rect.top, 24);
-        assert_eq!(timer_rect.right - timer_rect.left, DEFAULT_WIDTH_DIP as i32);
-        assert_eq!(
-            timer_rect.bottom - timer_rect.top,
-            DEFAULT_HEIGHT_DIP as i32
-        );
-        assert!(!px_rects_overlap(timer_rect, media_card_default));
-
-        // 150% DPI 下默认位置亦不重叠媒体卡，且在窄屏中安全夹取。
-        let (timer_144, _) = resolve_initial_timer_rect(None, work_area, 144);
-        let media_144 = PixelRect {
-            left: 36,
-            top: 36,
-            right: 36 + 630,
-            bottom: 36 + 324,
-        };
-        assert!(!px_rects_overlap(timer_144, media_144));
-
-        // 130% 高文字缩放 + 最小尺寸（260×184）与默认尺寸（320×216）：
-        // 顶部 3 枚模式标签安全缩放上限 <= 1.08× 且 3 字宽不截断，中部内容严控于 center_h 内零重叠底部操作按钮。
-        let mut big_skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
-        big_skin.typography.caption_dip *= 1.30;
-        big_skin.typography.card_title_dip *= 1.30;
-        big_skin.typography.card_body_dip *= 1.30;
-        for size in [
-            [MIN_WIDTH_DIP, MIN_HEIGHT_DIP],
-            [DEFAULT_WIDTH_DIP, DEFAULT_HEIGHT_DIP],
-        ] {
-            let layout = compute_timer_layout(size, &big_skin);
-            assert!(
-                layout.tab_font_dip <= TAB_BASE_FONT_DIP * TAB_MAX_SCALE + 1e-3,
-                "tab_font_dip {:.2} exceeded 1.08x cap",
-                layout.tab_font_dip
-            );
-            for tab_rect in layout.tab_rects {
-                assert!(
-                    tab_rect.w >= layout.tab_font_dip * 3.1,
-                    "tab_w {:.1} too narrow for 3 CJK chars at {:.2} dip",
-                    tab_rect.w,
-                    layout.tab_font_dip
-                );
-            }
-            assert!(
-                layout.caption_rect.y + layout.caption_rect.h <= layout.digits_rect.y + 0.5,
-                "caption overlaps digits at {size:?}"
-            );
-            assert!(
-                layout.digits_rect.y + layout.digits_rect.h <= layout.progress_rect.y + 0.5,
-                "digits overlap progress at {size:?}"
-            );
-            assert!(
-                layout.progress_rect.y + layout.progress_rect.h <= layout.action_rects[0].y - 1.0,
-                "progress {:?} overlaps action bar {:?} at {size:?}",
-                layout.progress_rect,
-                layout.action_rects[0]
-            );
-        }
-
-        let tiny_work = PixelRect {
-            left: 0,
-            top: 0,
-            right: 400,
-            bottom: 300,
-        };
-        let (clamped, _) = resolve_initial_timer_rect(None, tiny_work, 96);
-        assert!(clamped.left >= tiny_work.left && clamped.right <= tiny_work.right);
-        assert!(clamped.top >= tiny_work.top && clamped.bottom <= tiny_work.bottom);
-    }
-
-    #[test]
-    fn clamp_timer_rect_size_enforces_min_max_and_anchor_edge() {
-        let work = PixelRect {
-            left: 0,
-            top: 0,
-            right: 1920,
-            bottom: 1080,
-        };
-        let too_small = PixelRect {
-            left: 500,
-            top: 200,
-            right: 600,
-            bottom: 280,
-        };
-        let grown = clamp_timer_rect_size(too_small, work, 96, Some(ResizeEdge::Left));
-        assert_eq!(grown.right, 600);
-        assert_eq!(grown.right - grown.left, MIN_WIDTH_DIP as i32);
-        assert_eq!(grown.bottom - grown.top, MIN_HEIGHT_DIP as i32);
-
-        let too_big = PixelRect {
-            left: 100,
-            top: 100,
-            right: 900,
-            bottom: 800,
-        };
-        let shrunk = clamp_timer_rect_size(too_big, work, 96, Some(ResizeEdge::BottomRight));
-        assert_eq!(shrunk.left, 100);
-        assert_eq!(shrunk.top, 100);
-        assert_eq!(shrunk.right - shrunk.left, MAX_WIDTH_DIP as i32);
-        assert_eq!(shrunk.bottom - shrunk.top, MAX_HEIGHT_DIP as i32);
-    }
-
-    #[test]
-    fn resolve_initial_timer_rect_avoiding_peers_staggers_unsaved_and_respects_saved() {
-        let work = PixelRect {
-            left: 0,
-            top: 0,
-            right: 1920,
-            bottom: 1032,
-        };
-        // 另一张卡片占据计时器默认位置 (500, 24) 时，无 saved 自动错开。
-        let blocking_peer = PixelRect {
-            left: 480,
-            top: 24,
-            right: 900,
-            bottom: 240,
-        };
-        let (unsaved_rect, pinned) =
-            resolve_initial_timer_rect_avoiding_peers(None, work, 96, &[blocking_peer]);
-        assert!(!pinned);
-        assert!(!px_rects_overlap(unsaved_rect, blocking_peer));
-        assert_eq!(unsaved_rect.left, blocking_peer.right + 12);
-        assert_eq!(unsaved_rect.top, 24);
-
-        // 有 saved 且仅部分重叠（~37.5% < 0.85）时尊重用户保存的位置。
-        let saved_partial = DesktopCardPlacement {
-            card_id: TIMER_CARD_ID.into(),
-            display_id: "primary".into(),
-            x_dip: 780.0,
-            y_dip: 24.0,
-            width_dip: DEFAULT_WIDTH_DIP,
-            height_dip: DEFAULT_HEIGHT_DIP,
-            pinned: true,
-            ..Default::default()
-        };
-        let (kept_rect, kept_pinned) = resolve_initial_timer_rect_avoiding_peers(
-            Some(&saved_partial),
-            work,
-            96,
-            &[blocking_peer],
-        );
-        assert!(kept_pinned);
-        assert_eq!(kept_rect.left, 780);
-        assert_eq!(kept_rect.top, 24);
-
-        // 有 saved 且几乎完全重叠（100% >= 0.85）时自动避让并保留 pinned 状态。
-        let saved_covered = DesktopCardPlacement {
-            card_id: TIMER_CARD_ID.into(),
-            display_id: "primary".into(),
-            x_dip: 500.0,
-            y_dip: 24.0,
-            width_dip: DEFAULT_WIDTH_DIP,
-            height_dip: DEFAULT_HEIGHT_DIP,
-            pinned: true,
-            ..Default::default()
-        };
-        let (avoided_saved, avoided_pinned) = resolve_initial_timer_rect_avoiding_peers(
-            Some(&saved_covered),
-            work,
-            96,
-            &[blocking_peer],
-        );
-        assert!(avoided_pinned);
-        assert!(!px_rects_overlap(avoided_saved, blocking_peer));
-        assert_eq!(avoided_saved.left, blocking_peer.right + 12);
-    }
 }

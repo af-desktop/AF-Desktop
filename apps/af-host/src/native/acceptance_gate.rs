@@ -556,13 +556,23 @@ impl GateCtx<'_> {
             &skin,
             display.is_running,
             display.is_pomodoro,
+            display.is_stopwatch,
             pinned,
         );
         let visuals = TimerControlVisuals {
             tab_motions: [ButtonMotion::new(MotionPolicy::Reduced); TIMER_TAB_COUNT],
             quick_motions: [ButtonMotion::new(MotionPolicy::Reduced); TIMER_QUICK_COUNT],
             action_motions: [ButtonMotion::new(MotionPolicy::Reduced); TIMER_ACTION_COUNT],
-            action_disabled: [false, false, !display.is_pomodoro, false],
+            action_disabled: [
+                false,
+                false,
+                if display.is_stopwatch {
+                    !display.is_running
+                } else {
+                    !display.is_pomodoro
+                },
+                false,
+            ],
             quick_active: [pinned, false],
             quick_images,
             action_images,
@@ -572,6 +582,18 @@ impl GateCtx<'_> {
             active_tab: TimerCardModeTab::from_mode(snapshot.mode),
             pinned,
             snapped: SnappedEdges::default(),
+            task_label: "",
+            next_phase_preview: None,
+            laps: &[],
+            laps_scroll_dip: 0.0,
+            motion: crate::native::timer_card::TimerMotionSnapshot {
+                digits_y: layout.digits_rect.y,
+                digits_size: layout.digits_font_dip,
+                ..Default::default()
+            },
+            hovered_preset: None,
+            hovered_task_label: false,
+            hovered_clear_laps: false,
         };
         let target = offscreen::try_target(self.device, [w_px, h_px])?;
         let mut frame = Frame::new(EXPORT_DPI, Duration::ZERO);
@@ -992,6 +1014,9 @@ const fn map_lyric_word_effect(effect: LyricWordEffect) -> LyricWordEffectKind {
         LyricWordEffect::FocusDepth => LyricWordEffectKind::FocusDepth,
     }
 }
+
+#[path = "acceptance_gate_timer.rs"]
+mod timer_gates;
 
 fn run_determinism_checks(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     let default_prefs = Preferences::default();
@@ -2122,15 +2147,7 @@ fn run_edit_toolbar_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
         32,
     );
 
-    let mut timer_compact = timer_state.clone();
-    timer_compact.timer_size_tier = af_contract::settings::TimerSizeTier::Compact;
-    let timer_compact_img = ctx.render_toolbar(&skin, &timer_compact)?;
-    ctx.check_toggle(
-        "toolbar_timer_tier_compact",
-        &timer_img,
-        &timer_compact_img,
-        32,
-    );
+    timer_gates::run_timer_toolbar_probes(ctx, &skin, &timer_state, &timer_img)?;
 
     let dock_top_state = surface_state
         .clone()
@@ -2339,33 +2356,7 @@ fn run_timer_and_accent_gates(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     let mut hc = Preferences::default();
     hc.appearance.theme = BuiltinSkinId::HighContrast.as_str().into();
 
-    let tb_pomo = ctx.render_bar(&dark, &BarSpec::timer(running_pomo.clone()))?;
-    let tb_cd = ctx.render_bar(&dark, &BarSpec::timer(paused_countdown.clone()))?;
-    // 独立岛 3 选 1 表面覆写：全局 CoverBackdrop 时 FollowGlobal 自动回退 Frosted，必须与 Transparent 有明显差异。
-    let mut standalone_timer = BarSpec::timer(running_pomo.clone());
-    standalone_timer.units = &[Unit::Timer];
-    standalone_timer.has_media = false;
-    let timer_follow = dark_prefs_with(|p| {
-        p.timer.enabled = true;
-        p.timer.show_in_taskbar = true;
-        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
-        p.timer.surface_override = af_contract::settings::PluginSurfaceOverride::FollowGlobal;
-    });
-    let timer_trans = dark_prefs_with(|p| {
-        p.timer.enabled = true;
-        p.timer.show_in_taskbar = true;
-        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
-        p.timer.surface_override = af_contract::settings::PluginSurfaceOverride::Transparent;
-    });
-    let tb_follow = ctx.render_bar(&timer_follow, &standalone_timer)?;
-    let tb_trans = ctx.render_bar(&timer_trans, &standalone_timer)?;
-    ctx.check_toggle(
-        "timer_surface_follow_vs_transparent",
-        &tb_follow,
-        &tb_trans,
-        128,
-    );
-    ctx.check_toggle("taskbar_timer_pomo_vs_countdown", &tb_pomo, &tb_cd, 64);
+    timer_gates::run_timer_style_and_surface_gates(ctx, &running_pomo, &paused_countdown)?;
 
     // 4) 桌面计时器卡片：确定性 + 模式切换 + 三皮肤 + 置顶态。
     let tc_a = ctx.render_timer_card(&dark, &running_pomo, false)?;

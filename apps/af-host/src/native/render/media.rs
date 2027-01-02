@@ -1239,6 +1239,13 @@ fn draw_island_into_frame<'a>(
             TaskbarTimerView::new(rect, display)
                 .state(ctrl_state)
                 .tier(prefs.timer.size_tier)
+                .visual_style(prefs.timer.visual_style)
+                .pulse_phase(state.phase)
+                .motion_policy(if crate::native::win32::animations_enabled() {
+                    MotionPolicy::Standard
+                } else {
+                    MotionPolicy::Reduced
+                })
                 .icon_image(timer_icon)
                 .vertical(visible.frame.vertical)
                 .bg_luminance(effective_render_lum)

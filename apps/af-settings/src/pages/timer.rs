@@ -1,6 +1,8 @@
 use af_contract::{
     plugins::builtin_catalog,
-    settings::{DesktopCardPlacement, PluginAccentOverride, Scope, TimerSizeTier},
+    settings::{
+        DesktopCardPlacement, PluginAccentOverride, Scope, TimerSizeTier, TimerVisualStyle,
+    },
 };
 use gpui_kit::{
     AnyElement, App, IntoElement, ParentElement as _, Styled as _,
@@ -44,12 +46,14 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let owner_enabled = ctx.owner.clone();
     let owner_taskbar = ctx.owner.clone();
     let owner_size_tier = ctx.owner.clone();
+    let owner_visual_style = ctx.owner.clone();
     let owner_card = ctx.owner.clone();
     let owner_accent = ctx.owner.clone();
     let owner_surface = ctx.owner.clone();
     let owner_card_accent = ctx.owner.clone();
     let owner_auto = ctx.owner.clone();
     let owner_notify = ctx.owner.clone();
+    let owner_sound = ctx.owner.clone();
     let timer_card_accent = active_card_by_id(ctx.draft, TIMER_CARD_ID)
         .map(|c| c.accent_override.clone())
         .unwrap_or(PluginAccentOverride::FollowGlobal);
@@ -110,6 +114,37 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
                 move |tier, _, cx| {
                     let _ = owner_size_tier.update(cx, |view, cx| {
                         view.edit(cx, |draft| draft.timer.size_tier = tier);
+                    });
+                },
+                cx,
+            ),
+            None,
+            cx,
+        ),
+        ui::setting_row(
+            ctx.tr(text::TIMER_VISUAL_STYLE),
+            None,
+            ui::choice_pills(
+                "timer-visual-style",
+                timer.visual_style,
+                vec![
+                    (
+                        TimerVisualStyle::MinimalLine,
+                        ctx.tr(text::TIMER_STYLE_MINIMAL_LINE).into(),
+                    ),
+                    (
+                        TimerVisualStyle::MiniRing,
+                        ctx.tr(text::TIMER_STYLE_MINI_RING).into(),
+                    ),
+                    (
+                        TimerVisualStyle::CapsuleFill,
+                        ctx.tr(text::TIMER_STYLE_CAPSULE_FILL).into(),
+                    ),
+                ],
+                controls_disabled,
+                move |style, _, cx| {
+                    let _ = owner_visual_style.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.visual_style = style);
                     });
                 },
                 cx,
@@ -226,20 +261,36 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     );
 
     let reminder_card = ui::card_group(
-        vec![ui::toggle_row(
-            "timer-notify-complete",
-            ctx.tr(text::TIMER_NOTIFY_COMPLETE),
-            None,
-            timer.notify_on_complete,
-            controls_disabled,
-            None,
-            move |next, _, cx| {
-                let _ = owner_notify.update(cx, |view, cx| {
-                    view.edit(cx, |draft| draft.timer.notify_on_complete = next);
-                });
-            },
-            cx,
-        )],
+        vec![
+            ui::toggle_row(
+                "timer-notify-complete",
+                ctx.tr(text::TIMER_NOTIFY_COMPLETE),
+                None,
+                timer.notify_on_complete,
+                controls_disabled,
+                None,
+                move |next, _, cx| {
+                    let _ = owner_notify.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.notify_on_complete = next);
+                    });
+                },
+                cx,
+            ),
+            ui::toggle_row(
+                "timer-sound-complete",
+                ctx.tr(text::TIMER_SOUND_COMPLETE),
+                None,
+                timer.sound_on_complete,
+                controls_disabled,
+                None,
+                move |next, _, cx| {
+                    let _ = owner_sound.update(cx, |view, cx| {
+                        view.edit(cx, |draft| draft.timer.sound_on_complete = next);
+                    });
+                },
+                cx,
+            ),
+        ],
         cx,
     );
 

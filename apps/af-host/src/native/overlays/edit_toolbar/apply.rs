@@ -353,6 +353,10 @@ pub(in crate::native) fn apply_quick_action(
             tm.size_tier = Some(tier);
             sync_islands = true;
         }
+        EditToolbarAction::SetTimerVisualStyle(style) => {
+            tm.visual_style = Some(style);
+            sync_islands = true;
+        }
         EditToolbarAction::SetTimerFocusMinutes(m) => {
             tm.focus_minutes = Some(m);
             debounced = true;
@@ -374,6 +378,10 @@ pub(in crate::native) fn apply_quick_action(
         }
         EditToolbarAction::ToggleTimerNotifyOnComplete => {
             tm.notify_on_complete = Some(!prefs.timer.notify_on_complete);
+            mark_hosts_dirty = false;
+        }
+        EditToolbarAction::ToggleTimerSoundOnComplete => {
+            tm.sound_on_complete = Some(!prefs.timer.sound_on_complete);
             mark_hosts_dirty = false;
         }
         EditToolbarAction::ToggleTimerShowDesktopCard => {
