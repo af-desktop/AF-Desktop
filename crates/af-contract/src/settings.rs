@@ -209,6 +209,8 @@ pub struct DesktopCardPlacement {
     pub theme_override: Option<String>,
     #[serde(default)]
     pub backdrop_override: Option<BackdropPreference>,
+    #[serde(default)]
+    pub accent_override: PluginAccentOverride,
 }
 
 impl Default for DesktopCardPlacement {
@@ -224,6 +226,7 @@ impl Default for DesktopCardPlacement {
             pinned: false,
             theme_override: None,
             backdrop_override: None,
+            accent_override: PluginAccentOverride::FollowGlobal,
         }
     }
 }
@@ -1542,6 +1545,7 @@ impl Settings {
             if let Some(theme) = &mut card.theme_override {
                 normalize_text(theme)?;
             }
+            card.accent_override.normalize()?;
             if !card.x_dip.is_finite()
                 || !card.y_dip.is_finite()
                 || !card.width_dip.is_finite()

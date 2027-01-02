@@ -11,7 +11,10 @@ use std::{
 use af_contract::{
     lyrics::State as LyricsState,
     media::MediaAction,
-    settings::{BackdropPreference, DesktopCardPlacement, LyricWordEffect, MediaBarVisualSettings},
+    settings::{
+        BackdropPreference, DesktopCardPlacement, LyricWordEffect, MediaBarVisualSettings,
+        PluginAccentOverride,
+    },
 };
 use af_lyrics::Content as LyricsContent;
 use af_motion::{FrameRequest, MotionPolicy, PlaybackClock};
@@ -943,6 +946,7 @@ impl DesktopMediaCard {
             &self.shell.display_id,
             self.shell.theme_override.as_deref(),
             self.shell.backdrop_override,
+            &self.shell.accent_override,
             cover.map(|c| c.pixels.as_ref()),
         );
         let next_lyric_style = desktop_lyric_style(&next_skin, &prefs.media_bar);
@@ -1358,6 +1362,7 @@ fn resolve_card_skin_with_overrides(
     display_id: &str,
     theme_override: Option<&str>,
     backdrop_override: Option<BackdropPreference>,
+    accent_override: &PluginAccentOverride,
     cover_pixels: Option<&[u8]>,
 ) -> Skin {
     let prefs_placement = prefs
@@ -1367,8 +1372,13 @@ fn resolve_card_skin_with_overrides(
         Some(p) => {
             p.theme_override.as_deref() == theme_override
                 && p.backdrop_override == backdrop_override
+                && &p.accent_override == accent_override
         }
-        None => theme_override.is_none() && backdrop_override.is_none(),
+        None => {
+            theme_override.is_none()
+                && backdrop_override.is_none()
+                && accent_override.is_follow_global()
+        }
     };
     if matches_prefs {
         return prefs.resolve_desktop_card_skin(CARD_ID, display_id, cover_pixels);
@@ -1384,6 +1394,7 @@ fn resolve_card_skin_with_overrides(
         display_id: display_id.to_owned(),
         theme_override: theme_override.map(ToOwned::to_owned),
         backdrop_override,
+        accent_override: accent_override.clone(),
         ..Default::default()
     }];
     local.resolve_desktop_card_skin(CARD_ID, display_id, cover_pixels)

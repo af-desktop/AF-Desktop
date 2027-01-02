@@ -452,11 +452,15 @@ fn desktop_card_overrides_default_none_round_trip_and_validate() {
     .unwrap();
     assert_eq!(legacy.theme_override, None);
     assert_eq!(legacy.backdrop_override, None);
+    assert_eq!(legacy.accent_override, PluginAccentOverride::FollowGlobal);
 
     let mut s = Settings::default();
     s.display.desktop_cards.push(DesktopCardPlacement {
         theme_override: Some(" dark_frosted ".into()),
         backdrop_override: Some(BackdropPreference::Mica),
+        accent_override: PluginAccentOverride::Custom {
+            hex: " #2563eb ".into(),
+        },
         ..Default::default()
     });
     s.normalize().unwrap();
@@ -467,6 +471,12 @@ fn desktop_card_overrides_default_none_round_trip_and_validate() {
     assert_eq!(
         s.display.desktop_cards[0].backdrop_override,
         Some(BackdropPreference::Mica)
+    );
+    assert_eq!(
+        s.display.desktop_cards[0].accent_override,
+        PluginAccentOverride::Custom {
+            hex: "#2563eb".into()
+        }
     );
 
     let json = serde_json::to_string(&s.display.desktop_cards[0]).unwrap();
@@ -479,6 +489,15 @@ fn desktop_card_overrides_default_none_round_trip_and_validate() {
         ..Default::default()
     });
     assert!(blank.normalize().is_err());
+
+    let mut bad_accent = Settings::default();
+    bad_accent.display.desktop_cards.push(DesktopCardPlacement {
+        accent_override: PluginAccentOverride::Custom {
+            hex: "not-a-hex".into(),
+        },
+        ..Default::default()
+    });
+    assert!(bad_accent.normalize().is_err());
 }
 
 #[test]

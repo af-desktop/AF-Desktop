@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use af_contract::settings::{BackdropPreference, DesktopCardPlacement};
+use af_contract::settings::{BackdropPreference, DesktopCardPlacement, PluginAccentOverride};
 use af_motion::MotionClock;
 use af_render::{DpiScale, Frame, Paint, Rect as DipRect, with_alpha};
 use af_skin::Skin;
@@ -919,6 +919,7 @@ pub(in crate::native) struct DesktopCardShell<E, R: CardRenderer> {
     pub pinned: bool,
     pub theme_override: Option<String>,
     pub backdrop_override: Option<BackdropPreference>,
+    pub accent_override: PluginAccentOverride,
     pub close_hidden: bool,
     pub window_hidden: bool,
     pub occluded: bool,
@@ -966,6 +967,7 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
             pinned: false,
             theme_override: None,
             backdrop_override: None,
+            accent_override: PluginAccentOverride::FollowGlobal,
             close_hidden: false,
             window_hidden: false,
             occluded: false,
@@ -1386,6 +1388,9 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
         self.pinned = pinned;
         self.theme_override = saved.and_then(|s| s.theme_override.clone());
         self.backdrop_override = saved.and_then(|s| s.backdrop_override);
+        self.accent_override = saved
+            .map(|s| s.accent_override.clone())
+            .unwrap_or(PluginAccentOverride::FollowGlobal);
         self.close_hidden = false;
         self.window_hidden = false;
         self.occluded = false;
@@ -1660,6 +1665,7 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
             pinned: self.pinned,
             theme_override: self.theme_override.clone(),
             backdrop_override: self.backdrop_override,
+            accent_override: self.accent_override.clone(),
         }
     }
 
@@ -1713,9 +1719,11 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
         on_apply(saved);
         if self.theme_override != saved.theme_override
             || self.backdrop_override != saved.backdrop_override
+            || self.accent_override != saved.accent_override
         {
             self.theme_override = saved.theme_override.clone();
             self.backdrop_override = saved.backdrop_override;
+            self.accent_override = saved.accent_override.clone();
             let next_skin = resolve_skin(&self.display_id);
             self.backdrop
                 .sync(hwnd, &next_skin.surface_card, next_skin.is_dark, true, true);

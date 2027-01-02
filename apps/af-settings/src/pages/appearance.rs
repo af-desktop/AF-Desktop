@@ -1,5 +1,6 @@
 use af_contract::settings::{
-    AccentSource, BackdropPreference, BlurredCoverStyle, FrostTint, Scope, SurfaceMode,
+    AccentSource, BackdropPreference, BlurredCoverStyle, FrostTint, PluginAccentOverride, Scope,
+    SurfaceMode,
 };
 use af_skin::parse_hex_rgba;
 use gpui_kit::{
@@ -19,17 +20,6 @@ use crate::{
     text, ui,
     window::{SettingsWindow, SliderKey},
 };
-
-const ACCENT_PRESETS: [(&str, u32); 8] = [
-    ("#0067C0", 0x0067C0),
-    ("#2563EB", 0x2563EB),
-    ("#7C3AED", 0x7C3AED),
-    ("#DB2777", 0xDB2777),
-    ("#E11D48", 0xE11D48),
-    ("#EA580C", 0xEA580C),
-    ("#059669", 0x059669),
-    ("#0891B2", 0x0891B2),
-];
 
 const FONT_PRESETS: [&str; 4] = [
     "Microsoft YaHei UI",
@@ -57,6 +47,7 @@ fn restore_card_overrides(owner: &WeakEntity<SettingsWindow>, cx: &mut App) {
             mutate_card(draft, |c| {
                 c.theme_override = None;
                 c.backdrop_override = None;
+                c.accent_override = PluginAccentOverride::FollowGlobal;
             });
         });
     });
@@ -529,7 +520,9 @@ fn render_taskbar_surface_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
 fn render_card_override_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let editable = ctx.editable;
     let card = active_card(ctx.draft).cloned().unwrap_or_default();
-    let card_overridden = card.theme_override.is_some() || card.backdrop_override.is_some();
+    let card_overridden = card.theme_override.is_some()
+        || card.backdrop_override.is_some()
+        || !card.accent_override.is_follow_global();
 
     let card_theme_val = card.theme_override.as_deref().map(canonical_theme_choice);
     let owner_card_theme = ctx.owner.clone();
@@ -613,6 +606,23 @@ fn render_card_override_card(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     );
 
     let mut card_rows = vec![card_theme_row, card_backdrop_row];
+    let owner_card_accent = ctx.owner.clone();
+    card_rows.extend(ui::plugin_accent_override_rows_with_title(
+        "appearance-card-accent-override",
+        text::CARD_ACCENT_OVERRIDE,
+        Some(text::PLUGIN_ACCENT_OVERRIDE_HINT),
+        &card.accent_override,
+        !editable,
+        ctx.locale,
+        move |next, _, cx| {
+            let _ = owner_card_accent.update(cx, |view, cx| {
+                view.edit(cx, |draft| {
+                    mutate_card(draft, |c| c.accent_override = next.clone())
+                });
+            });
+        },
+        cx,
+    ));
     if card_overridden {
         let reset_owner = ctx.owner.clone();
         let reset_owner_row = ctx.owner.clone();
@@ -662,8 +672,11 @@ fn render_custom_accent_row(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let hex_invalid = !trimmed.is_empty() && parse_hex_rgba(trimmed).is_err();
 
     let mut swatches = h_flex().gap_1p5().items_center();
-    for (ix, (hex, color_u32)) in ACCENT_PRESETS.into_iter().enumerate() {
+    for (ix, hex) in af_skin::ACCENT_SWATCH_HEXES.into_iter().enumerate() {
         let selected = current_hex.eq_ignore_ascii_case(hex);
+        let color_u32 = parse_hex_rgba(hex)
+            .map(|[r, g, b, _]| (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b))
+            .unwrap_or(0x0067C0);
         let owner = ctx.owner.clone();
         swatches = swatches.child(
             div()

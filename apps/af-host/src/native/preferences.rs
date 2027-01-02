@@ -526,8 +526,8 @@ impl Preferences {
         self.resolve_skin_with_light(cover_pixels, None)
     }
 
-    /// 解析桌面媒体卡皮肤：默认继承全局外观，若卡片存在局部主题或材质覆写则仅覆写对应字段。
-    /// 跟随系统模式下严格仅依据 `SystemUsesLightTheme`，禁止传入任务栏局部 `sampled_is_light`。
+    /// 解析桌面卡片皮肤：默认继承全局外观；若卡片存在局部主题、材质或强调色覆写则仅覆写对应字段，
+    /// 与任务栏三岛完全解耦。跟随系统模式下严格仅依据 `SystemUsesLightTheme`，禁止传入任务栏局部 `sampled_is_light`。
     pub fn resolve_desktop_card_skin(
         &self,
         card_id: &str,
@@ -543,15 +543,11 @@ impl Preferences {
                     .find(|entry| entry.card_id == card_id)
             });
         let Some(placement) = placement else {
-            return if card_id == "timer_card" {
-                self.resolve_plugin_independent_skin(&self.timer.accent_override, cover_pixels)
-            } else {
-                self.resolve_independent_surface_skin(cover_pixels)
-            };
+            return self.resolve_independent_surface_skin(cover_pixels);
         };
         if placement.theme_override.is_none()
             && placement.backdrop_override.is_none()
-            && (card_id != "timer_card" || self.timer.accent_override.is_follow_global())
+            && placement.accent_override.is_follow_global()
         {
             return self.resolve_independent_surface_skin(cover_pixels);
         }
@@ -567,7 +563,8 @@ impl Preferences {
         if let Some(backdrop) = placement.backdrop_override {
             appearance.native_backdrop = backdrop;
         }
-        let accent_override = (card_id == "timer_card").then_some(&self.timer.accent_override);
+        let accent_override =
+            (!placement.accent_override.is_follow_global()).then_some(&placement.accent_override);
         self.resolve_skin_for_appearance_and_accent(
             &appearance,
             accent_override,
@@ -2606,6 +2603,80 @@ mod tests {
         let hc = prefs.resolve_desktop_card_skin("media_card", "primary", None);
         assert!(hc.high_contrast);
         assert!(!hc.surface_card.is_glass());
+
+        // 桌面卡片配色覆写与任务栏插件岛完全解耦：互不串色。
+        let mut isolated = Preferences::default();
+        isolated.appearance.theme = "dark_frosted".into();
+        isolated.appearance.accent_source = AccentSource::Custom;
+        isolated.appearance.custom_accent_hex = Some("#0078D4".into());
+        isolated.system_accent = Some([0x10, 0x7C, 0x10, 255]);
+        isolated.media_bar.accent_override = PluginAccentOverride::Custom {
+            hex: "#E11D48".into(),
+        };
+        isolated.timer.accent_override = PluginAccentOverride::Custom {
+            hex: "#EA580C".into(),
+        };
+        let global_skin = isolated.resolve_independent_surface_skin(None);
+        // 未配置卡片覆写时，media_card 与 timer_card 均继承全局，不受任务栏三岛覆写影响。
+        assert_eq!(
+            isolated
+                .resolve_desktop_card_skin("media_card", "primary", None)
+                .colors
+                .primary,
+            global_skin.colors.primary
+        );
+        assert_eq!(
+            isolated
+                .resolve_desktop_card_skin("timer_card", "primary", None)
+                .colors
+                .primary,
+            global_skin.colors.primary
+        );
+        let vivid_cover = [0x25u8, 0x63, 0xEB, 255].repeat(16);
+        isolated.desktop_cards.push(DesktopCardPlacement {
+            card_id: "media_card".into(),
+            display_id: "primary".into(),
+            accent_override: PluginAccentOverride::System,
+            ..Default::default()
+        });
+        isolated.desktop_cards.push(DesktopCardPlacement {
+            card_id: "timer_card".into(),
+            display_id: "primary".into(),
+            accent_override: PluginAccentOverride::FromCover,
+            ..Default::default()
+        });
+        let media_card_sys =
+            isolated.resolve_desktop_card_skin("media_card", "primary", Some(&vivid_cover));
+        let timer_card_cover =
+            isolated.resolve_desktop_card_skin("timer_card", "primary", Some(&vivid_cover));
+        let timer_card_no_cover = isolated.resolve_desktop_card_skin("timer_card", "primary", None);
+        assert_ne!(media_card_sys.colors.primary, global_skin.colors.primary);
+        assert_ne!(
+            timer_card_cover.colors.primary,
+            media_card_sys.colors.primary
+        );
+        // FromCover 无封面时回退系统强调色。
+        assert_eq!(
+            timer_card_no_cover.colors.primary,
+            media_card_sys.colors.primary
+        );
+        // 卡片 Custom 覆写生效。
+        isolated.desktop_cards[1].accent_override = PluginAccentOverride::Custom {
+            hex: "#881798".into(),
+        };
+        let timer_card_custom =
+            isolated.resolve_desktop_card_skin("timer_card", "primary", Some(&vivid_cover));
+        assert_ne!(
+            timer_card_custom.colors.primary,
+            timer_card_cover.colors.primary
+        );
+        assert_ne!(
+            timer_card_custom.colors.primary,
+            isolated
+                .resolve_plugin_independent_skin(&isolated.timer.accent_override, None)
+                .colors
+                .primary
+        );
     }
 
     #[test]

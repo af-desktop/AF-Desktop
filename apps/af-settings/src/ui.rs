@@ -510,6 +510,29 @@ pub(crate) fn plugin_accent_override_rows(
     on_change: impl Fn(PluginAccentOverride, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> Vec<AnyElement> {
+    plugin_accent_override_rows_with_title(
+        id_prefix,
+        text::PLUGIN_ACCENT_OVERRIDE,
+        Some(text::PLUGIN_ACCENT_OVERRIDE_HINT),
+        current,
+        disabled,
+        locale,
+        on_change,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plugin_accent_override_rows_with_title(
+    id_prefix: &'static str,
+    title_key: text::Text,
+    hint_key: Option<text::Text>,
+    current: &PluginAccentOverride,
+    disabled: bool,
+    locale: Locale,
+    on_change: impl Fn(PluginAccentOverride, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> Vec<AnyElement> {
     let current_mode = match current {
         PluginAccentOverride::FollowGlobal => AccentOverrideMode::FollowGlobal,
         PluginAccentOverride::System => AccentOverrideMode::System,
@@ -523,8 +546,8 @@ pub(crate) fn plugin_accent_override_rows(
     let on_mode = on_change.clone();
 
     let mode_row = setting_row(
-        locale.get(text::PLUGIN_ACCENT_OVERRIDE),
-        Some(locale.get(text::PLUGIN_ACCENT_OVERRIDE_HINT).into()),
+        locale.get(title_key),
+        hint_key.map(|k| locale.get(k).into()),
         choice_pills(
             id_prefix,
             current_mode,

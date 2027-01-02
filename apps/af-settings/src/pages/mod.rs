@@ -239,41 +239,52 @@ pub(crate) fn render_active_page(
     }
 }
 
-pub(crate) fn active_card(draft: &settings::Settings) -> Option<&DesktopCardPlacement> {
+pub(crate) fn active_card_by_id<'a>(
+    draft: &'a settings::Settings,
+    card_id: &str,
+) -> Option<&'a DesktopCardPlacement> {
     draft
         .display
         .desktop_cards
         .iter()
-        .find(|card| {
-            card.card_id == MEDIA_CARD_ID && card.display_id.eq_ignore_ascii_case("primary")
-        })
+        .find(|card| card.card_id == card_id && card.display_id.eq_ignore_ascii_case("primary"))
         .or_else(|| {
             draft
                 .display
                 .desktop_cards
                 .iter()
-                .find(|card| card.card_id == MEDIA_CARD_ID)
+                .find(|card| card.card_id == card_id)
         })
 }
 
-pub(crate) fn mutate_card(
+pub(crate) fn mutate_card_by_id(
     draft: &mut settings::Settings,
+    card_id: &str,
+    default_fn: impl FnOnce() -> DesktopCardPlacement,
     mut edit: impl FnMut(&mut DesktopCardPlacement),
 ) {
     let cards = &mut draft.display.desktop_cards;
     let mut matched = false;
-    for card in cards
-        .iter_mut()
-        .filter(|card| card.card_id == MEDIA_CARD_ID)
-    {
+    for card in cards.iter_mut().filter(|card| card.card_id == card_id) {
         edit(card);
         matched = true;
     }
     if !matched {
-        let mut card = DesktopCardPlacement::default();
+        let mut card = default_fn();
         edit(&mut card);
         cards.push(card);
     }
+}
+
+pub(crate) fn active_card(draft: &settings::Settings) -> Option<&DesktopCardPlacement> {
+    active_card_by_id(draft, MEDIA_CARD_ID)
+}
+
+pub(crate) fn mutate_card(
+    draft: &mut settings::Settings,
+    edit: impl FnMut(&mut DesktopCardPlacement),
+) {
+    mutate_card_by_id(draft, MEDIA_CARD_ID, DesktopCardPlacement::default, edit);
 }
 
 pub(crate) fn reset_button_id(scope: Scope) -> &'static str {

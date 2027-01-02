@@ -176,6 +176,7 @@ labels! {
     GROUP_CARD_OVERRIDE => "桌面卡片外观覆写", "桌面卡片外觀覆寫", "Desktop Card Appearance Overrides", "Ghi đè giao diện thẻ desktop";
     CARD_THEME_OVERRIDE => "主题覆写", "主題覆寫", "Theme Override", "Ghi đè chủ đề";
     CARD_BACKDROP_OVERRIDE => "材质覆写", "材質覆寫", "Material Override", "Ghi đè chất liệu";
+    CARD_ACCENT_OVERRIDE => "强调色覆写", "強調色覆寫", "Accent Override", "Ghi đè màu nhấn";
     CARD_OVERRIDE_RESET_TITLE => "卡片外观覆写", "卡片外觀覆寫", "Card Appearance Overrides", "Ghi đè giao diện thẻ";
     RESTORE_GLOBAL => "恢复继承全局", "恢復繼承全域", "Inherit Global", "Kế thừa toàn cục";
 
@@ -206,6 +207,8 @@ labels! {
     TIMER_SIZE_COMPACT => "紧凑挡 (S)", "緊湊檔 (S)", "Compact (S)", "Gọn (S)";
     TIMER_SIZE_STANDARD => "标准挡 (M)", "標準檔 (M)", "Standard (M)", "Tiêu chuẩn (M)";
     TIMER_SHOW_DESKTOP_CARD => "桌面计时器卡片", "桌面計時器卡片", "Desktop Timer Card", "Thẻ hẹn giờ desktop";
+    TIMER_TASKBAR_ACCENT_OVERRIDE => "任务栏岛强调色", "工作列島強調色", "Taskbar Island Accent", "Màu nhấn đảo thanh tác vụ";
+    TIMER_CARD_ACCENT_OVERRIDE => "桌面卡片强调色", "桌面卡片強調色", "Desktop Card Accent", "Màu nhấn thẻ desktop";
     TIMER_FOCUS_MINUTES => "专注时长", "專注時長", "Focus Duration", "Thời gian tập trung";
     TIMER_SHORT_BREAK_MINUTES => "短休息时长", "短休息時長", "Short Break", "Nghỉ ngắn";
     TIMER_LONG_BREAK_MINUTES => "长休息时长", "長休息時長", "Long Break", "Nghỉ dài";

@@ -1,6 +1,6 @@
 use af_contract::{
     plugins::builtin_catalog,
-    settings::{Scope, TimerSizeTier},
+    settings::{DesktopCardPlacement, PluginAccentOverride, Scope, TimerSizeTier},
 };
 use gpui_kit::{
     AnyElement, App, IntoElement, ParentElement as _, Styled as _,
@@ -8,8 +8,21 @@ use gpui_kit::{
     div,
 };
 
-use super::PageCtx;
+use super::{PageCtx, active_card_by_id, mutate_card_by_id};
 use crate::{text, ui, window::SliderKey};
+
+const TIMER_CARD_ID: &str = "timer_card";
+
+fn default_timer_card_placement() -> DesktopCardPlacement {
+    DesktopCardPlacement {
+        card_id: TIMER_CARD_ID.into(),
+        display_id: "primary".into(),
+        width_dip: 268.0,
+        height_dip: 196.0,
+        show_lyrics: false,
+        ..Default::default()
+    }
+}
 
 fn section_heading(label: &'static str, cx: &App) -> AnyElement {
     let theme = cx.theme();
@@ -33,8 +46,12 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let owner_size_tier = ctx.owner.clone();
     let owner_card = ctx.owner.clone();
     let owner_accent = ctx.owner.clone();
+    let owner_card_accent = ctx.owner.clone();
     let owner_auto = ctx.owner.clone();
     let owner_notify = ctx.owner.clone();
+    let timer_card_accent = active_card_by_id(ctx.draft, TIMER_CARD_ID)
+        .map(|c| c.accent_override.clone())
+        .unwrap_or(PluginAccentOverride::FollowGlobal);
 
     let mut primary_rows = vec![
         ui::toggle_row(
@@ -114,14 +131,34 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
             cx,
         ),
     ];
-    primary_rows.extend(ui::plugin_accent_override_rows(
+    primary_rows.extend(ui::plugin_accent_override_rows_with_title(
         "timer-accent-override",
+        text::TIMER_TASKBAR_ACCENT_OVERRIDE,
+        Some(text::PLUGIN_ACCENT_OVERRIDE_HINT),
         &timer.accent_override,
         controls_disabled,
         ctx.locale,
         move |next, _, cx| {
             let _ = owner_accent.update(cx, |view, cx| {
-                view.edit(cx, |draft| draft.timer.accent_override = next);
+                view.edit(cx, |draft| draft.timer.accent_override = next.clone());
+            });
+        },
+        cx,
+    ));
+    primary_rows.extend(ui::plugin_accent_override_rows_with_title(
+        "timer-card-accent-override",
+        text::TIMER_CARD_ACCENT_OVERRIDE,
+        Some(text::PLUGIN_ACCENT_OVERRIDE_HINT),
+        &timer_card_accent,
+        controls_disabled,
+        ctx.locale,
+        move |next, _, cx| {
+            let _ = owner_card_accent.update(cx, |view, cx| {
+                view.edit(cx, |draft| {
+                    mutate_card_by_id(draft, TIMER_CARD_ID, default_timer_card_placement, |c| {
+                        c.accent_override = next.clone()
+                    });
+                });
             });
         },
         cx,
