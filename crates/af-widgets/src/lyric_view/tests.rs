@@ -1835,6 +1835,29 @@ fn custom_color_mode_and_auto_contrast_resolution() {
     let (hi_fixed, _, _) = resolve_lyric_colors(&low_contrast, true, None, None);
     assert!(af_skin::contrast_ratio(hi_fixed, low_contrast.colors.surface) >= 4.5);
 
+    // 亮合成底纹（bg_luminance = 0.14，对应深色皮肤下浅白封面叠加暗纱后的真实底面）下
+    // 高亮色应显著高于原低彩度淡紫且满足可读对比度，未唱底字适度提亮。
+    let mut pale_accent_dark = dark.clone();
+    pale_accent_dark.colors.accent = [196, 188, 214, 255];
+    let orig_chroma = af_skin::Hct::from_rgba(pale_accent_dark.colors.accent).chroma;
+    let (hi_elev, base_elev, _) =
+        resolve_lyric_colors_on_bg(&pale_accent_dark, Some(0.14), true, None, None);
+    let elev_chroma = af_skin::Hct::from_rgba(hi_elev).chroma;
+    assert!(
+        elev_chroma > orig_chroma,
+        "expected boosted lyric highlight chroma on elevated bg ({elev_chroma:.2} <= {orig_chroma:.2})"
+    );
+    let elev_bg = af_skin::Hct::new(0.0, 0.0, 44.2).to_rgba(255);
+    assert!(
+        af_skin::contrast_ratio(hi_elev, elev_bg) >= 3.2,
+        "expected readable highlight on elevated bg, got {:.2}",
+        af_skin::contrast_ratio(hi_elev, elev_bg)
+    );
+    assert!(
+        af_skin::relative_luminance(base_elev)
+            > af_skin::relative_luminance(pale_accent_dark.colors.muted_foreground)
+    );
+
     // 高对比度始终回退前景强对比色，忽略自定义色槽。
     let custom_hi = [255, 64, 128, 255];
     let custom_base = [90, 110, 140, 255];

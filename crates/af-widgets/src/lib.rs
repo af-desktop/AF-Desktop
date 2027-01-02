@@ -22,13 +22,14 @@ pub use cover_box::{
 };
 pub use cover_progress::{
     CoverHoverKind, CoverProgressKind, draw_cover_progress_fill, draw_cover_progress_fill_adaptive,
-    draw_cover_progress_line, draw_cover_progress_line_adaptive, draw_hover_off_overlay,
-    draw_no_media_note, draw_pause_scrim,
+    draw_cover_progress_line, draw_cover_progress_line_adaptive, draw_cover_progress_line_on_edge,
+    draw_hover_off_overlay, draw_no_media_note, draw_pause_scrim,
 };
 pub use icon_button::{ButtonMotion, IconButton};
 pub use lyric_view::{
     LyricEffectConfig, LyricFillStyle, LyricHighlightGranularity, LyricLineHit, LyricMotionStyle,
     LyricStyle, LyricView, LyricWordEffectKind, TaskbarLyricTune, resolve_lyric_colors,
+    resolve_lyric_colors_on_bg,
 };
 pub use marquee_text::{
     MarqueeState, MarqueeTrackLayout, MarqueeTrackText, TrackAlign, TrackLayoutMode,

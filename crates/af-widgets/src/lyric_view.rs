@@ -160,15 +160,37 @@ pub fn resolve_lyric_colors(
     custom_hi: Option<Color>,
     custom_base: Option<Color>,
 ) -> (Color, Color, Color) {
+    resolve_lyric_colors_on_bg(skin, None, auto_color, custom_hi, custom_base)
+}
+
+/// 同 `resolve_lyric_colors`，并支持传入真实合成底面亮度（如 `CoverBackdrop` 合成亮度）避免亮底纹冲灰文字。
+pub fn resolve_lyric_colors_on_bg(
+    skin: &Skin,
+    bg_luminance: Option<f64>,
+    auto_color: bool,
+    custom_hi: Option<Color>,
+    custom_base: Option<Color>,
+) -> (Color, Color, Color) {
     if skin.high_contrast {
         let fg = skin.colors.foreground;
         return (fg, fg, fg);
     }
     if auto_color {
-        let surface_lum = af_skin::relative_luminance(skin.colors.surface);
-        let hi = skin.adaptive_indicator_accent(Some(surface_lum), 4.5);
-        let base = skin.colors.muted_foreground;
-        let glow = skin.accent_palette().bright;
+        let surface_lum = bg_luminance
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| af_skin::relative_luminance(skin.colors.surface));
+        let target_contrast = if skin.is_dark && surface_lum > 0.10 {
+            3.5
+        } else {
+            4.5
+        };
+        let hi = skin.adaptive_vivid_indicator_accent(Some(surface_lum), target_contrast);
+        let base = if skin.is_dark && surface_lum > 0.12 {
+            blend_rgb(skin.colors.muted_foreground, skin.colors.foreground, 0.35)
+        } else {
+            skin.colors.muted_foreground
+        };
+        let glow = skin.accent_palette_on_bg(Some(surface_lum)).bright;
         (hi, base, glow)
     } else {
         let hi = custom_hi.unwrap_or(skin.colors.accent);
@@ -200,6 +222,7 @@ pub struct LyricStyle {
     pub auto_color: bool,
     pub custom_highlight: Option<Color>,
     pub custom_base: Option<Color>,
+    pub bg_luminance: Option<f64>,
 }
 
 impl LyricStyle {
@@ -244,6 +267,7 @@ impl Default for LyricStyle {
             auto_color: true,
             custom_highlight: None,
             custom_base: None,
+            bg_luminance: None,
         }
     }
 }
@@ -282,6 +306,7 @@ pub struct TaskbarLyricTune {
     pub auto_color: bool,
     pub custom_highlight: Option<Color>,
     pub custom_base: Option<Color>,
+    pub bg_luminance: Option<f64>,
 }
 
 impl TaskbarLyricTune {
@@ -337,6 +362,7 @@ impl Default for TaskbarLyricTune {
             auto_color: true,
             custom_highlight: None,
             custom_base: None,
+            bg_luminance: None,
         }
     }
 }
@@ -443,15 +469,19 @@ struct WordEffectEmitParams {
     body_max_scale: f32,
 }
 
-/// 媒体栏第二行歌词中性半透文字色（不跟随高饱和强调色）。
-fn taskbar_secondary_lyric_color(skin: &Skin) -> Color {
+/// 媒体栏第二行歌词中性半透文字色（不跟随高饱和强调色；亮底纹上略抬升不透明度）。
+fn taskbar_secondary_lyric_color(skin: &Skin, bg_luminance: Option<f64>) -> Color {
     if skin.high_contrast {
         skin.colors.foreground
+    } else if skin.is_dark {
+        let alpha = if bg_luminance.is_some_and(|lum| lum.is_finite() && lum > 0.12) {
+            0.78
+        } else {
+            0.68
+        };
+        scale_alpha(skin.colors.foreground, alpha)
     } else {
-        scale_alpha(
-            skin.colors.foreground,
-            if skin.is_dark { 0.68 } else { 0.66 },
-        )
+        scale_alpha(skin.colors.foreground, 0.66)
     }
 }
 
@@ -2233,13 +2263,14 @@ impl LyricView {
         let Some(doc) = &self.document else {
             return;
         };
-        let (highlight_rgb, base_rgb, glow_rgb) = resolve_lyric_colors(
+        let (highlight_rgb, base_rgb, glow_rgb) = resolve_lyric_colors_on_bg(
             skin,
+            ctx.tune.bg_luminance,
             ctx.tune.auto_color,
             ctx.tune.custom_highlight,
             ctx.tune.custom_base,
         );
-        let secondary_line_rgb = taskbar_secondary_lyric_color(skin);
+        let secondary_line_rgb = taskbar_secondary_lyric_color(skin, ctx.tune.bg_luminance);
         let effect_cfg = ctx.tune.resolved_effect();
         let skin_glow_allowed =
             !skin.high_contrast && skin.bloom.enabled && ctx.tune.word_glow_enabled;

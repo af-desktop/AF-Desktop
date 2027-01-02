@@ -93,12 +93,13 @@ pub fn draw_cover_progress_fill_adaptive(
     let r = clamp_radius(cover_rect, radius);
     let colors = &skin.colors;
     let pal = skin.accent_palette_on_bg(cover_luminance);
+    let vivid_primary = skin.adaptive_vivid_indicator_accent(cover_luminance, 3.8);
     let accent = if skin.high_contrast {
         colors.accent
     } else {
         pal.analogous_warm
     };
-    let primary = pal.primary;
+    let primary = vivid_primary;
     let (back_pts, front_pts) = sample_wave_points(cover_rect, p, playing, phase, WAVE_SAMPLES);
     let bottom = cover_rect.y + cover_rect.h;
     let mask_color = with_alpha(colors.foreground, 255);
@@ -120,15 +121,14 @@ pub fn draw_cover_progress_fill_adaptive(
     } else {
         colors.ring[3].saturating_sub(colors.border[3]).max(156)
     };
-    let waterline_w = (skin.radius.border_width_dip * 1.5).max(1.2);
+    let waterline_w = (skin.radius.border_width_dip * 1.15).max(1.1);
     let waterline_color = if skin.high_contrast {
         colors.foreground
     } else if cover_luminance.is_some_and(|lum| lum > 0.55) {
-        with_alpha(accent, 245)
+        with_alpha(vivid_primary, 215)
     } else {
-        with_alpha(blend_rgb(accent, colors.foreground, 0.45), 240)
+        with_alpha(blend_rgb(pal.bright, colors.foreground, 0.35), 210)
     };
-    let waterline_halo = skin.adaptive_contrast_halo(waterline_color);
 
     let mut wave_layer = Frame::new(frame.dpi, frame.time);
     emit_wave_fill(
@@ -162,31 +162,7 @@ pub fn draw_cover_progress_fill_adaptive(
         },
     );
 
-    // 反色对比护边水位线 + 主水位线（单次遮罩填充，避免连接处 alpha 叠加）。
-    if !skin.high_contrast {
-        let halo_w = waterline_w + 1.4;
-        let halo_r = halo_w * 0.5;
-        let mut halo_mask = Frame::new(frame.dpi, frame.time);
-        for seg in front_pts.windows(2) {
-            let [x0, y0] = seg[0];
-            let [x1, y1] = seg[1];
-            let dist = (x1 - x0).hypot(y1 - y0);
-            let steps = ((dist / (halo_w * 0.45).max(0.5)).ceil() as usize).clamp(1, 10);
-            for s in 0..=steps {
-                let t = s as f32 / steps as f32;
-                let px = x0 + (x1 - x0) * t;
-                let py = y0 + (y1 - y0) * t;
-                halo_mask.ellipse(
-                    Rect::new(px - halo_r, py - halo_r, halo_w, halo_w),
-                    Paint::Solid(mask_color),
-                );
-            }
-        }
-        let mut halo_fill = Frame::new(frame.dpi, frame.time);
-        halo_fill.quad(cover_rect, 0.0, Paint::Solid(waterline_halo));
-        wave_layer.layer(Layer::new(cover_rect), halo_fill, Some(halo_mask));
-    }
-
+    // 细腻半透液面亮细线（单次遮罩填充，避免连接处 alpha 叠加，去除生硬卡通粗描边）。
     let mut line_mask = Frame::new(frame.dpi, frame.time);
     let dot_r = waterline_w * 0.5;
     for seg in front_pts.windows(2) {
@@ -225,8 +201,7 @@ pub fn draw_cover_progress_line(
     draw_cover_progress_line_adaptive(frame, cover_rect, radius, progress, compact, None, skin);
 }
 
-/// 同 `draw_cover_progress_line`，结合封面亮度自适应 HCT 强调色并叠轻柔反色对比护边，
-/// 确保在纯白、纯黑及明暗拼接封面上均清晰锐利。
+/// 同 `draw_cover_progress_line`，结合封面亮度自适应边缘进度色与淡底槽。
 pub fn draw_cover_progress_line_adaptive(
     frame: &mut Frame<'_>,
     cover_rect: Rect,
@@ -236,26 +211,77 @@ pub fn draw_cover_progress_line_adaptive(
     cover_luminance: Option<f64>,
     skin: &Skin,
 ) {
+    draw_cover_progress_line_on_edge(
+        frame,
+        cover_rect,
+        radius,
+        progress,
+        compact,
+        None,
+        cover_luminance,
+        skin,
+    );
+}
+
+/// 沿圆角轮廓描绘进度线：依据封面外圈真实边缘颜色（明暗 + 色相）挑选清晰不撞色的色盘色，
+/// 无生硬反色粗护边；浅色模式保持利落干脆，仅深色模式叠加紧贴边缘的柔和微辉光。
+#[allow(clippy::too_many_arguments)]
+pub fn draw_cover_progress_line_on_edge(
+    frame: &mut Frame<'_>,
+    cover_rect: Rect,
+    radius: f32,
+    progress: f32,
+    compact: bool,
+    cover_edge_color: Option<Color>,
+    cover_edge_luminance: Option<f64>,
+    skin: &Skin,
+) {
     let p = sanitize_unit(progress);
     if p <= 0.001 || !rect_is_valid(cover_rect) || cover_rect.w <= 1.0 || cover_rect.h <= 1.0 {
         return;
     }
 
     let line_w = (if compact {
-        skin.radius.border_width_dip * 1.75
+        skin.radius.border_width_dip * 1.85
     } else {
         skin.radius.focus_border_width_dip
     })
     .min(cover_rect.w.min(cover_rect.h) * 0.5)
-    .max(1.0);
-    let accent = skin.adaptive_indicator_accent(cover_luminance, 3.5);
+    .max(1.2);
+    let accent = skin.cover_edge_progress_color(cover_edge_color, cover_edge_luminance);
 
     if !skin.high_contrast {
-        let glow_w = (line_w * 2.2).min(cover_rect.w.min(cover_rect.h) * 0.5);
-        let glow_segments = decompose_rounded_rect_progress(cover_rect, radius, p, glow_w);
-        let glow_alpha = skin.bloom.hover_glow_alpha.max(skin.colors.ring[3] / 2);
-        if glow_alpha > 0 {
-            let blur = skin.spacing.xs_dip;
+        let track_color = skin.cover_progress_track(cover_edge_luminance);
+        if track_color[3] > 0 {
+            let track_segments = decompose_rounded_rect_progress(cover_rect, radius, 1.0, line_w);
+            let mut track_frame = Frame::new(frame.dpi, frame.time);
+            emit_perimeter_segments(
+                &mut track_frame,
+                &track_segments,
+                line_w,
+                with_alpha(track_color, 255),
+            );
+            frame.layer(
+                Layer {
+                    bounds: cover_rect,
+                    opacity: f32::from(track_color[3]) / 255.0,
+                    blend: Blend::Over,
+                },
+                track_frame,
+                None,
+            );
+        }
+
+        // 仅深色模式叠加紧贴边缘的克制柔和微辉光；浅色模式保持干脆利落不发脏。
+        if skin.is_dark {
+            let glow_w = (line_w * 1.9).min(cover_rect.w.min(cover_rect.h) * 0.5);
+            let glow_segments = decompose_rounded_rect_progress(cover_rect, radius, p, glow_w);
+            let glow_alpha = skin
+                .bloom
+                .hover_glow_alpha
+                .max(skin.colors.ring[3] / 2)
+                .clamp(88, 150);
+            let blur = skin.spacing.xxs_dip;
             let pad = blur * 2.0;
             let bounds = Rect::new(
                 cover_rect.x - pad,
@@ -284,27 +310,6 @@ pub fn draw_cover_progress_line_adaptive(
                 },
             );
         }
-
-        // 轻柔反色对比护边，保障纯白/纯黑或明暗拼接封面上边缘进度线锐利清晰。
-        let halo_w = (line_w + 1.4).min(cover_rect.w.min(cover_rect.h) * 0.5);
-        let halo_color = skin.adaptive_contrast_halo(accent);
-        let halo_segments = decompose_rounded_rect_progress(cover_rect, radius, p, halo_w);
-        let mut halo_frame = Frame::new(frame.dpi, frame.time);
-        emit_perimeter_segments(
-            &mut halo_frame,
-            &halo_segments,
-            halo_w,
-            with_alpha(halo_color, 255),
-        );
-        frame.layer(
-            Layer {
-                bounds: cover_rect,
-                opacity: f32::from(halo_color[3]) / 255.0,
-                blend: Blend::Over,
-            },
-            halo_frame,
-            None,
-        );
     }
 
     let segments = decompose_rounded_rect_progress(cover_rect, radius, p, line_w);
