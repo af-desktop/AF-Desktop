@@ -6,10 +6,12 @@ pub mod brand;
 mod builtins;
 pub mod hct;
 pub mod icons;
+pub mod palette;
 
 pub use adaptive::average_luminance;
 pub use hct::{Hct, contrast_ratio, extract_cover_seed, relative_luminance};
 pub use icons::{IconId, IconPackId, builtin_icon_svg, resolve_icon_svg};
+pub use palette::AccentPalette;
 
 use serde::{Deserialize, Serialize};
 
@@ -1036,45 +1038,6 @@ impl Skin {
         relative_luminance(self.colors.background)
     }
 
-    /// 纯无状态 HCT 前景指示器强调色适配：暗底提亮、亮底加深，保障对比度 `>= min_contrast`。
-    pub fn adaptive_indicator_accent(&self, bg_luminance: Option<f64>, min_contrast: f64) -> Rgba8 {
-        self.adaptive_indicator_color(self.colors.accent, bg_luminance, min_contrast)
-    }
-
-    /// 同 `adaptive_indicator_accent`，用于任意语义状态色。
-    pub fn adaptive_indicator_color(
-        &self,
-        base: Rgba8,
-        bg_luminance: Option<f64>,
-        min_contrast: f64,
-    ) -> Rgba8 {
-        if self.high_contrast {
-            return base;
-        }
-        let lum = bg_luminance
-            .filter(|v| v.is_finite())
-            .unwrap_or_else(|| self.effective_bg_luminance());
-        adaptive::adaptive_indicator_accent(base, lum, min_contrast)
-    }
-
-    /// 纯无状态进度轨道适配：在半透/复杂暗底与亮底上分别提供清晰可读轨道色。
-    pub fn adaptive_progress_track(&self, bg_luminance: Option<f64>) -> Rgba8 {
-        let lum = bg_luminance
-            .filter(|v| v.is_finite())
-            .unwrap_or_else(|| self.effective_bg_luminance());
-        adaptive::adaptive_progress_track(
-            lum,
-            self.high_contrast,
-            self.colors.progress_track,
-            self.colors.foreground,
-        )
-    }
-
-    /// 为封面前景进度线/水位线生成轻柔反色对比护边。
-    pub fn adaptive_contrast_halo(&self, fg: Rgba8) -> Rgba8 {
-        adaptive::adaptive_contrast_halo(fg, self.high_contrast, self.colors.background)
-    }
-
     /// 浮卡表单标签、未选中分段/芯片与幽灵按钮的高可读次级文字色。
     pub fn toolbar_label_foreground(&self) -> Rgba8 {
         adaptive::toolbar_label_foreground(self)
@@ -2075,7 +2038,7 @@ mod tests {
                 validated.validate_and_normalize().expect("valid seed skin");
                 assert_eq!(validated, skin);
 
-                let expected_primary_tone = if is_dark { 80.0 } else { 40.0 };
+                let expected_primary_tone = if is_dark { 72.0 } else { 40.0 };
                 let primary_tone = Hct::from_rgba(skin.colors.primary).tone;
                 assert!(
                     (primary_tone - expected_primary_tone).abs() <= 1.5,
@@ -2717,15 +2680,19 @@ mod tests {
     #[test]
     fn apply_accent_seed_with_bg_luminance_keeps_wcag_across_continuous_range() {
         let seed = [255, 140, 24, 255];
-        for (is_dark, lum) in [(true, 0.08), (true, 0.25), (false, 0.55), (false, 0.88)] {
+        for (is_dark, lum, min_cr) in [
+            (true, 0.04, 4.5),
+            (true, 0.14, 4.5),
+            (true, 0.24, 2.8),
+            (false, 0.55, 4.5),
+            (false, 0.88, 4.5),
+        ] {
             let mut skin = Skin::builtin(if is_dark {
                 BuiltinSkinId::DarkFrosted
             } else {
                 BuiltinSkinId::LightMinimal
             });
             skin.apply_accent_seed_with_bg_luminance(seed, Some(lum));
-            let bg_tone = Hct::from_rgb([0, 0, 0]);
-            let _ = bg_tone;
             let gray = Hct::new(
                 0.0,
                 0.0,
@@ -2736,25 +2703,119 @@ mod tests {
                 },
             )
             .to_rgba(255);
+            assert_eq!(skin.colors.primary, skin.colors.accent);
             assert!(
-                contrast_ratio(skin.colors.primary, gray) >= 4.5,
+                contrast_ratio(skin.colors.primary, gray) >= min_cr,
                 "dark={is_dark} lum={lum}: primary {:?} vs bg {gray:?} ratio={:.2}",
                 skin.colors.primary,
                 contrast_ratio(skin.colors.primary, gray)
             );
-            assert!(
-                contrast_ratio(skin.colors.accent, gray) >= 4.5,
-                "dark={is_dark} lum={lum}: accent {:?} vs bg {gray:?} ratio={:.2}",
-                skin.colors.accent,
-                contrast_ratio(skin.colors.accent, gray)
-            );
-            assert!(
-                contrast_ratio(skin.colors.foreground, gray) >= 4.5,
-                "dark={is_dark} lum={lum}: foreground {:?} vs bg {gray:?} ratio={:.2}",
-                skin.colors.foreground,
-                contrast_ratio(skin.colors.foreground, gray)
-            );
+            if is_dark {
+                assert!(
+                    Hct::from_rgba(skin.colors.primary).tone >= 70.0
+                        && Hct::from_rgba(skin.colors.primary).tone <= 94.5,
+                    "dark={is_dark} lum={lum}: dark accent must stay luminous, never black/bleached: {:?}",
+                    Hct::from_rgba(skin.colors.primary)
+                );
+                assert!(
+                    Hct::from_rgba(skin.colors.foreground).tone >= 85.0,
+                    "dark={is_dark} lum={lum}: dark foreground must never flip black: {:?}",
+                    Hct::from_rgba(skin.colors.foreground)
+                );
+            } else {
+                assert!(
+                    contrast_ratio(skin.colors.foreground, gray) >= 4.5,
+                    "dark={is_dark} lum={lum}: foreground {:?} vs bg {gray:?} ratio={:.2}",
+                    skin.colors.foreground,
+                    contrast_ratio(skin.colors.foreground, gray)
+                );
+            }
         }
+    }
+
+    #[test]
+    fn windows_accent_seeds_preserve_hue_chroma_and_derive_coherent_palette() {
+        let hue_diff = |a: f64, b: f64| {
+            let d = (a - b).abs().rem_euclid(360.0);
+            d.min(360.0 - d)
+        };
+        let seeds: &[(&str, Rgba8, bool)] = &[
+            ("win_blue", [0, 120, 212, 255], true),
+            ("win_pc_slate", [100, 116, 159, 255], true),
+            ("win_red", [232, 17, 35, 255], true),
+            ("win_orange", [255, 140, 0, 255], true),
+            ("win_gold", [255, 185, 0, 255], true),
+            ("win_green", [16, 124, 16, 255], true),
+            ("win_teal", [0, 183, 195, 255], true),
+            ("win_purple", [136, 23, 152, 255], true),
+            ("win_magenta", [227, 0, 140, 255], true),
+            ("win_gray", [122, 117, 116, 255], false),
+        ];
+        for &(name, seed, is_chromatic) in seeds {
+            let seed_hct = Hct::from_rgba(seed);
+            for is_dark in [true, false] {
+                let mut skin = Skin::builtin(if is_dark {
+                    BuiltinSkinId::DarkFrosted
+                } else {
+                    BuiltinSkinId::LightMinimal
+                });
+                skin.apply_accent_seed(seed);
+                assert_eq!(
+                    skin.colors.primary, skin.colors.accent,
+                    "{name} dark={is_dark}"
+                );
+                let ph = Hct::from_rgba(skin.colors.primary);
+                if is_chromatic {
+                    let max_dh = if !is_dark && (65.0..=85.0).contains(&seed_hct.hue) {
+                        24.0 // 浅色暖黄定向护底防脏褐
+                    } else {
+                        5.0
+                    };
+                    assert!(
+                        hue_diff(ph.hue, seed_hct.hue) <= max_dh,
+                        "{name} dark={is_dark}: hue drifted {:.1}° (seed={:.1}, got={:.1})",
+                        hue_diff(ph.hue, seed_hct.hue),
+                        seed_hct.hue,
+                        ph.hue
+                    );
+                    if is_dark && name == "win_red" {
+                        assert!(
+                            ph.chroma >= 45.0,
+                            "dark win_red should stay vivid, got chroma={:.1}",
+                            ph.chroma
+                        );
+                    }
+                    let pal = skin.accent_palette();
+                    assert_eq!(pal.primary, skin.colors.primary);
+                    let cool_h = Hct::from_rgba(pal.analogous_cool).hue;
+                    let warm_h = Hct::from_rgba(pal.analogous_warm).hue;
+                    let peak_h = Hct::from_rgba(pal.peak_accent).hue;
+                    assert!(
+                        hue_diff(cool_h, ph.hue) >= 15.0,
+                        "{name} dark={is_dark} cool"
+                    );
+                    assert!(
+                        hue_diff(warm_h, ph.hue) >= 10.0,
+                        "{name} dark={is_dark} warm"
+                    );
+                    assert!(
+                        hue_diff(peak_h, ph.hue) >= 90.0,
+                        "{name} dark={is_dark} peak"
+                    );
+                } else {
+                    let pal = skin.accent_palette();
+                    assert!(Hct::from_rgba(pal.analogous_cool).chroma < 8.0);
+                    assert!(Hct::from_rgba(pal.analogous_warm).chroma < 8.0);
+                    assert_eq!(pal.peak_accent, skin.monochrome_peak_color());
+                }
+            }
+        }
+        let dark_hc = Skin::builtin(BuiltinSkinId::HighContrast);
+        let dark = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        let light = Skin::builtin(BuiltinSkinId::LightMinimal);
+        assert_eq!(dark_hc.monochrome_peak_color(), dark_hc.colors.primary);
+        assert_eq!(dark.monochrome_peak_color(), [255, 255, 255, 255]);
+        assert!(relative_luminance(light.monochrome_peak_color()) < 0.03);
     }
 
     #[test]

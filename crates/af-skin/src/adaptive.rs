@@ -36,11 +36,12 @@ fn blend_towards(a: Rgba8, b: Rgba8, t: f32) -> Rgba8 {
 }
 
 /// 纯无状态 HCT 前景指示器对比度适配：按目标底面相对亮度 `bg_luminance` 调整色相不变的 `Tone`，
-/// 暗底提亮至 `Tone >= 68`、亮底加深至 `Tone <= 48` 且满足 `min_contrast`，保留原始 alpha。
-pub(crate) fn adaptive_indicator_accent(
+/// 在 `0.16..=0.34` 过渡带内遵循 `skin_is_dark` 极性避免深色皮肤撕裂翻黑，保留原始 alpha。
+pub(crate) fn adaptive_indicator_accent_with_polarity(
     base: Rgba8,
     bg_luminance: f64,
     min_contrast: f64,
+    skin_is_dark: Option<bool>,
 ) -> Rgba8 {
     let target_contrast = if min_contrast.is_finite() {
         min_contrast.clamp(1.5, 7.0)
@@ -56,9 +57,12 @@ pub(crate) fn adaptive_indicator_accent(
     let bg_rgba = Hct::new(0.0, 0.0, bg_tone).to_rgba(255);
     let opaque_base = [base[0], base[1], base[2], 255];
     let hct = Hct::from_rgba(opaque_base);
-    let push_light = bg_lum <= 0.1791;
+    let push_light = match skin_is_dark {
+        Some(is_dark) if (0.16..=0.34).contains(&bg_lum) => is_dark,
+        _ => bg_lum <= 0.1791,
+    };
     let preferred_tone = if push_light {
-        (bg_tone + 52.0).clamp(68.0, 92.0)
+        (bg_tone + 46.0).clamp(68.0, 90.0)
     } else {
         (bg_tone - 48.0).clamp(18.0, 48.0)
     };
@@ -74,21 +78,28 @@ pub(crate) fn adaptive_indicator_accent(
     let chroma = if hct.chroma < 6.0 {
         hct.chroma
     } else {
-        hct.chroma.max(36.0)
+        hct.chroma.clamp(hct.chroma.min(36.0), 76.0)
+    };
+    let max_light_push = if skin_is_dark == Some(true) && (0.16..=0.34).contains(&bg_lum) {
+        94.0
+    } else {
+        100.0
     };
     let mut tone = if push_light {
-        hct.tone.max(preferred_tone)
+        hct.tone.max(preferred_tone).min(max_light_push)
     } else {
         hct.tone.min(preferred_tone)
     };
     let mut candidate = Hct::new(hct.hue, chroma, tone).to_rgba(255);
     while contrast_ratio(candidate, bg_rgba) < target_contrast {
         if push_light {
-            if tone >= 100.0 {
-                candidate = [255, 255, 255, 255];
+            if tone >= max_light_push {
+                if max_light_push >= 100.0 {
+                    candidate = [255, 255, 255, 255];
+                }
                 break;
             }
-            tone = (tone + 1.5).min(100.0);
+            tone = (tone + 1.5).min(max_light_push);
         } else {
             if tone <= 0.0 {
                 candidate = [0, 0, 0, 255];
@@ -99,7 +110,7 @@ pub(crate) fn adaptive_indicator_accent(
         candidate = Hct::new(hct.hue, chroma, tone).to_rgba(255);
     }
 
-    if contrast_ratio(candidate, bg_rgba) < target_contrast {
+    if max_light_push >= 100.0 && contrast_ratio(candidate, bg_rgba) < target_contrast {
         let white = [255, 255, 255, 255];
         let black = [0, 0, 0, 255];
         let best_bw = if contrast_ratio(white, bg_rgba) >= contrast_ratio(black, bg_rgba) {
@@ -112,6 +123,15 @@ pub(crate) fn adaptive_indicator_accent(
         }
     }
     [candidate[0], candidate[1], candidate[2], base[3]]
+}
+
+/// 纯无状态 HCT 前景指示器对比度适配（无皮肤极性提示时以 WCAG 0.1791 交叉点决定方向）。
+pub(crate) fn adaptive_indicator_accent(
+    base: Rgba8,
+    bg_luminance: f64,
+    min_contrast: f64,
+) -> Rgba8 {
+    adaptive_indicator_accent_with_polarity(base, bg_luminance, min_contrast, None)
 }
 
 /// 纯无状态进度轨道适配：暗底提供柔白轨道，亮底提供深炭轨道。
@@ -168,5 +188,46 @@ pub(crate) fn toolbar_label_foreground(skin: &Skin) -> Rgba8 {
         adaptive_indicator_accent(candidate, relative_luminance(worst_light_glass_bg), 4.6)
     } else {
         candidate
+    }
+}
+
+impl Skin {
+    /// 纯无状态 HCT 前景指示器强调色适配：暗底提亮、亮底加深，保障对比度 `>= min_contrast`。
+    pub fn adaptive_indicator_accent(&self, bg_luminance: Option<f64>, min_contrast: f64) -> Rgba8 {
+        self.adaptive_indicator_color(self.colors.accent, bg_luminance, min_contrast)
+    }
+
+    /// 同 `adaptive_indicator_accent`，用于任意语义状态色；过渡带内尊重 `self.is_dark` 极性。
+    pub fn adaptive_indicator_color(
+        &self,
+        base: Rgba8,
+        bg_luminance: Option<f64>,
+        min_contrast: f64,
+    ) -> Rgba8 {
+        if self.high_contrast {
+            return base;
+        }
+        let lum = bg_luminance
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| self.effective_bg_luminance());
+        adaptive_indicator_accent_with_polarity(base, lum, min_contrast, Some(self.is_dark))
+    }
+
+    /// 纯无状态进度轨道适配：在半透/复杂暗底与亮底上分别提供清晰可读轨道色。
+    pub fn adaptive_progress_track(&self, bg_luminance: Option<f64>) -> Rgba8 {
+        let lum = bg_luminance
+            .filter(|v| v.is_finite())
+            .unwrap_or_else(|| self.effective_bg_luminance());
+        adaptive_progress_track(
+            lum,
+            self.high_contrast,
+            self.colors.progress_track,
+            self.colors.foreground,
+        )
+    }
+
+    /// 为封面前景进度线/水位线生成轻柔反色对比护边。
+    pub fn adaptive_contrast_halo(&self, fg: Rgba8) -> Rgba8 {
+        adaptive_contrast_halo(fg, self.high_contrast, self.colors.background)
     }
 }

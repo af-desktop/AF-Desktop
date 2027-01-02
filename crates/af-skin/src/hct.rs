@@ -266,9 +266,9 @@ pub fn extract_cover_seed(rgba: &[u8]) -> Option<Rgba8> {
     Some([best.rgb[0], best.rgb[1], best.rgb[2], 255])
 }
 
-/// 修正浅色背景下暖色相（橙/黄/红，`15°..=85°`）因低 Tone 导致的脏褐陷落。
-fn warm_hue_light_target(hue: f64, seed_chroma: f64) -> (f64, f64, f64) {
-    let base_c = seed_chroma.clamp(36.0, 48.0);
+/// 修正浅色背景下暖色相（橙/黄/红，`15°..=85°`）因低 Tone 导致的脏褐陷落；非暖色保留种子保真色度。
+pub(crate) fn warm_hue_light_target(hue: f64, seed_chroma: f64) -> (f64, f64, f64) {
+    let base_c = seed_chroma.clamp(seed_chroma.min(36.0), 68.0);
     if !(15.0..=85.0).contains(&hue) {
         return (hue, base_c, 40.0);
     }
@@ -301,25 +301,19 @@ pub(crate) fn skin_from_seed(seed: Rgba8, is_dark: bool) -> Skin {
         10.0
     };
     let primary_c = if is_neutral {
-        seed_hct.chroma.min(8.0)
+        seed_hct.chroma.min(6.0)
+    } else if is_dark {
+        seed_hct.chroma.clamp(seed_hct.chroma.min(36.0), 72.0)
     } else {
-        seed_hct.chroma.clamp(36.0, 48.0)
+        seed_hct.chroma.clamp(seed_hct.chroma.min(36.0), 68.0)
     };
     let secondary_c = if is_neutral {
         seed_hct.chroma.min(4.0)
     } else {
         16.0
     };
-    let accent_hue = if is_neutral {
-        hue
-    } else {
-        (hue + 24.0).rem_euclid(360.0)
-    };
-    let accent_c = if is_neutral {
-        primary_c
-    } else {
-        seed_hct.chroma.clamp(32.0, 44.0)
-    };
+    let accent_hue = hue;
+    let accent_c = primary_c;
 
     let colors = if is_dark {
         let background = Hct::new(hue, neutral_c, 10.0).to_rgba(255);
@@ -334,8 +328,8 @@ pub(crate) fn skin_from_seed(seed: Rgba8, is_dark: bool) -> Skin {
         let muted = Hct::new(hue, neutral_var_c, 20.0).to_rgba(255);
         let secondary = Hct::new(hue, secondary_c, 22.0).to_rgba(255);
         let input = Hct::new(hue, neutral_var_c, 18.0).to_rgba(255);
-        let primary = Hct::new(hue, primary_c, 80.0).to_rgba(255);
-        let accent = Hct::new(accent_hue, accent_c, 80.0).to_rgba(255);
+        let primary = Hct::new(hue, primary_c, 72.0).to_rgba(255);
+        let accent = primary;
 
         let foreground = resolve_foreground(
             hue,
@@ -369,16 +363,10 @@ pub(crate) fn skin_from_seed(seed: Rgba8, is_dark: bool) -> Skin {
             ],
         );
         let primary_foreground =
-            resolve_foreground(hue, (primary_c * 0.5).min(24.0), 20.0, 80.0, &[primary]);
+            resolve_foreground(hue, (primary_c * 0.5).min(24.0), 18.0, 72.0, &[primary]);
         let secondary_foreground =
             resolve_foreground(hue, secondary_c * 0.5, 92.0, 22.0, &[secondary]);
-        let accent_foreground = resolve_foreground(
-            accent_hue,
-            (accent_c * 0.5).min(24.0),
-            20.0,
-            80.0,
-            &[accent],
-        );
+        let accent_foreground = primary_foreground;
 
         let border = [255, 255, 255, 28];
         let border_focused = [primary[0], primary[1], primary[2], 220];
@@ -450,6 +438,7 @@ pub(crate) fn skin_from_seed(seed: Rgba8, is_dark: bool) -> Skin {
             light_primary_tone,
             false,
             &light_bgs,
+            4.5,
         );
         let accent = resolve_accent_on_surfaces(
             adj_accent_hue,
@@ -457,6 +446,7 @@ pub(crate) fn skin_from_seed(seed: Rgba8, is_dark: bool) -> Skin {
             light_accent_tone,
             false,
             &light_bgs,
+            4.5,
         );
 
         let foreground = resolve_foreground(
@@ -633,23 +623,15 @@ pub(crate) fn apply_accent_seed_with_bg_luminance(
     let is_neutral = seed_hct.chroma < 5.0;
 
     let (primary_hue, primary_c, light_primary_tone) = if is_neutral {
-        (hue, seed_hct.chroma.min(8.0), 40.0)
+        (hue, seed_hct.chroma.min(6.0), 40.0)
     } else if skin.is_dark {
-        (hue, seed_hct.chroma.clamp(36.0, 48.0), 80.0)
+        (
+            hue,
+            seed_hct.chroma.clamp(seed_hct.chroma.min(36.0), 72.0),
+            72.0,
+        )
     } else {
         warm_hue_light_target(hue, seed_hct.chroma)
-    };
-    let raw_accent_hue = if is_neutral {
-        hue
-    } else {
-        (hue + 24.0).rem_euclid(360.0)
-    };
-    let (accent_hue, accent_c, light_accent_tone) = if is_neutral {
-        (raw_accent_hue, primary_c, 40.0)
-    } else if skin.is_dark {
-        (raw_accent_hue, seed_hct.chroma.clamp(32.0, 44.0), 80.0)
-    } else {
-        warm_hue_light_target(raw_accent_hue, seed_hct.chroma)
     };
 
     let bg_sample = sampled_bg_luminance
@@ -657,52 +639,34 @@ pub(crate) fn apply_accent_seed_with_bg_luminance(
         .map(|lum| {
             let clamped = lum.clamp(0.0, 1.0);
             let tone_bg = lstar_from_y(clamped * 100.0);
-            (tone_bg, Hct::new(0.0, 0.0, tone_bg).to_rgba(255))
+            (clamped, tone_bg, Hct::new(0.0, 0.0, tone_bg).to_rgba(255))
         });
-    let mut surface_bgs = Vec::with_capacity(3);
-    if let Some((_, bg_rgba)) = bg_sample {
-        // 半透任务栏直接绘制于实时采样背景上，以真实背景为准；皮肤卡片底色保留兜底约束。
+    let mut surface_bgs = Vec::with_capacity(2);
+    if let Some((_, _, bg_rgba)) = bg_sample {
+        // 半透任务栏直接绘制于实时采样背景上，以真实背景为准。
         surface_bgs.push(bg_rgba);
     } else {
         surface_bgs.push(skin.colors.background);
         surface_bgs.push(skin.colors.card);
     }
 
-    let (
-        preferred_primary_tone,
-        preferred_accent_tone,
-        preferred_on_accent_tone,
-        on_primary_c,
-        on_accent_c,
-    ) = if skin.is_dark {
-        let dark_tone = bg_sample.map_or(80.0, |(tone_bg, _)| (tone_bg + 52.0).clamp(72.0, 94.0));
-        (
-            dark_tone,
-            dark_tone,
-            20.0,
-            (primary_c * 0.5).min(24.0),
-            (accent_c * 0.5).min(24.0),
-        )
-    } else {
-        let (p_tone, a_tone) = if let Some((tone_bg, _)) = bg_sample {
-            let calibrated = (tone_bg - 52.0).clamp(24.0, 50.0);
-            let p_bonus = (light_primary_tone - 40.0).max(0.0);
-            let a_bonus = (light_accent_tone - 40.0).max(0.0);
-            (
-                (calibrated + p_bonus).clamp(24.0, 54.0),
-                (calibrated + a_bonus).clamp(24.0, 54.0),
-            )
+    let (preferred_primary_tone, preferred_on_accent_tone, on_primary_c, target_contrast) =
+        if skin.is_dark {
+            let (dark_tone, min_cr) = bg_sample.map_or((72.0, 4.5), |(lum, tone_bg, _)| {
+                let cr = if lum <= 0.16 { 4.5 } else { 3.0 };
+                ((tone_bg + 46.0).clamp(72.0, 90.0), cr)
+            });
+            (dark_tone, 18.0, (primary_c * 0.5).min(24.0), min_cr)
         } else {
-            (light_primary_tone, light_accent_tone)
+            let p_tone = if let Some((_, tone_bg, _)) = bg_sample {
+                let calibrated = (tone_bg - 52.0).clamp(24.0, 50.0);
+                let p_bonus = (light_primary_tone - 40.0).max(0.0);
+                (calibrated + p_bonus).clamp(24.0, 54.0)
+            } else {
+                light_primary_tone
+            };
+            (p_tone, 98.0, (primary_c * 0.15).min(6.0), 4.5)
         };
-        (
-            p_tone,
-            a_tone,
-            98.0,
-            (primary_c * 0.15).min(6.0),
-            (accent_c * 0.15).min(6.0),
-        )
-    };
 
     let primary = resolve_accent_on_surfaces(
         primary_hue,
@@ -710,17 +674,11 @@ pub(crate) fn apply_accent_seed_with_bg_luminance(
         preferred_primary_tone,
         skin.is_dark,
         &surface_bgs,
+        target_contrast,
     );
-    let accent = resolve_accent_on_surfaces(
-        accent_hue,
-        accent_c,
-        preferred_accent_tone,
-        skin.is_dark,
-        &surface_bgs,
-    );
+    let accent = primary;
 
     let primary_tone = Hct::from_rgba(primary).tone;
-    let accent_tone = Hct::from_rgba(accent).tone;
     let primary_foreground = resolve_foreground(
         primary_hue,
         on_primary_c,
@@ -728,13 +686,7 @@ pub(crate) fn apply_accent_seed_with_bg_luminance(
         primary_tone,
         &[primary],
     );
-    let accent_foreground = resolve_foreground(
-        accent_hue,
-        on_accent_c,
-        preferred_on_accent_tone,
-        accent_tone,
-        &[accent],
-    );
+    let accent_foreground = primary_foreground;
 
     skin.colors.primary = primary;
     skin.colors.primary_foreground = primary_foreground;
@@ -750,79 +702,91 @@ pub(crate) fn apply_accent_seed_with_bg_luminance(
     skin.colors.selection = [primary[0], primary[1], primary[2], skin.colors.selection[3]];
     skin.bloom.glow = [primary[0], primary[1], primary[2], skin.bloom.glow[3]];
 
-    if let Some((tone_bg, bg_rgba)) = bg_sample {
+    if let Some((_, _, bg_rgba)) = bg_sample {
         if contrast_ratio(skin.colors.foreground, bg_rgba) < 4.5 {
             let fg_hct = Hct::from_rgba(skin.colors.foreground);
             let target_tone = if skin.is_dark { 94.0 } else { 12.0 };
-            skin.colors.foreground = resolve_foreground(
+            skin.colors.foreground = resolve_surface_text_respecting_polarity(
                 fg_hct.hue,
                 fg_hct.chroma.min(8.0),
                 target_tone,
-                tone_bg,
-                &[bg_rgba],
+                skin.is_dark,
+                bg_rgba,
             );
         }
         if contrast_ratio(skin.colors.muted_foreground, bg_rgba) < 4.5 {
             let mf_hct = Hct::from_rgba(skin.colors.muted_foreground);
-            let target_tone = if skin.is_dark { 78.0 } else { 32.0 };
-            skin.colors.muted_foreground = resolve_foreground(
+            let target_tone = if skin.is_dark { 80.0 } else { 32.0 };
+            skin.colors.muted_foreground = resolve_surface_text_respecting_polarity(
                 mf_hct.hue,
                 mf_hct.chroma.min(10.0),
                 target_tone,
-                tone_bg,
-                &[bg_rgba],
+                skin.is_dark,
+                bg_rgba,
             );
         }
     }
 }
 
-/// 在给定表面背景上解析满足 WCAG `>= 4.5:1` 的强调色；极端冲突自定义皮肤下回退黑白中更优者。
+/// 在给定表面背景上严格遵循 `is_dark` 极性解析强调色（暗底绝不翻黑或漂白至 100，浅底绝不翻白）。
 fn resolve_accent_on_surfaces(
     hue: f64,
     chroma: f64,
     preferred_tone: f64,
     is_dark: bool,
     bgs: &[Rgba8],
+    min_contrast: f64,
 ) -> Rgba8 {
-    const MIN_CONTRAST: f64 = 4.5;
     let mut tone = preferred_tone.clamp(0.0, 100.0);
+    let max_dark_tone = 94.0;
+    let min_light_tone = 14.0;
     let mut candidate = Hct::new(hue, chroma, tone).to_rgba(255);
     while bgs
         .iter()
-        .any(|&bg| contrast_ratio(candidate, bg) < MIN_CONTRAST)
+        .any(|&bg| contrast_ratio(candidate, bg) < min_contrast)
     {
         if is_dark {
-            if tone >= 100.0 {
-                candidate = [255, 255, 255, 255];
+            if tone >= max_dark_tone {
                 break;
             }
-            tone = (tone + 1.0).min(100.0);
+            tone = (tone + 1.0).min(max_dark_tone);
         } else {
-            if tone <= 0.0 {
-                candidate = [0, 0, 0, 255];
+            if tone <= min_light_tone {
                 break;
             }
-            tone = (tone - 1.0).max(0.0);
+            tone = (tone - 1.0).max(min_light_tone);
         }
         candidate = Hct::new(hue, chroma, tone).to_rgba(255);
     }
+    candidate
+}
 
-    let min_contrast = |fg: Rgba8| {
-        bgs.iter()
-            .map(|&bg| contrast_ratio(fg, bg))
-            .fold(f64::INFINITY, f64::min)
-    };
-    if min_contrast(candidate) < MIN_CONTRAST {
-        let white = [255, 255, 255, 255];
-        let black = [0, 0, 0, 255];
-        let best_bw = if min_contrast(white) >= min_contrast(black) {
-            white
+/// 在半透采样背景上严格尊重 `is_dark` 极性调整前景/次级文字色（零 panic、零极性撕裂）。
+fn resolve_surface_text_respecting_polarity(
+    hue: f64,
+    chroma: f64,
+    preferred_tone: f64,
+    is_dark: bool,
+    bg: Rgba8,
+) -> Rgba8 {
+    const MIN_CONTRAST: f64 = 4.5;
+    let mut tone = preferred_tone.clamp(0.0, 100.0);
+    let max_dark_tone = 98.0;
+    let min_light_tone = 8.0;
+    let mut candidate = Hct::new(hue, chroma, tone).to_rgba(255);
+    while contrast_ratio(candidate, bg) < MIN_CONTRAST {
+        if is_dark {
+            if tone >= max_dark_tone {
+                break;
+            }
+            tone = (tone + 1.0).min(max_dark_tone);
         } else {
-            black
-        };
-        if min_contrast(best_bw) > min_contrast(candidate) {
-            return best_bw;
+            if tone <= min_light_tone {
+                break;
+            }
+            tone = (tone - 1.0).max(min_light_tone);
         }
+        candidate = Hct::new(hue, chroma, tone).to_rgba(255);
     }
     candidate
 }
