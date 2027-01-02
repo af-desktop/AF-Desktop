@@ -35,7 +35,7 @@ pub(super) const THEME_SETTLE_DELAY: Duration = Duration::from_millis(180);
 const WINDOW_SETTLE_DELAY: Duration = Duration::from_millis(160);
 const BUFFER_IDLE_RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 const HYSTERESIS: f64 = 0.04;
-const SWITCHING_LUMINANCE_THRESHOLD: f64 = 0.36;
+const SWITCHING_LUMINANCE_THRESHOLD: f64 = 0.28;
 const MIXED_DARK_LUMINANCE: f64 = 0.08;
 const MIXED_LIGHT_LUMINANCE: f64 = 0.60;
 const MIXED_MINIMUM_SHARE: f64 = 0.25;
@@ -120,7 +120,7 @@ pub(super) struct LuminanceDecision {
     pub median_luminance: f64,
 }
 
-/// 根据背景 RGB 样本中位数与 `0.32 / 0.40` 滞回区间判定任务栏是否处于浅色外观（`true` = 浅底深字），
+/// 根据背景 RGB 样本中位数与 `0.24 / 0.32` 滞回区间判定任务栏是否处于浅色外观（`true` = 浅底深字），
 /// 避免中暗蓝/紫任务栏被误判为浅色导致黑字与暗褐强调色。
 pub(super) fn resolve_luminance_sample(
     rgb_samples: &[[u8; 3]],
@@ -1005,8 +1005,8 @@ mod tests {
             Some(true)
         );
 
-        // 阈值 0.36（sRGB ~162）±0.04 滞回带（0.32 / 0.40）不抖动；中暗蓝/紫任务栏保持深色（白字）。
-        let near_mid = [[162, 162, 162]; 10];
+        // 阈值 0.28（sRGB ~145）±0.04 滞回带（0.24 / 0.32）不抖动；中暗蓝/紫任务栏保持深色（白字）。
+        let near_mid = [[145, 145, 145]; 10];
         assert_eq!(
             resolve_luminance_decision(&near_mid, Some(false)),
             Some(false)
@@ -1015,20 +1015,20 @@ mod tests {
             resolve_luminance_decision(&near_mid, Some(true)),
             Some(true)
         );
-        // 中暗蓝紫（relative_luminance ~0.21–0.28）新采样应判深色而非浅色。
+        // 中暗蓝紫（relative_luminance ~0.18–0.21）新采样应判深色而非浅色。
         assert_eq!(
             resolve_luminance_decision(&[[105, 118, 178]; 10], None),
             Some(false)
         );
         assert_eq!(
-            resolve_luminance_decision(&[[135, 112, 182]; 10], None),
+            resolve_luminance_decision(&[[122, 102, 168]; 10], None),
             Some(false)
         );
-        // 明确越过 0.40 后切换为浅色。
-        let bright = [[178, 178, 178]; 10];
+        // 明确越过 0.32（sRGB 160 ≈ 0.35）后切换为浅色。
+        let bright = [[160, 160, 160]; 10];
         assert_eq!(resolve_luminance_decision(&bright, Some(false)), Some(true));
-        // 低于 0.32 后切回深色。
-        let dark_mid = [[148, 148, 148]; 10];
+        // 低于 0.24（sRGB 130 ≈ 0.22）后切回深色。
+        let dark_mid = [[130, 130, 130]; 10];
         assert_eq!(
             resolve_luminance_decision(&dark_mid, Some(true)),
             Some(false)

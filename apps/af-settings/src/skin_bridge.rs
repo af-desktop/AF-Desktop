@@ -27,20 +27,26 @@ pub(crate) struct SkinSignature {
 
 pub(crate) fn skin_signature(appearance: &AppearanceSettings, env: SystemEnv) -> SkinSignature {
     let accent_source = appearance.accent_source;
+    let custom_accent_hex = (accent_source == AccentSource::Custom)
+        .then(|| {
+            appearance
+                .custom_accent_hex
+                .as_deref()
+                .map(str::trim)
+                .filter(|hex| !hex.is_empty())
+                .map(str::to_ascii_lowercase)
+        })
+        .flatten();
+    let uses_valid_custom = custom_accent_hex
+        .as_deref()
+        .is_some_and(|hex| parse_hex_rgba(hex).is_ok());
+    let tracks_system_accent = env.system_high_contrast.is_none()
+        && (accent_source != AccentSource::Custom || !uses_valid_custom);
     SkinSignature {
         theme_id: appearance.theme.trim().to_ascii_lowercase(),
         native_backdrop: appearance.native_backdrop,
         accent_source,
-        custom_accent_hex: (accent_source == AccentSource::Custom)
-            .then(|| {
-                appearance
-                    .custom_accent_hex
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|hex| !hex.is_empty())
-                    .map(str::to_ascii_lowercase)
-            })
-            .flatten(),
+        custom_accent_hex,
         font_family: appearance
             .font_family
             .as_deref()
@@ -51,10 +57,7 @@ pub(crate) fn skin_signature(appearance: &AppearanceSettings, env: SystemEnv) ->
         system_light: env.system_light,
         transparency_enabled: env.transparency_enabled,
         system_high_contrast: env.system_high_contrast,
-        system_accent: (accent_source == AccentSource::System
-            && env.system_high_contrast.is_none())
-        .then_some(env.system_accent)
-        .flatten(),
+        system_accent: tracks_system_accent.then_some(env.system_accent).flatten(),
     }
 }
 
@@ -64,12 +67,12 @@ pub(crate) fn resolve_appearance_skin(appearance: &AppearanceSettings, env: Syst
 
     if !skin.high_contrast {
         let seed = match appearance.accent_source {
-            AccentSource::System => env.system_accent,
-            AccentSource::FromCover => None,
+            AccentSource::System | AccentSource::FromCover => env.system_accent,
             AccentSource::Custom => appearance
                 .custom_accent_hex
                 .as_deref()
-                .and_then(|hex| parse_hex_rgba(hex).ok()),
+                .and_then(|hex| parse_hex_rgba(hex).ok())
+                .or(env.system_accent),
         };
         if let Some(seed) = seed {
             skin.apply_accent_seed(seed);
@@ -330,24 +333,34 @@ pub(crate) const fn dwm_accent_abgr_to_rgba(abgr: u32) -> Rgba8 {
 
 fn system_accent_color() -> Option<Rgba8> {
     use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-    use windows::core::w;
+    use windows::core::{PCWSTR, w};
 
-    let mut bytes = [0u8; 4];
-    let mut len = bytes.len() as u32;
-    // SAFETY: 预定义根键与静态 NUL 结尾宽字符串有效，缓冲区长度与传入指针一致。
-    let code = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!(r"Software\Microsoft\Windows\DWM"),
-            w!("AccentColor"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some(bytes.as_mut_ptr().cast()),
-            Some(&mut len),
-        )
-    };
-    (code.0 == 0 && len as usize == bytes.len())
-        .then(|| dwm_accent_abgr_to_rgba(u32::from_le_bytes(bytes)))
+    fn read_dword(subkey: PCWSTR, name: PCWSTR) -> Option<u32> {
+        let mut bytes = [0u8; 4];
+        let mut len = bytes.len() as u32;
+        // SAFETY: 预定义根键与静态 NUL 结尾宽字符串有效，缓冲区长度与传入指针一致。
+        let code = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey,
+                name,
+                RRF_RT_REG_DWORD,
+                None,
+                Some(bytes.as_mut_ptr().cast()),
+                Some(&mut len),
+            )
+        };
+        (code.0 == 0 && len as usize == bytes.len()).then(|| u32::from_le_bytes(bytes))
+    }
+
+    read_dword(w!(r"Software\Microsoft\Windows\DWM"), w!("AccentColor"))
+        .or_else(|| {
+            read_dword(
+                w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"),
+                w!("AccentColorMenu"),
+            )
+        })
+        .map(dwm_accent_abgr_to_rgba)
 }
 
 fn system_high_contrast() -> Option<(Rgba8, Rgba8)> {
@@ -930,26 +943,36 @@ mod tests {
     }
 
     #[test]
-    fn from_cover_accent_never_alters_settings_skin_or_signature() {
-        let base_env = SystemEnv::default();
+    fn from_cover_accent_falls_back_to_system_accent_and_tracks_env() {
+        let sys_accent = [0xE1, 0x1D, 0x48, 255];
+        let base_env = SystemEnv {
+            system_accent: Some(sys_accent),
+            ..SystemEnv::default()
+        };
         let cover = AppearanceSettings {
             theme: "dark_frosted".into(),
             accent_source: AccentSource::FromCover,
             ..AppearanceSettings::default()
         };
-        let base_skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        let sys_expected = resolve_appearance_skin(
+            &AppearanceSettings {
+                accent_source: AccentSource::System,
+                ..cover.clone()
+            },
+            base_env,
+        );
         let resolved = resolve_appearance_skin(&cover, base_env);
-        assert_eq!(resolved.colors.primary, base_skin.colors.primary);
-        assert_eq!(resolved.colors.accent, base_skin.colors.accent);
+        assert_eq!(resolved.colors.primary, sys_expected.colors.primary);
+        assert_eq!(resolved.colors.accent, sys_expected.colors.accent);
 
-        // 切歌封面或系统强调色/自定义色变化均不得让设置窗指纹抖动或重新换肤。
+        // 无封面时回退至系统强调色，因此指纹须跟随 system_accent 变化，但忽略无关的 custom_accent_hex。
         let sig = skin_signature(&cover, base_env);
-        assert_eq!(
+        assert_ne!(
             sig,
             skin_signature(
                 &cover,
                 SystemEnv {
-                    system_accent: Some([0xE1, 0x1D, 0x48, 255]),
+                    system_accent: Some([0x05, 0x96, 0x69, 255]),
                     ..base_env
                 }
             )
@@ -962,6 +985,30 @@ mod tests {
                     ..cover.clone()
                 },
                 base_env
+            )
+        );
+
+        // Custom 缺失或无效十六进制时同样回退系统强调色并追踪 env.system_accent。
+        let custom_empty = AppearanceSettings {
+            theme: "dark_frosted".into(),
+            accent_source: AccentSource::Custom,
+            custom_accent_hex: None,
+            ..AppearanceSettings::default()
+        };
+        assert_eq!(
+            resolve_appearance_skin(&custom_empty, base_env)
+                .colors
+                .primary,
+            sys_expected.colors.primary
+        );
+        assert_ne!(
+            skin_signature(&custom_empty, base_env),
+            skin_signature(
+                &custom_empty,
+                SystemEnv {
+                    system_accent: Some([0x25, 0x63, 0xEB, 255]),
+                    ..base_env
+                }
             )
         );
     }

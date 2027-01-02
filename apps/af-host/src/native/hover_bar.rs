@@ -3094,19 +3094,29 @@ pub(super) fn resolve_adaptive_hover_skin(
     } else {
         palette_ref.colors.background
     };
-    if af_skin::contrast_ratio(base_skin.colors.accent, contrast_bg) < MIN_ADAPTIVE_ACCENT_CONTRAST
+    let contrast_bg_lum = af_skin::relative_luminance(contrast_bg);
+    let resolved_accent = if af_skin::contrast_ratio(base_skin.colors.accent, contrast_bg)
+        < MIN_ADAPTIVE_ACCENT_CONTRAST
     {
-        skin.colors.accent = palette_ref.colors.accent;
-        skin.colors.accent_foreground = palette_ref.colors.accent_foreground;
-        skin.colors.border_focused = palette_ref.colors.border_focused;
-    } else {
-        skin.colors.accent = base_skin.colors.accent;
-        skin.colors.accent_foreground = base_skin.colors.accent_foreground;
-        skin.colors.border_focused = with_alpha(
+        skin.adaptive_indicator_color(
             base_skin.colors.accent,
-            palette_ref.colors.border_focused[3],
-        );
-    }
+            Some(contrast_bg_lum),
+            MIN_ADAPTIVE_ACCENT_CONTRAST,
+        )
+    } else {
+        base_skin.colors.accent
+    };
+    skin.colors.primary = resolved_accent;
+    skin.colors.accent = resolved_accent;
+    skin.colors.ring = resolved_accent;
+    skin.colors.accent_foreground =
+        if af_skin::contrast_ratio(base_skin.colors.accent_foreground, resolved_accent) >= 4.5 {
+            base_skin.colors.accent_foreground
+        } else {
+            palette_ref.colors.accent_foreground
+        };
+    skin.colors.border_focused = with_alpha(resolved_accent, palette_ref.colors.border_focused[3]);
+    skin.colors.selection = with_alpha(resolved_accent, palette_ref.colors.selection[3]);
     skin
 }
 

@@ -652,6 +652,7 @@ pub(super) fn desktop_loop(
             if !live_preferences.system_transparency {
                 for host in &mut hosts {
                     host.sampled_is_light = None;
+                    host.sampled_bg_luminance = None;
                 }
                 if let Some(service) = &mut luminance_service {
                     service.clear_all();
@@ -961,6 +962,7 @@ pub(super) fn desktop_loop(
                         if !snap.transparency {
                             for host in &mut hosts {
                                 host.sampled_is_light = None;
+                                host.sampled_bg_luminance = None;
                             }
                             service.clear_all();
                             hover_bar_last_sample_rect = None;
@@ -2339,6 +2341,7 @@ pub(super) fn desktop_loop(
                         &timer_snapshot,
                         timer_now_unix_ms,
                         live_preferences.as_ref(),
+                        cover.as_ref().map(|c| c.pixels.as_ref()),
                         fonts,
                         timer_card_fullscreen_occluded || timer_card_window_occluded,
                         allow_animation_present,
@@ -3642,6 +3645,7 @@ pub(super) fn desktop_loop(
                 if !snap.transparency {
                     for host in &mut hosts {
                         host.sampled_is_light = None;
+                        host.sampled_bg_luminance = None;
                     }
                     hover_bar_last_sample_rect = None;
                 } else if live_preferences.theme_follows_system() {

@@ -174,13 +174,27 @@ fn resolve_adaptive_hover_skin_flips_contrast_and_preserves_high_contrast() {
     let dark = Skin::builtin(af_skin::BuiltinSkinId::DarkFrosted);
     let light = Skin::builtin(af_skin::BuiltinSkinId::LightMinimal);
 
-    // 深色主题落在浅色背景下：翻转前景墨色、保护光晕、描边及低对比强调色，保留排版与尺寸 Token。
+    // 深色主题落在浅色背景下：翻转前景墨色、保护光晕、描边并保留色相校准低对比强调色，保留排版与尺寸 Token。
     let adapted_on_light = resolve_adaptive_hover_skin(&dark, Some(true));
     assert!(!adapted_on_light.is_dark);
     assert_eq!(adapted_on_light.colors.foreground, light.colors.foreground);
     assert_eq!(adapted_on_light.colors.background, light.colors.background);
     assert_eq!(adapted_on_light.colors.border, light.colors.border);
-    assert_eq!(adapted_on_light.colors.accent, light.colors.accent);
+    assert_eq!(
+        adapted_on_light.colors.primary,
+        adapted_on_light.colors.accent
+    );
+    assert_eq!(adapted_on_light.colors.ring, adapted_on_light.colors.accent);
+    assert!(af_skin::contrast_ratio(adapted_on_light.colors.accent, light.colors.popover) >= 3.0);
+    let base_hue = af_skin::Hct::from_rgba(dark.colors.accent).hue;
+    let adapted_hue = af_skin::Hct::from_rgba(adapted_on_light.colors.accent).hue;
+    let hue_diff = (base_hue - adapted_hue)
+        .abs()
+        .min(360.0 - (base_hue - adapted_hue).abs());
+    assert!(
+        hue_diff < 12.0,
+        "expected hue preserved, got diff {hue_diff}"
+    );
     assert_eq!(adapted_on_light.controls, dark.controls);
     assert_eq!(adapted_on_light.radius, dark.radius);
     assert_eq!(adapted_on_light.spacing, dark.spacing);
@@ -188,13 +202,18 @@ fn resolve_adaptive_hover_skin_flips_contrast_and_preserves_high_contrast() {
     assert_eq!(adapted_on_light.icon_pack, dark.icon_pack);
     assert_eq!(adapted_on_light.bloom, dark.bloom);
 
-    // 浅色主题落在深色背景下：翻转回亮色墨色与深色光晕。
+    // 浅色主题落在深色背景下：翻转回亮色墨色与深色光晕，保留用户色相并同步槽位。
     let adapted_on_dark = resolve_adaptive_hover_skin(&light, Some(false));
     assert!(adapted_on_dark.is_dark);
     assert_eq!(adapted_on_dark.colors.foreground, dark.colors.foreground);
     assert_eq!(adapted_on_dark.colors.background, dark.colors.background);
     assert_eq!(adapted_on_dark.colors.border, dark.colors.border);
-    assert_eq!(adapted_on_dark.colors.accent, dark.colors.accent);
+    assert_eq!(
+        adapted_on_dark.colors.primary,
+        adapted_on_dark.colors.accent
+    );
+    assert_eq!(adapted_on_dark.colors.ring, adapted_on_dark.colors.accent);
+    assert!(af_skin::contrast_ratio(adapted_on_dark.colors.accent, dark.colors.background) >= 3.0);
     assert_eq!(adapted_on_dark.controls, light.controls);
     assert_eq!(adapted_on_dark.typography, light.typography);
 

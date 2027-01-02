@@ -2795,12 +2795,17 @@ impl Host {
             } else {
                 input.prefs.system_light
             };
-            let bg_luminance_pct = if input.prefs.theme_follows_system() {
+            let effective_bg_lum = if input.prefs.theme_follows_system()
+                && input.prefs.system_transparency
+                && input.prefs.appearance.effective_surface_mode()
+                    == af_contract::settings::SurfaceMode::Transparent
+            {
                 self.sampled_bg_luminance
-                    .map(|lum| (lum.clamp(0.0, 1.0) * 100.0).round() as u8)
             } else {
                 None
             };
+            let bg_luminance_pct =
+                effective_bg_lum.map(|lum| (lum.clamp(0.0, 1.0) * 100.0).round() as u8);
             let cover_same = match (&live.cached_cover, &input.cover) {
                 (Some(a), Some(b)) => a.ptr_eq(b),
                 (None, None) => true,
@@ -2826,19 +2831,19 @@ impl Host {
                     &input.prefs.media_bar.accent_override,
                     cover_px,
                     self.sampled_is_light,
-                    self.sampled_bg_luminance,
+                    effective_bg_lum,
                 );
                 let next_metrics_skin = input.prefs.resolve_plugin_skin_with_taskbar_sample(
                     &input.prefs.metrics.accent_override,
                     cover_px,
                     self.sampled_is_light,
-                    self.sampled_bg_luminance,
+                    effective_bg_lum,
                 );
                 let next_timer_skin = input.prefs.resolve_plugin_skin_with_taskbar_sample(
                     &input.prefs.timer.accent_override,
                     cover_px,
                     self.sampled_is_light,
-                    self.sampled_bg_luminance,
+                    effective_bg_lum,
                 );
                 skin_changed = live.cached_skin.as_ref() != Some(&next_skin)
                     || live.cached_metrics_skin.as_ref() != Some(&next_metrics_skin)
@@ -3962,11 +3967,20 @@ impl Host {
                         current_icon: live_ql_current_icon.as_ref(),
                         outgoing_icon: live_ql_outgoing_icon.as_ref(),
                     });
+                let state_bg_lum = if input.prefs.theme_follows_system()
+                    && input.prefs.system_transparency
+                    && input.prefs.appearance.effective_surface_mode()
+                        == af_contract::settings::SurfaceMode::Transparent
+                {
+                    self.sampled_bg_luminance
+                } else {
+                    None
+                };
                 let state = render::MediaRenderState {
                     skin,
                     metrics_skin: live.cached_metrics_skin.as_ref(),
                     timer_skin: live.cached_timer_skin.as_ref(),
-                    bg_luminance: self.sampled_bg_luminance,
+                    bg_luminance: state_bg_lum,
                     prefs: input.prefs,
                     lyric_view: live_has_lyrics.then_some(&live.lyric_view),
                     quick_launch,

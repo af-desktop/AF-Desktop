@@ -799,29 +799,40 @@ pub(super) const fn dwm_accent_abgr_to_rgba(abgr: u32) -> af_skin::Rgba8 {
     [r, g, b, 255]
 }
 
-/// 读取 `HKCU\Software\Microsoft\Windows\DWM\AccentColor`，失败或类型不符安全回退 `None`。
+/// 读取系统强调色：优先 `HKCU\Software\Microsoft\Windows\DWM\AccentColor`，
+/// 缺失时回退至 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent\AccentColorMenu`。
 pub(super) fn system_accent_color() -> Option<af_skin::Rgba8> {
     use windows::{
         Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW},
-        core::w,
+        core::{PCWSTR, w},
     };
-    let mut value = 0_u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: 后台只读取一个系统强调色 DWORD，输出缓冲区长度固定。
-    unsafe {
-        (RegGetValueW(
-            HKEY_CURRENT_USER,
-            w!("Software\\Microsoft\\Windows\\DWM"),
-            w!("AccentColor"),
-            RRF_RT_REG_DWORD,
-            None,
-            Some((&raw mut value).cast()),
-            Some(&mut size),
-        )
-        .is_ok()
-            && size as usize == size_of::<u32>())
-        .then_some(dwm_accent_abgr_to_rgba(value))
+    fn read_dword(subkey: PCWSTR, name: PCWSTR) -> Option<u32> {
+        let mut value = 0_u32;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: 后台只读取一个系统强调色 DWORD，输出缓冲区长度固定。
+        unsafe {
+            (RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey,
+                name,
+                RRF_RT_REG_DWORD,
+                None,
+                Some((&raw mut value).cast()),
+                Some(&mut size),
+            )
+            .is_ok()
+                && size as usize == size_of::<u32>())
+            .then_some(value)
+        }
     }
+    read_dword(w!("Software\\Microsoft\\Windows\\DWM"), w!("AccentColor"))
+        .or_else(|| {
+            read_dword(
+                w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"),
+                w!("AccentColorMenu"),
+            )
+        })
+        .map(dwm_accent_abgr_to_rgba)
 }
 
 fn personalize_flag(name: windows::core::PCWSTR) -> Option<bool> {

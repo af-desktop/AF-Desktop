@@ -344,6 +344,7 @@ impl DesktopTimerCard {
         snapshot: &TimerSnapshot,
         now_unix_ms: i64,
         prefs: &Preferences,
+        cover_pixels: Option<&[u8]>,
         fonts: &mut FontSystem,
         occluded: bool,
         allow_animation_present: bool,
@@ -551,7 +552,9 @@ impl DesktopTimerCard {
                 hwnd,
                 prefs,
                 |saved, work_area, dpi| resolve_initial_timer_rect(Some(saved), work_area, dpi),
-                |display_id| prefs.resolve_desktop_card_skin(TIMER_CARD_ID, display_id, None),
+                |display_id| {
+                    prefs.resolve_desktop_card_skin(TIMER_CARD_ID, display_id, cover_pixels)
+                },
                 |_saved| {},
             );
         }
@@ -560,7 +563,7 @@ impl DesktopTimerCard {
         let overlay_opacity =
             (f32::from(prefs.appearance.card_overlay_opacity) / 100.0).clamp(0.0, 1.0);
         let next_skin =
-            prefs.resolve_desktop_card_skin(TIMER_CARD_ID, &self.shell.display_id, None);
+            prefs.resolve_desktop_card_skin(TIMER_CARD_ID, &self.shell.display_id, cover_pixels);
         self.shell
             .sync_backdrop_and_skin(hwnd, next_skin, overlay_opacity, force_backdrop);
 
