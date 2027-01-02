@@ -8,7 +8,7 @@ use af_render::{
     Color, FontFamily, FontSystem, Frame, GlyphSprite, Rect, ShapedLine,
     TextAlign as RenderTextAlign, TextSpec, shape_line, shape_wrapped_lines,
 };
-use af_skin::{FontWeight, Skin, TypographyTokens, contrast_ratio};
+use af_skin::{FontWeight, Skin, TypographyTokens};
 
 use crate::marquee_text::TrackAlign;
 use crate::{blend_rgb, scale_alpha};
@@ -165,25 +165,10 @@ pub fn resolve_lyric_colors(
         return (fg, fg, fg);
     }
     if auto_color {
-        let surface = skin.colors.surface;
-        let accent = skin.colors.accent;
-        let fg = skin.colors.foreground;
-        let mut hi = blend_rgb(accent, fg, 0.15);
-        if contrast_ratio(hi, surface) < 4.5 {
-            for step in 3..=10 {
-                let t = (step as f32) * 0.1;
-                hi = blend_rgb(accent, fg, t);
-                if contrast_ratio(hi, surface) >= 4.5 {
-                    break;
-                }
-            }
-        }
+        let surface_lum = af_skin::relative_luminance(skin.colors.surface);
+        let hi = skin.adaptive_indicator_accent(Some(surface_lum), 4.5);
         let base = skin.colors.muted_foreground;
-        let glow = if skin.is_dark {
-            blend_rgb(hi, fg, 0.25)
-        } else {
-            hi
-        };
+        let glow = skin.accent_palette().bright;
         (hi, base, glow)
     } else {
         let hi = custom_hi.unwrap_or(skin.colors.accent);

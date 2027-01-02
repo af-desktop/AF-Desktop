@@ -12,18 +12,46 @@ use super::params::{
 use super::{
     AxisCanvas, MAX_BANDS, PEAK_GAP_EPS, SETTLE_EPS, SpectrumColorMode, SpectrumOrientation,
     SpectrumView, block_grid_metrics, dense_bar_metrics, dots_metrics, draw_smooth_area_oriented,
-    matrix_metrics, pure_signal_red, resample_bands, sample_smooth_curve_oriented,
-    silence_baseline_dip, straight_to_rgb_f32, te_signal_orange, three_stop_gradient,
-    vfd_zone_colors,
+    matrix_metrics, resample_bands, sample_smooth_curve_oriented, silence_baseline_dip,
+    straight_to_rgb_f32, three_stop_gradient,
 };
 use crate::{blend_rgb, hc_subtle_fill, with_alpha};
+
+pub(super) fn vfd_zone_palette(
+    color_mode: SpectrumColorMode,
+    skin: &Skin,
+) -> (Color, Color, Color) {
+    if skin.high_contrast {
+        (skin.colors.accent, skin.colors.warning, skin.colors.danger)
+    } else if color_mode == SpectrumColorMode::Monochrome {
+        let fg = skin.colors.foreground;
+        (
+            with_alpha(fg, 185),
+            with_alpha(fg, 230),
+            skin.monochrome_peak_color(),
+        )
+    } else {
+        let pal = skin.accent_palette();
+        (pal.primary, pal.analogous_warm, pal.peak_accent)
+    }
+}
+
+pub(super) fn peak_accent_color(color_mode: SpectrumColorMode, skin: &Skin) -> Color {
+    if skin.high_contrast {
+        skin.colors.primary
+    } else if color_mode == SpectrumColorMode::Monochrome {
+        skin.monochrome_peak_color()
+    } else {
+        skin.accent_palette().peak_accent
+    }
+}
 
 impl<'a> SpectrumView<'a> {
     pub(super) fn spectrum_base_color(&self, skin: &Skin) -> Color {
         if skin.high_contrast || self.color_mode == SpectrumColorMode::Monochrome {
             return skin.colors.foreground;
         }
-        let mut hct = Hct::from_rgba(skin.colors.accent);
+        let mut hct = Hct::from_rgba(skin.accent_palette().primary);
         if skin.is_dark {
             hct.tone = hct.tone.max(68.0);
         } else {
@@ -392,18 +420,13 @@ impl<'a> SpectrumView<'a> {
             with_alpha(base, params.lit_alpha_dark)
         } else if self.color_mode == SpectrumColorMode::Monochrome {
             let mut hct = Hct::from_rgba(base);
-            hct.tone = 38.0;
+            hct.tone = 46.0;
             hct.chroma = hct.chroma.min(8.0);
             hct.to_rgba(params.lit_alpha_light)
         } else {
             with_alpha(base, params.lit_alpha_light)
         };
-        let orange = te_signal_orange(skin);
-        let peak_color = if skin.high_contrast {
-            skin.colors.primary
-        } else {
-            orange
-        };
+        let peak_color = peak_accent_color(self.color_mode, skin);
         let shadow_paint = if skin.high_contrast {
             Paint::Outline {
                 color: hc_subtle_fill(skin),
@@ -459,8 +482,8 @@ impl<'a> SpectrumView<'a> {
                     if level <= SETTLE_EPS && self.playing {
                         Paint::Solid(quiet_color)
                     } else if grid.rows >= 4 && r + 1 == grid.rows {
-                        // 仅最高 1 格点缀极纯 TE 信号橙。
-                        Paint::Solid(orange)
+                        // 仅最高 1 格点缀高能点缀色（单色模式下保留高对比亮白/锐黑亮点）。
+                        Paint::Solid(peak_color)
                     } else {
                         Paint::Solid(lit_color)
                     }
@@ -490,7 +513,11 @@ impl<'a> SpectrumView<'a> {
         }
         let fg = skin.colors.foreground;
         let base = self.spectrum_base_color(skin);
-        let overload_red = pure_signal_red(skin);
+        let overload_color = if skin.high_contrast {
+            skin.colors.danger
+        } else {
+            peak_accent_color(self.color_mode, skin)
+        };
         let unlit_color = with_alpha(
             fg,
             if skin.is_dark {
@@ -536,9 +563,13 @@ impl<'a> SpectrumView<'a> {
                 };
 
                 if peak_row == Some(row_idx) {
-                    // 回归纯净单色/强调色峰值点，彻底移除粉红/猪肝红混合；仅顶格过载保留信号红。
+                    // 回归纯净单色/强调色峰值点；仅顶格过载保留高能点缀色/单色高亮点。
                     let is_top_overload = row_idx + 1 == grid.rows;
-                    let col = if is_top_overload { overload_red } else { base };
+                    let col = if is_top_overload {
+                        overload_color
+                    } else {
+                        base
+                    };
                     let pa = if skin.high_contrast { 255 } else { 232 };
                     frame.ellipse(dot_rect, Paint::Solid(with_alpha(col, pa)));
                     continue;
@@ -554,7 +585,7 @@ impl<'a> SpectrumView<'a> {
                 let is_hot = row_idx + 1 == grid.rows
                     && intensity > params.overload_threshold
                     && !is_quiet_base;
-                let base_col = if is_hot { overload_red } else { base };
+                let base_col = if is_hot { overload_color } else { base };
                 if skin.high_contrast {
                     if is_quiet_base || cell_energy > 0.25 {
                         frame.ellipse(dot_rect, Paint::Solid(base_col));
@@ -623,19 +654,19 @@ impl<'a> SpectrumView<'a> {
             .min(grid.cell_h * 0.25)
             .min(grid.cell_w * 0.25);
         let fg = skin.colors.foreground;
-        let (cyan, amber, vermilion) = vfd_zone_colors(skin);
+        let (zone_low, zone_mid, zone_high) = vfd_zone_palette(self.color_mode, skin);
         let zone_color = |row: usize| {
             let ratio = (row + 1) as f32 / grid.rows as f32;
             if row + 1 == grid.rows || ratio > params.amber_ratio_end {
-                vermilion
+                zone_high
             } else if ratio > params.cyan_ratio_end {
-                amber
+                zone_mid
             } else {
-                cyan
+                zone_low
             }
         };
         let unlit_color = if skin.is_dark {
-            with_alpha(cyan, params.unlit_alpha_dark)
+            with_alpha(zone_low, params.unlit_alpha_dark)
         } else {
             with_alpha(fg, params.unlit_alpha_light)
         };
@@ -817,34 +848,14 @@ impl<'a> SpectrumView<'a> {
                 let sp = clamp_mono(fg, 18.0, 34.0);
                 (c0, c1, c2, sp)
             }
-        } else if skin.is_dark {
-            let c0 = blend_rgb(skin.colors.info, skin.colors.success, 0.34);
-            let c1 = skin.colors.accent;
-            let c2 = blend_rgb(skin.colors.danger, skin.colors.accent, 0.32);
-            let sp = blend_rgb(fg, skin.colors.accent, 0.25);
-            (c0, c1, c2, sp)
         } else {
-            let deepen = |c, min_tone: f64, max_tone: f64, min_chroma: f64| {
-                let mut hct = Hct::from_rgba(c);
-                hct.tone = hct.tone.clamp(min_tone, max_tone);
-                hct.chroma = hct.chroma.max(min_chroma);
-                hct.to_rgba(255)
-            };
-            let c0 = deepen(
-                blend_rgb(skin.colors.info, skin.colors.success, 0.32),
-                34.0,
-                48.0,
-                68.0,
-            );
-            let c1 = deepen(skin.colors.accent, 30.0, 44.0, 74.0);
-            let c2 = deepen(
-                blend_rgb(skin.colors.danger, skin.colors.accent, 0.30),
-                34.0,
-                48.0,
-                68.0,
-            );
-            let sp = deepen(blend_rgb(fg, skin.colors.accent, 0.50), 26.0, 38.0, 44.0);
-            (c0, c1, c2, sp)
+            let pal = skin.accent_palette();
+            (
+                pal.analogous_cool,
+                pal.primary,
+                pal.analogous_warm,
+                pal.bright,
+            )
         };
 
         let cyan_f = straight_to_rgb_f32(cyan);

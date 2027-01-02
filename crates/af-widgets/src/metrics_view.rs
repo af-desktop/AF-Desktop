@@ -271,12 +271,17 @@ fn metric_color(kind: MetricItemKind, ratio: f32, bg_luminance: Option<f64>, ski
     skin.adaptive_indicator_color(base, bg_luminance, 3.2)
 }
 
-fn metric_value_color(kind: MetricItemKind, ratio: f32, skin: &Skin) -> Color {
+fn metric_value_color(
+    kind: MetricItemKind,
+    ratio: f32,
+    bg_luminance: Option<f64>,
+    skin: &Skin,
+) -> Color {
     if kind != MetricItemKind::Network {
         if ratio >= ALERT_RATIO_THRESHOLD {
-            skin.colors.danger
+            skin.adaptive_indicator_color(skin.colors.danger, bg_luminance, 4.5)
         } else if ratio >= WARNING_RATIO_THRESHOLD {
-            skin.colors.warning
+            skin.adaptive_indicator_color(skin.colors.warning, bg_luminance, 4.5)
         } else {
             skin.colors.foreground
         }
@@ -342,8 +347,12 @@ fn draw_metric_slot<'a>(
     }
 
     match style {
-        MetricDisplayStyle::Compact => draw_compact(frame, inner, sample, ratio, skin),
-        MetricDisplayStyle::Full => draw_full(frame, inner, sample, ratio, accent, skin),
+        MetricDisplayStyle::Compact => {
+            draw_compact(frame, inner, sample, ratio, bg_luminance, skin)
+        }
+        MetricDisplayStyle::Full => {
+            draw_full(frame, inner, sample, ratio, accent, bg_luminance, skin)
+        }
         MetricDisplayStyle::Bar => {
             draw_bar(frame, inner, sample, ratio, accent, bg_luminance, skin)
         }
@@ -417,11 +426,12 @@ fn draw_compact<'a>(
     inner: Rect,
     sample: &'a MetricSample,
     ratio: f32,
+    bg_luminance: Option<f64>,
     skin: &'a Skin,
 ) {
     let (tag_rect, val_rect, label_size, value_size) =
         compact_layout(inner, &sample.value_text, skin);
-    let val_color = metric_value_color(sample.kind, ratio, skin);
+    let val_color = metric_value_color(sample.kind, ratio, bg_luminance, skin);
 
     draw_text(
         frame,
@@ -484,10 +494,11 @@ fn draw_full<'a>(
     sample: &'a MetricSample,
     ratio: f32,
     accent: Color,
+    bg_luminance: Option<f64>,
     skin: &'a Skin,
 ) {
     let (label_rect, value_rect, dot_rect, label_size, value_size) = full_layout(inner, skin);
-    let value_color = metric_value_color(sample.kind, ratio, skin);
+    let value_color = metric_value_color(sample.kind, ratio, bg_luminance, skin);
 
     draw_text(
         frame,
@@ -954,15 +965,15 @@ mod tests {
                 skins[0].colors.danger
             );
             assert_eq!(
-                metric_value_color(kind, 0.34, &skins[0]),
+                metric_value_color(kind, 0.34, None, &skins[0]),
                 skins[0].colors.foreground
             );
             assert_eq!(
-                metric_value_color(kind, 0.80, &skins[0]),
+                metric_value_color(kind, 0.80, None, &skins[0]),
                 skins[0].colors.warning
             );
             assert_eq!(
-                metric_value_color(kind, 0.95, &skins[0]),
+                metric_value_color(kind, 0.95, None, &skins[0]),
                 skins[0].colors.danger
             );
         }
@@ -979,7 +990,7 @@ mod tests {
             skins[0].colors.accent
         );
         assert_eq!(
-            metric_value_color(MetricItemKind::Network, 0.95, &skins[0]),
+            metric_value_color(MetricItemKind::Network, 0.95, None, &skins[0]),
             skins[0].colors.foreground
         );
     }

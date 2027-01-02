@@ -92,8 +92,13 @@ pub fn draw_cover_progress_fill_adaptive(
 
     let r = clamp_radius(cover_rect, radius);
     let colors = &skin.colors;
-    let accent = skin.adaptive_indicator_accent(cover_luminance, 3.2);
-    let primary = skin.adaptive_indicator_color(colors.primary, cover_luminance, 3.2);
+    let pal = skin.accent_palette_on_bg(cover_luminance);
+    let accent = if skin.high_contrast {
+        colors.accent
+    } else {
+        pal.analogous_warm
+    };
+    let primary = pal.primary;
     let (back_pts, front_pts) = sample_wave_points(cover_rect, p, playing, phase, WAVE_SAMPLES);
     let bottom = cover_rect.y + cover_rect.h;
     let mask_color = with_alpha(colors.foreground, 255);

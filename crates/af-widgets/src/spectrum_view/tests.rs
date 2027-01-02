@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use af_render::{Frame, Rect};
-use af_skin::BuiltinSkinId;
+use af_skin::{BuiltinSkinId, Hct};
 
 use super::*;
 
@@ -188,6 +188,39 @@ fn spectrum_color_mode_defaults_to_accent_and_clamps_tone_appropriately() {
         "expected light accent tone <= 44, got {}",
         light_accent.tone
     );
+}
+
+#[test]
+fn vfd_segment_and_matrix_follow_accent_palette_and_monochrome_peak() {
+    let mut green_skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+    green_skin.apply_accent_seed([16, 124, 16, 255]);
+    let mut blue_skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+    blue_skin.apply_accent_seed([0, 120, 212, 255]);
+    let light_skin = Skin::builtin(BuiltinSkinId::LightMinimal);
+
+    let g_vfd = super::styles::vfd_zone_palette(SpectrumColorMode::Accent, &green_skin);
+    let b_vfd = super::styles::vfd_zone_palette(SpectrumColorMode::Accent, &blue_skin);
+    assert_ne!(g_vfd.0, b_vfd.0);
+    assert_ne!(g_vfd.1, b_vfd.1);
+    assert_ne!(g_vfd.2, b_vfd.2);
+    assert_eq!(g_vfd.2, green_skin.accent_palette().peak_accent);
+
+    // Monochrome 模式下 VFD 三段与顶格亮点均为无彩色灰/白/锐黑（r≈g≈b）
+    for skin in [&green_skin, &light_skin] {
+        let (low, mid, high) = super::styles::vfd_zone_palette(SpectrumColorMode::Monochrome, skin);
+        let peak = super::styles::peak_accent_color(SpectrumColorMode::Monochrome, skin);
+        assert_eq!(high, skin.monochrome_peak_color());
+        assert_eq!(peak, skin.monochrome_peak_color());
+        for c in [low, mid, high, peak] {
+            let max_c = c[0].max(c[1]).max(c[2]);
+            let min_c = c[0].min(c[1]).min(c[2]);
+            assert!(
+                max_c - min_c <= 18,
+                "{} monochrome emitted chromatic color {c:?}",
+                skin.id
+            );
+        }
+    }
 }
 
 #[test]

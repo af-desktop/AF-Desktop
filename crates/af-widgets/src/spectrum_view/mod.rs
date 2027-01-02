@@ -10,9 +10,9 @@ pub use params::{DotsParams, MatrixLedParams, SpectrumRole, SpectrumStyleParams}
 use std::f32::consts::TAU;
 
 use af_render::{Color, Frame, Gradient, Paint, Rect, ShaderEffect};
-use af_skin::{Hct, Skin};
+use af_skin::Skin;
 
-use crate::{blend_rgb, with_alpha};
+use crate::with_alpha;
 
 /// 单 Pass 解析 SDF `SiriWave` 片元着色器源码（供 `af_render::ShaderEffect::compile` 编译）。
 pub const SIRI_WAVE_WGSL: &str = include_str!("../shaders/siri_wave.wgsl");
@@ -804,67 +804,6 @@ pub(super) fn dots_metrics(
     let dot_d = target_d.min((pitch - gap * 0.6).max(1.5));
     let eff_gap = (total_main - n * dot_d) / (n - 1.0);
     (cols, dot_d, eff_gap.max(0.0))
-}
-
-/// 纯净 Teenage Engineering 信号橙（源自 `skin.colors.danger/warning`，高色度不发褐不发粉）。
-pub(super) fn te_signal_orange(skin: &Skin) -> Color {
-    if skin.high_contrast {
-        return skin.colors.danger;
-    }
-    let mixed = blend_rgb(skin.colors.danger, skin.colors.warning, 0.44);
-    let hct = Hct::from_rgba(mixed);
-    let hue = if (18.0..=48.0).contains(&hct.hue) {
-        hct.hue
-    } else {
-        32.0
-    };
-    let chroma = hct.chroma.clamp(88.0, 108.0);
-    let tone = if skin.is_dark { 62.0 } else { 55.0 };
-    Hct::new(hue, chroma, tone).to_rgba(255)
-}
-
-/// 纯净 Nothing 信号红（源自 `skin.colors.danger`，杜绝粉红/猪肝红）。
-pub(super) fn pure_signal_red(skin: &Skin) -> Color {
-    if skin.high_contrast {
-        return skin.colors.danger;
-    }
-    let base = Hct::from_rgba(skin.colors.danger);
-    let chroma = base.chroma.clamp(90.0, 110.0);
-    let tone = if skin.is_dark { 56.0 } else { 48.0 };
-    Hct::new(26.0, chroma, tone).to_rgba(255)
-}
-
-/// VFD 清透荧光三段色阶（青 / 琥珀 / 朱红），全部基于 `skin.colors` HCT 净化。
-pub(super) fn vfd_zone_colors(skin: &Skin) -> (Color, Color, Color) {
-    if skin.high_contrast {
-        return (skin.colors.accent, skin.colors.warning, skin.colors.danger);
-    }
-    let cyan_seed = Hct::from_rgba(blend_rgb(skin.colors.info, skin.colors.success, 0.45));
-    let cyan = Hct::new(
-        if (155.0..=210.0).contains(&cyan_seed.hue) {
-            cyan_seed.hue
-        } else {
-            188.0
-        },
-        cyan_seed.chroma.clamp(52.0, 72.0),
-        if skin.is_dark { 78.0 } else { 52.0 },
-    )
-    .to_rgba(255);
-
-    let amber_seed = Hct::from_rgba(blend_rgb(skin.colors.warning, skin.colors.danger, 0.25));
-    let amber = Hct::new(
-        if (52.0..=82.0).contains(&amber_seed.hue) {
-            amber_seed.hue
-        } else {
-            68.0
-        },
-        amber_seed.chroma.clamp(74.0, 92.0),
-        if skin.is_dark { 78.0 } else { 56.0 },
-    )
-    .to_rgba(255);
-
-    let vermilion = Hct::new(28.0, 96.0, if skin.is_dark { 60.0 } else { 48.0 }).to_rgba(255);
-    (cyan, amber, vermilion)
 }
 
 /// 供 `metrics_view::Area` 复用的无接缝平滑面积与高亮顶缘绘制。
