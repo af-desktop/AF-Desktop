@@ -378,7 +378,7 @@ fn desktop_card_top_and_bottom_bars_have_no_duplicate_actions() {
         &skin,
     );
     let quick_rects = quick_action_rects(layout.outer, true, &skin);
-    let quick = build_quick_action_controls(&quick_rects, false, true, false, false);
+    let quick = build_quick_action_controls(&quick_rects, false, true, false, false, false);
     let media =
         build_media_action_controls(&layout.control_rects, true, true, true, true, "应用音量");
 

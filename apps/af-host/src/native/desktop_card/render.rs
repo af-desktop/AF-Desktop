@@ -2,16 +2,48 @@
 
 use std::time::Duration;
 
-use af_render::{FontSystem, Frame, Image, Paint, Rect as DipRect, Renderer, with_alpha};
+use af_render::{
+    Blend, FontSystem, Frame, Image, Layer, Paint, Rect as DipRect, Renderer, ShaderEffect,
+    with_alpha,
+};
 use af_skin::{IconId, Skin, resolve_icon_svg};
-use af_widgets::{ButtonMotion, CoverBox, IconButton, LyricView, TrackText};
+use af_widgets::{
+    ButtonMotion, CoverBox, IconButton, LyricView, SpectrumColorMode, SpectrumKind,
+    SpectrumOrientation, SpectrumView, TrackText,
+};
 use windows::Win32::Foundation::HWND;
 
-use super::layout::{
-    CONTROL_COUNT, CardLayout, ControlSlot, QUICK_ACTION_MAX_COUNT, QuickSlot, SnappedEdges,
+use super::{
+    ambient::{AmbientCoverGlowVisuals, draw_ambient_cover_glow},
+    layout::{
+        CONTROL_COUNT, CardLayout, ControlSlot, QUICK_ACTION_MAX_COUNT, QuickSlot, SnappedEdges,
+    },
+    progress::{ProgressBarVisuals, draw_progress_bar},
 };
 pub(super) use crate::native::gpu_context::{PresentOutcome, SharedGpuContext, SharedSurface};
 use crate::native::media::DecodedCover;
+
+fn shift_rect_y(r: DipRect, dy: f32) -> DipRect {
+    DipRect::new(r.x, r.y + dy, r.w, r.h)
+}
+
+fn shifted_bottom_layout(layout: &CardLayout, dy: f32) -> CardLayout {
+    if dy.abs() < 0.001 {
+        return *layout;
+    }
+    let mut shifted = *layout;
+    shifted.progress_row_rect = shift_rect_y(layout.progress_row_rect, dy);
+    shifted.progress_track_rect = shift_rect_y(layout.progress_track_rect, dy);
+    shifted.progress_hit_rect = shift_rect_y(layout.progress_hit_rect, dy);
+    shifted.progress_left_time_rect = shift_rect_y(layout.progress_left_time_rect, dy);
+    shifted.progress_right_time_rect = shift_rect_y(layout.progress_right_time_rect, dy);
+    shifted.control_bar_rect = shift_rect_y(layout.control_bar_rect, dy);
+    shifted.mini_spectrum_rect = layout.mini_spectrum_rect.map(|r| shift_rect_y(r, dy));
+    for r in &mut shifted.control_rects {
+        *r = shift_rect_y(*r, dy);
+    }
+    shifted
+}
 
 fn intersect_clip(outer: Option<DipRect>, inner: DipRect) -> Option<DipRect> {
     if inner.w <= 0.0 || inner.h <= 0.0 {
@@ -39,9 +71,23 @@ pub(in crate::native) struct ControlVisuals {
 pub(super) struct CardEditVisuals {
     pub edit_mode: bool,
     pub show_quick_actions: bool,
+    pub chrome_alpha: f32,
     pub quick_rects: Vec<(QuickSlot, DipRect)>,
     pub quick_active: [bool; QUICK_ACTION_MAX_COUNT],
     pub quick_motions: [ButtonMotion; QUICK_ACTION_MAX_COUNT],
+}
+
+/// 桌面媒体卡可选迷你律动频谱渲染参数。
+#[derive(Clone, Copy)]
+pub(in crate::native) struct MiniSpectrumVisuals<'a> {
+    pub kind: SpectrumKind,
+    pub color_mode: SpectrumColorMode,
+    pub levels: &'a [f32],
+    pub peaks: Option<&'a [f32]>,
+    pub playing: bool,
+    pub wave_phase: f32,
+    pub onset_flux: f32,
+    pub siri_shader: Option<&'a ShaderEffect>,
 }
 
 pub(in crate::native) struct CardContent<'a> {
@@ -53,6 +99,11 @@ pub(in crate::native) struct CardContent<'a> {
     pub backdrop_active: bool,
     pub snapped_edges: SnappedEdges,
     pub hovered_lyric_rect: Option<DipRect>,
+    pub progress: ProgressBarVisuals,
+    pub ambient: AmbientCoverGlowVisuals<'a>,
+    pub mini_spectrum: Option<MiniSpectrumVisuals<'a>>,
+    pub chrome_alpha: f32,
+    pub chrome_offset_y: f32,
     pub controls: &'a ControlVisuals,
 }
 
@@ -153,6 +204,14 @@ pub(in crate::native) fn draw_card_contents_into<'a>(
     lyrics: &'a LyricView,
     placeholder_icon: Option<&'a Image>,
 ) {
+    let _ = draw_ambient_cover_glow(
+        frame,
+        layout.outer,
+        layout.outer_radius_dip,
+        skin,
+        &params.ambient,
+    );
+
     CoverBox::new(layout.cover_rect)
         .image(cover)
         .placeholder_icon(placeholder_icon)
@@ -237,17 +296,71 @@ pub(in crate::native) fn draw_card_contents_into<'a>(
         lyrics.paint(frame);
     }
 
-    let controls = params.controls;
-    for slot in ControlSlot::ALL {
-        let idx = slot as usize;
-        IconButton::new(layout.control_rects[idx])
-            .icon(icon_images[idx].as_ref(), layout.icon_size_dip)
-            .corner_radius(layout.button_radius_dip)
-            .primary(false)
-            .active(controls.active[idx])
-            .disabled(controls.disabled[idx])
-            .motion(controls.motions[idx])
-            .draw(frame, skin);
+    let alpha = if params.chrome_alpha.is_finite() {
+        params.chrome_alpha.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let dy = if params.chrome_offset_y.is_finite() {
+        params.chrome_offset_y
+    } else {
+        0.0
+    };
+    if alpha > 0.001 {
+        let bottom_layout = shifted_bottom_layout(layout, dy);
+        let draw_bottom = |target: &mut Frame<'a>, lay: &CardLayout| {
+            draw_progress_bar(target, lay, skin, &params.progress);
+            let controls = params.controls;
+            for slot in ControlSlot::ALL {
+                let idx = slot as usize;
+                IconButton::new(lay.control_rects[idx])
+                    .icon(icon_images[idx].as_ref(), lay.icon_size_dip)
+                    .corner_radius(lay.button_radius_dip)
+                    .primary(false)
+                    .active(controls.active[idx])
+                    .disabled(controls.disabled[idx])
+                    .motion(controls.motions[idx])
+                    .draw(target, skin);
+            }
+            if let (Some(spec_rect), Some(spec)) = (lay.mini_spectrum_rect, params.mini_spectrum) {
+                let prev = target.current_clip();
+                if let Some(clip) = intersect_clip(prev, spec_rect) {
+                    target.clip(Some(clip));
+                    SpectrumView::new(spec_rect, spec.kind, spec.levels, spec.playing)
+                        .color_mode(spec.color_mode)
+                        .orientation(SpectrumOrientation::Horizontal)
+                        .peaks(spec.peaks)
+                        .wave_phase(spec.wave_phase)
+                        .onset_flux(spec.onset_flux)
+                        .siri_shader(spec.siri_shader)
+                        .draw(target, skin);
+                    target.clip(prev);
+                }
+            }
+        };
+        if alpha >= 0.999 && dy.abs() < 0.01 {
+            draw_bottom(frame, layout);
+        } else {
+            let pill_room = (skin.typography.caption_dip * 2.0 + skin.spacing.md_dip).max(28.0);
+            let top = (layout.progress_row_rect.y - pill_room).max(layout.outer.y);
+            let bounds = DipRect::new(
+                layout.outer.x,
+                top,
+                layout.outer.w,
+                (layout.outer.y + layout.outer.h - top).max(0.0),
+            );
+            let mut child = Frame::new(frame.dpi, frame.time);
+            draw_bottom(&mut child, &bottom_layout);
+            frame.layer(
+                Layer {
+                    bounds,
+                    opacity: alpha,
+                    blend: Blend::Over,
+                },
+                child,
+                None,
+            );
+        }
     }
 
     crate::native::desktop_card_shell::draw_snapped_edge_glow(
@@ -320,17 +433,41 @@ pub(super) fn draw_card_edit_overlay<'a>(
     }
 
     if edit.show_quick_actions && !edit.quick_rects.is_empty() {
-        let quick_icon_dip = skin.controls.button_icon_dip();
-        for &(slot, rect) in &edit.quick_rects {
-            let idx = slot.index();
-            IconButton::new(rect)
-                .icon(quick_images[idx].as_ref(), quick_icon_dip)
-                .corner_radius(skin.radius.sm_dip)
-                .primary(false)
-                .active(edit.quick_active[idx])
-                .disabled(false)
-                .motion(edit.quick_motions[idx])
-                .draw(frame, skin);
+        let alpha = if edit.chrome_alpha.is_finite() {
+            edit.chrome_alpha.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if alpha > 0.001 {
+            let quick_icon_dip = skin.controls.button_icon_dip();
+            let draw_quick = |target: &mut Frame<'a>| {
+                for &(slot, rect) in &edit.quick_rects {
+                    let idx = slot.index();
+                    IconButton::new(rect)
+                        .icon(quick_images[idx].as_ref(), quick_icon_dip)
+                        .corner_radius(skin.radius.sm_dip)
+                        .primary(false)
+                        .active(edit.quick_active[idx])
+                        .disabled(false)
+                        .motion(edit.quick_motions[idx])
+                        .draw(target, skin);
+                }
+            };
+            if alpha >= 0.999 {
+                draw_quick(frame);
+            } else {
+                let mut child = Frame::new(frame.dpi, frame.time);
+                draw_quick(&mut child);
+                frame.layer(
+                    Layer {
+                        bounds: layout.outer,
+                        opacity: alpha,
+                        blend: Blend::Over,
+                    },
+                    child,
+                    None,
+                );
+            }
         }
     }
 }
@@ -339,7 +476,8 @@ pub(super) fn draw_card_edit_overlay<'a>(
 /// 调用方必须先释放 `CardSurfaceRenderer`，再清零 `GWLP_USERDATA` 并 `DestroyWindow`。
 pub(super) struct CardSurfaceRenderer {
     surface: SharedSurface,
-    cover: Option<(u64, Image)>,
+    cover: Option<(u64, Image, [u32; 2])>,
+    prev_cover: Option<(u64, Image, [u32; 2])>,
 }
 
 impl CardSurfaceRenderer {
@@ -353,6 +491,7 @@ impl CardSurfaceRenderer {
         Ok(Self {
             surface,
             cover: None,
+            prev_cover: None,
         })
     }
 
@@ -376,16 +515,32 @@ impl CardSurfaceRenderer {
         self.surface.release_scratch();
     }
 
+    pub(super) fn sync_cover_with_ambient(
+        &mut self,
+        gpu: &mut SharedGpuContext,
+        cover: Option<&DecodedCover>,
+        preserve_prev: bool,
+    ) -> Result<(), String> {
+        let old = self.cover.take();
+        self.prev_cover = if preserve_prev { old } else { None };
+        self.cover = match cover {
+            Some(cover) => Some((gpu.generation(), gpu.cover_image(cover)?, cover.size)),
+            None => None,
+        };
+        Ok(())
+    }
+
+    pub(super) fn clear_prev_cover(&mut self) {
+        self.prev_cover = None;
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn sync_cover(
         &mut self,
         gpu: &mut SharedGpuContext,
         cover: Option<&DecodedCover>,
     ) -> Result<(), String> {
-        self.cover = match cover {
-            Some(cover) => Some((gpu.generation(), gpu.cover_image(cover)?)),
-            None => None,
-        };
-        Ok(())
+        self.sync_cover_with_ambient(gpu, cover, false)
     }
 
     /// 返回提交结果，避免 `Outdated`/`Lost`/`Timeout`/`Occluded` 吞掉脏标记或死循环重配。
@@ -442,11 +597,45 @@ impl CardSurfaceRenderer {
             }
             _ => std::array::from_fn(|_| None),
         };
-        let cover = self
+        let gpu_gen = gpu.generation();
+        let cover_entry = self
             .cover
             .as_ref()
-            .filter(|(gpu_gen, _)| *gpu_gen == gpu.generation())
-            .map(|(_, img)| img);
+            .filter(|(g, _, _)| *g == gpu_gen)
+            .map(|(_, img, nat)| (img, *nat));
+        let prev_cover_entry = self
+            .prev_cover
+            .as_ref()
+            .filter(|(g, _, _)| *g == gpu_gen)
+            .map(|(_, img, nat)| (img, *nat));
+        let cover = cover_entry.map(|(img, _)| img);
+        let siri_shader = match content.mini_spectrum {
+            Some(spec) if spec.kind == SpectrumKind::SiriWave => gpu.siri_wave_shader().ok(),
+            _ => None,
+        };
+        let resolved_content = CardContent {
+            title: content.title,
+            artist: content.artist,
+            caption: content.caption,
+            overlay_opacity: content.overlay_opacity,
+            show_lyrics: content.show_lyrics,
+            backdrop_active: content.backdrop_active,
+            snapped_edges: content.snapped_edges,
+            hovered_lyric_rect: content.hovered_lyric_rect,
+            progress: content.progress,
+            ambient: AmbientCoverGlowVisuals {
+                current_cover: cover_entry,
+                prev_cover: prev_cover_entry,
+                ..content.ambient
+            },
+            mini_spectrum: content.mini_spectrum.map(|spec| MiniSpectrumVisuals {
+                siri_shader: siri_shader.as_ref(),
+                ..spec
+            }),
+            chrome_alpha: content.chrome_alpha,
+            chrome_offset_y: content.chrome_offset_y,
+            controls: content.controls,
+        };
         let placeholder_icon = if cover.is_none() {
             let placeholder_px = placeholder_icon_px(dpi, layout.cover_rect);
             gpu.rasterize_icon(
@@ -463,7 +652,7 @@ impl CardSurfaceRenderer {
             &mut frame,
             layout,
             skin,
-            content,
+            &resolved_content,
             cover,
             &icon_images,
             lyrics,
@@ -585,6 +774,11 @@ mod tests {
                 bottom: false,
             },
             hovered_lyric_rect: None,
+            progress: ProgressBarVisuals::default(),
+            ambient: AmbientCoverGlowVisuals::default(),
+            mini_spectrum: None,
+            chrome_alpha: 1.0,
+            chrome_offset_y: 0.0,
             controls: &controls,
         };
         let icon_images: [Option<Image>; CONTROL_COUNT] = [None, None, None, None];
@@ -641,6 +835,11 @@ mod tests {
                 lyrics_rect.w - 16.0,
                 28.0,
             )),
+            progress: ProgressBarVisuals::default(),
+            ambient: AmbientCoverGlowVisuals::default(),
+            mini_spectrum: None,
+            chrome_alpha: 1.0,
+            chrome_offset_y: 0.0,
             controls: &controls,
         };
         let icon_images: [Option<Image>; CONTROL_COUNT] = [None, None, None, None];

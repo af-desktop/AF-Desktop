@@ -16,17 +16,17 @@ pub(super) const MIN_WIDTH_DIP: f32 = 280.0;
 pub(super) const MIN_HEIGHT_DIP: f32 = 140.0;
 pub(super) const RESIZE_EDGE_HIT_DIP: f32 = 6.0;
 pub(super) const RESIZE_CORNER_HIT_DIP: f32 = 12.0;
-pub(in crate::native) const QUICK_ACTION_MAX_COUNT: usize = 5;
 pub(super) const DEFAULT_MARGIN_DIP: f32 = 24.0;
 pub(in crate::native) const EDGE_SNAP_THRESHOLD_DIP: f32 = 16.0;
 #[allow(dead_code)]
 pub(in crate::native) const PEER_CARD_GAP_DIP: f32 = 12.0;
 pub(super) const HEADER_HEIGHT_DIP: f32 = 72.0;
 pub(super) const MIN_LYRICS_HEIGHT_DIP: f32 = 40.0;
-pub(super) const CONTROL_BAR_HEIGHT_DIP: f32 = 44.0;
+pub(super) const CONTROL_BAR_HEIGHT_DIP: f32 = 36.0;
 pub(super) const COVER_SIDE_COMPACT_DIP: f32 = 112.0;
 pub(super) const COVER_SIDE_LYRICS_DIP: f32 = 64.0;
 pub(in crate::native) const CONTROL_COUNT: usize = 4;
+pub(in crate::native) const QUICK_ACTION_MAX_COUNT: usize = 6;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(in crate::native) struct SnappedEdges {
@@ -56,12 +56,21 @@ impl ControlSlot {
         [Self::Previous, Self::PlayPause, Self::Next, Self::AppVolume];
 }
 
-/// 桌面媒体卡交互控件统一标识（涵盖右上角快捷栏、底部媒体操作栏与歌词行）。
+/// 桌面媒体卡交互控件统一标识（涵盖右上角快捷栏、底部媒体操作栏、封面与歌词行）。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(in crate::native) enum CardControlId {
     Quick(QuickSlot),
     Media(ControlSlot),
+    Cover,
     LyricLine(usize),
+}
+
+/// 桌面媒体卡分区滚轮归属区域。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::native) enum CardWheelZone {
+    Lyrics,
+    Volume,
+    None,
 }
 
 /// 桌面媒体卡 8 向缩放热区（边缘 6 DIP，角落 12 DIP）。
@@ -82,6 +91,7 @@ pub(in crate::native) enum ResizeEdge {
 pub(in crate::native) enum QuickSlot {
     Pin,
     ToggleLyrics,
+    ToggleAmbientGlow,
     CycleTheme,
     CycleBackdrop,
     ResetSize,
@@ -91,6 +101,7 @@ impl QuickSlot {
     pub(in crate::native) const ALL: [Self; QUICK_ACTION_MAX_COUNT] = [
         Self::Pin,
         Self::ToggleLyrics,
+        Self::ToggleAmbientGlow,
         Self::CycleTheme,
         Self::CycleBackdrop,
         Self::ResetSize,
@@ -100,9 +111,10 @@ impl QuickSlot {
         match self {
             Self::Pin => 0,
             Self::ToggleLyrics => 1,
-            Self::CycleTheme => 2,
-            Self::CycleBackdrop => 3,
-            Self::ResetSize => 4,
+            Self::ToggleAmbientGlow => 2,
+            Self::CycleTheme => 3,
+            Self::CycleBackdrop => 4,
+            Self::ResetSize => 5,
         }
     }
 
@@ -110,6 +122,7 @@ impl QuickSlot {
         match self {
             Self::Pin => IconId::Pin,
             Self::ToggleLyrics => IconId::Lyrics,
+            Self::ToggleAmbientGlow => IconId::Palette,
             Self::CycleTheme => IconId::Palette,
             Self::CycleBackdrop => IconId::Layers,
             Self::ResetSize => IconId::Refresh,
@@ -157,6 +170,13 @@ pub(in crate::native) struct CardLayout {
     pub text_rect: DipRect,
     pub divider_y: Option<f32>,
     pub lyrics_rect: Option<DipRect>,
+    pub progress_row_rect: DipRect,
+    pub progress_track_rect: DipRect,
+    pub progress_hit_rect: DipRect,
+    pub progress_left_time_rect: DipRect,
+    pub progress_right_time_rect: DipRect,
+    pub control_bar_rect: DipRect,
+    pub mini_spectrum_rect: Option<DipRect>,
     pub control_rects: [DipRect; CONTROL_COUNT],
     pub button_radius_dip: f32,
     pub icon_size_dip: f32,
@@ -214,8 +234,17 @@ pub(in crate::native) fn compute_layout_at_with_cover(
         .layout(skin);
     let content = sf.content;
 
-    let (control_rects, control_bar_h) = compute_control_bar(content, skin);
-    let body_h = (content.h - control_bar_h - skin.spacing.sm_dip).max(40.0);
+    let (control_rects, control_bar_h, mini_spectrum_rect) = compute_control_bar(content, skin);
+    let control_bar_y = (content.y + content.h - control_bar_h).round();
+    let control_bar_rect = DipRect::new(content.x, control_bar_y, content.w, control_bar_h);
+    let (
+        progress_row_rect,
+        progress_track_rect,
+        progress_hit_rect,
+        progress_left_time_rect,
+        progress_right_time_rect,
+    ) = compute_progress_row(content, control_bar_y, skin);
+    let body_h = (progress_row_rect.y - 2.0 - content.y).max(40.0);
     let icon_size_dip = skin.controls.button_icon_dip();
 
     let (cover_rect, text_rect, divider_y, lyrics_rect, title_size_dip, artist_size_dip) =
@@ -313,6 +342,13 @@ pub(in crate::native) fn compute_layout_at_with_cover(
         text_rect,
         divider_y,
         lyrics_rect,
+        progress_row_rect,
+        progress_track_rect,
+        progress_hit_rect,
+        progress_left_time_rect,
+        progress_right_time_rect,
+        control_bar_rect,
+        mini_spectrum_rect,
         control_rects,
         button_radius_dip,
         icon_size_dip,
@@ -321,7 +357,45 @@ pub(in crate::native) fn compute_layout_at_with_cover(
     }
 }
 
-fn compute_control_bar(content: DipRect, skin: &Skin) -> ([DipRect; CONTROL_COUNT], f32) {
+fn compute_progress_row(
+    content: DipRect,
+    control_bar_y: f32,
+    skin: &Skin,
+) -> (DipRect, DipRect, DipRect, DipRect, DipRect) {
+    let time_font_dip = skin.typography.caption_dip.clamp(9.5, 16.0);
+    let row_h = (time_font_dip * 1.35).clamp(16.0, 20.0).round();
+    let row_y = (control_bar_y - 2.0 - row_h).max(content.y).round();
+    let row_rect = DipRect::new(content.x, row_y, content.w.max(0.0), row_h);
+    let time_gap = skin.spacing.xs_dip.max(4.0);
+    let max_time_w = ((content.w - 72.0) * 0.5).max(0.0);
+    let time_w = (time_font_dip * 3.45)
+        .clamp(36.0, 56.0)
+        .round()
+        .min(max_time_w);
+    let left_rect = DipRect::new(content.x, row_y, time_w, row_h);
+    let right_rect = DipRect::new(
+        (content.x + content.w - time_w).max(content.x),
+        row_y,
+        time_w,
+        row_h,
+    );
+    let track_x = left_rect.x + left_rect.w + time_gap;
+    let track_w = (right_rect.x - time_gap - track_x).max(0.0);
+    let track_rect = DipRect::new(track_x, row_y, track_w, row_h);
+    let hit_pad_y = 2.0_f32;
+    let hit_rect = DipRect::new(
+        (track_x - 4.0).max(content.x),
+        row_y - hit_pad_y,
+        (track_w + 8.0).min(content.w.max(0.0)),
+        row_h + hit_pad_y * 2.0,
+    );
+    (row_rect, track_rect, hit_rect, left_rect, right_rect)
+}
+
+fn compute_control_bar(
+    content: DipRect,
+    skin: &Skin,
+) -> ([DipRect; CONTROL_COUNT], f32, Option<DipRect>) {
     let gap = skin.spacing.sm_dip.max(0.0);
     let base = skin
         .controls
@@ -339,7 +413,49 @@ fn compute_control_bar(content: DipRect, skin: &Skin) -> ([DipRect; CONTROL_COUN
         rects[i] = DipRect::new(x, y, w, base);
         x += w + gap;
     }
-    (rects, bar_h)
+    let right_start = rects[CONTROL_COUNT - 1].x + rects[CONTROL_COUNT - 1].w + skin.spacing.md_dip;
+    let avail_w = (content.x + content.w) - right_start;
+    let mini_spectrum_rect = (avail_w >= 32.0).then(|| {
+        let spec_w = avail_w.min(76.0).round();
+        let spec_h = (base * 0.62)
+            .clamp(16.0, 22.0)
+            .min((bar_h - 4.0).max(0.0))
+            .round();
+        let spec_x = (content.x + content.w - spec_w).round();
+        let spec_y = (content.y + content.h - bar_h * 0.5 - spec_h * 0.5).round();
+        DipRect::new(spec_x, spec_y, spec_w, spec_h)
+    });
+    (rects, bar_h, mini_spectrum_rect)
+}
+
+/// 根据命中区域决定滚轮归属：歌词区滚动浏览歌词；封面/进度条/控制栏区顺手调节媒体音量。
+pub(in crate::native) fn resolve_wheel_zone(
+    layout: &CardLayout,
+    show_lyrics: bool,
+    has_lyrics: bool,
+    point_dip: [f32; 2],
+) -> CardWheelZone {
+    let contains = |r: DipRect| {
+        let [px, py] = point_dip;
+        r.w > 0.0
+            && r.h > 0.0
+            && px.is_finite()
+            && py.is_finite()
+            && px >= r.x
+            && px <= r.x + r.w
+            && py >= r.y
+            && py <= r.y + r.h
+    };
+    if show_lyrics && has_lyrics && layout.lyrics_rect.is_some_and(contains) {
+        CardWheelZone::Lyrics
+    } else if contains(layout.cover_rect)
+        || contains(layout.progress_row_rect)
+        || contains(layout.control_bar_rect)
+    {
+        CardWheelZone::Volume
+    } else {
+        CardWheelZone::None
+    }
 }
 
 pub(super) fn hit_control(
@@ -809,7 +925,11 @@ pub(in crate::native) fn quick_action_rects(
     edit_mode: bool,
     skin: &Skin,
 ) -> Vec<(QuickSlot, DipRect)> {
-    const HOVER_SLOTS: &[QuickSlot] = &[QuickSlot::ToggleLyrics, QuickSlot::Pin];
+    const HOVER_SLOTS: &[QuickSlot] = &[
+        QuickSlot::ToggleAmbientGlow,
+        QuickSlot::ToggleLyrics,
+        QuickSlot::Pin,
+    ];
     const EDIT_SLOTS: &[QuickSlot] = &[
         QuickSlot::CycleTheme,
         QuickSlot::CycleBackdrop,
@@ -855,6 +975,7 @@ pub(in crate::native) fn build_quick_action_controls(
     rects: &[(QuickSlot, DipRect)],
     pinned: bool,
     show_lyrics: bool,
+    ambient_glow: bool,
     has_theme_override: bool,
     has_backdrop_override: bool,
 ) -> Vec<ActionControl<CardControlId>> {
@@ -877,6 +998,19 @@ pub(in crate::native) fn build_quick_action_controls(
                 GestureBinding::click_only(),
             )
             .active(show_lyrics),
+            QuickSlot::ToggleAmbientGlow => ActionControl::new(
+                CardControlId::Quick(slot),
+                rect,
+                IconId::Palette,
+                HoverTip::toggle(
+                    ambient_glow,
+                    "关闭流光底纹",
+                    "开启流光底纹",
+                    "单击切换柔和封面流光底纹",
+                ),
+                GestureBinding::click_only(),
+            )
+            .active(ambient_glow),
             QuickSlot::CycleTheme => ActionControl::new(
                 CardControlId::Quick(slot),
                 rect,
@@ -1950,7 +2084,64 @@ mod tests {
         let tiny_lrc = tiny.lyrics_rect.expect("lyrics rect");
         assert!(tiny.text_rect.y + tiny.text_rect.h < tiny_div);
         assert!(tiny_lrc.y > tiny_div);
-        assert!(tiny_lrc.y + tiny_lrc.h <= tiny.control_rects[0].y);
+        assert!(tiny_lrc.y + tiny_lrc.h <= tiny.progress_row_rect.y);
+        assert!(tiny.progress_row_rect.y + tiny.progress_row_rect.h <= tiny.control_bar_rect.y);
+    }
+
+    #[test]
+    fn progress_bar_mini_spectrum_and_wheel_zone_fit_at_130_percent_and_narrow_width() {
+        let mut skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+        skin.typography.caption_dip *= 1.3;
+        let layout = compute_layout([LYRICS_WIDTH_DIP, LYRICS_HEIGHT_DIP], true, &skin);
+        let lrc = layout.lyrics_rect.expect("lyrics rect");
+        assert!(lrc.y + lrc.h <= layout.progress_row_rect.y);
+        assert!(
+            layout.progress_row_rect.y + layout.progress_row_rect.h <= layout.control_bar_rect.y
+        );
+        assert!(
+            layout.progress_left_time_rect.x + layout.progress_left_time_rect.w
+                < layout.progress_track_rect.x
+        );
+        assert!(
+            layout.progress_track_rect.x + layout.progress_track_rect.w
+                < layout.progress_right_time_rect.x
+        );
+
+        let spec = layout
+            .mini_spectrum_rect
+            .expect("mini spectrum fits at 460 DIP");
+        let last_ctrl = layout.control_rects[CONTROL_COUNT - 1];
+        assert!(spec.x > last_ctrl.x + last_ctrl.w);
+        assert!(spec.x + spec.w <= layout.content.x + layout.content.w + 0.5);
+        assert!(spec.y >= layout.control_bar_rect.y);
+        assert!(spec.y + spec.h <= layout.control_bar_rect.y + layout.control_bar_rect.h);
+
+        // 窄卡（280 DIP）自动省略迷你频谱避免挤压控制按钮。
+        let narrow = compute_layout([MIN_WIDTH_DIP, COMPACT_HEIGHT_DIP], false, &skin);
+        assert!(narrow.mini_spectrum_rect.is_none());
+
+        // 分区滚轮判定：歌词区滚歌词，封面/进度/控制栏滚音量。
+        let pt_center = |r: DipRect| [r.x + r.w * 0.5, r.y + r.h * 0.5];
+        assert_eq!(
+            resolve_wheel_zone(&layout, true, true, pt_center(lrc)),
+            CardWheelZone::Lyrics
+        );
+        assert_eq!(
+            resolve_wheel_zone(&layout, true, false, pt_center(lrc)),
+            CardWheelZone::None
+        );
+        assert_eq!(
+            resolve_wheel_zone(&layout, true, true, pt_center(layout.cover_rect)),
+            CardWheelZone::Volume
+        );
+        assert_eq!(
+            resolve_wheel_zone(&layout, true, true, pt_center(layout.progress_row_rect)),
+            CardWheelZone::Volume
+        );
+        assert_eq!(
+            resolve_wheel_zone(&layout, true, true, pt_center(layout.control_bar_rect)),
+            CardWheelZone::Volume
+        );
     }
 
     #[test]
@@ -2040,9 +2231,10 @@ mod tests {
         let outer = DipRect::new(0.0, 0.0, COMPACT_WIDTH_DIP, COMPACT_HEIGHT_DIP);
 
         let hover_bar = quick_action_rects(outer, false, &skin);
-        assert_eq!(hover_bar.len(), 2);
-        assert_eq!(hover_bar[0].0, QuickSlot::ToggleLyrics);
-        assert_eq!(hover_bar[1].0, QuickSlot::Pin);
+        assert_eq!(hover_bar.len(), 3);
+        assert_eq!(hover_bar[0].0, QuickSlot::ToggleAmbientGlow);
+        assert_eq!(hover_bar[1].0, QuickSlot::ToggleLyrics);
+        assert_eq!(hover_bar[2].0, QuickSlot::Pin);
 
         let edit_bar = quick_action_rects(outer, true, &skin);
         assert_eq!(edit_bar.len(), 5);
@@ -2052,8 +2244,8 @@ mod tests {
         assert_eq!(edit_bar[3].0, QuickSlot::ToggleLyrics);
         assert_eq!(edit_bar[4].0, QuickSlot::Pin);
         // Pin 与 ToggleLyrics 位置在悬停态和编辑态保持一致不跳动
-        assert_eq!(hover_bar[0].1, edit_bar[3].1);
-        assert_eq!(hover_bar[1].1, edit_bar[4].1);
+        assert_eq!(hover_bar[1].1, edit_bar[3].1);
+        assert_eq!(hover_bar[2].1, edit_bar[4].1);
 
         // 所有快捷按钮避开右上角 12 DIP 缩放热区和 6 DIP 顶边热区
         for &(slot, rect) in &edit_bar {
@@ -2074,7 +2266,7 @@ mod tests {
         let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
         let layout = compute_layout([LYRICS_WIDTH_DIP, LYRICS_HEIGHT_DIP], true, &skin);
         let edit_bar = quick_action_rects(layout.outer, true, &skin);
-        let quick = build_quick_action_controls(&edit_bar, false, true, false, false);
+        let quick = build_quick_action_controls(&edit_bar, false, true, false, false, false);
         let media =
             build_media_action_controls(&layout.control_rects, true, true, true, true, "应用音量");
 

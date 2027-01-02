@@ -565,6 +565,17 @@ pub(super) fn export_section_lyrics(
         backdrop_active: true,
         snapped_edges: SnappedEdges::default(),
         hovered_lyric_rect: None,
+        progress: dc::ProgressBarVisuals {
+            mode: dc::ProgressDisplayMode::Seekable {
+                position_ms: 84_000,
+                duration_ms: 225_000,
+            },
+            ..Default::default()
+        },
+        ambient: dc::AmbientCoverGlowVisuals::default(),
+        mini_spectrum: None,
+        chrome_alpha: 1.0,
+        chrome_offset_y: 0.0,
         controls: &visuals,
     };
 

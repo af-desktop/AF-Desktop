@@ -516,6 +516,8 @@ fn overlay_popups_have_no_bare_style_tokens() {
         "apps/af-host/src/native/overlays/edit_toolbar/timer.rs",
         "apps/af-host/src/native/overlays/edit_toolbar/metrics.rs",
         "apps/af-host/src/native/desktop_card/render.rs",
+        "apps/af-host/src/native/desktop_card/progress.rs",
+        "apps/af-host/src/native/desktop_card/ambient.rs",
         "apps/af-host/src/native/timer_card/render.rs",
     ];
     let mut violations = Vec::new();
@@ -706,6 +708,8 @@ fn independent_surfaces_never_use_taskbar_sampled_light() {
 fn no_primary_blue_fill_on_playback_buttons() {
     for rel in [
         "apps/af-host/src/native/desktop_card/render.rs",
+        "apps/af-host/src/native/desktop_card/progress.rs",
+        "apps/af-host/src/native/desktop_card/ambient.rs",
         "apps/af-host/src/native/timer_card/render.rs",
         "apps/af-host/src/native/hover_bar.rs",
         "apps/af-host/src/native/render/media.rs",

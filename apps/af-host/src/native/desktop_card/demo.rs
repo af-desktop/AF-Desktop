@@ -961,6 +961,17 @@ pub(super) fn run(duration: Option<Duration>) -> Result<(), String> {
                             backdrop_active,
                             snapped_edges: super::layout::SnappedEdges::default(),
                             hovered_lyric_rect: None,
+                            progress: super::progress::ProgressBarVisuals {
+                                mode: super::progress::ProgressDisplayMode::Seekable {
+                                    position_ms: (playback_ms.round().max(0.0) as u64).min(225_000),
+                                    duration_ms: 225_000,
+                                },
+                                ..Default::default()
+                            },
+                            ambient: super::ambient::AmbientCoverGlowVisuals::default(),
+                            mini_spectrum: None,
+                            chrome_alpha: 1.0,
+                            chrome_offset_y: 0.0,
                             controls: &controls,
                         },
                         &lyric_view,

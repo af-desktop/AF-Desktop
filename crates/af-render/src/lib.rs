@@ -1202,6 +1202,7 @@ enum Command<'a> {
     Mesh(&'a Mesh, [f32; 2], Paint<'a>),
     OwnedMesh(Box<Mesh>, [f32; 2], Paint<'a>),
     Text(TextSpec<'a>),
+    OwnedText(String, TextSpec<'a>),
     GlyphSprites(&'a [GlyphSprite]),
     Layer(Layer, Frame<'a>, Option<Frame<'a>>, Option<Box<Effect>>),
 }
@@ -1416,6 +1417,20 @@ impl<'a> Frame<'a> {
                 .is_none_or(|lh| lh.is_finite() && lh > 0.)
         {
             self.commands.push((self.clip, Command::Text(spec)));
+        }
+    }
+
+    /// 提交持有所有权文本的排版指令（适用于绘制期临时格式化的时间刻度/标签）。
+    pub fn text_spec_owned(&mut self, text: String, spec: TextSpec<'a>) {
+        if spec.bounds.valid()
+            && spec.size_dip.is_finite()
+            && spec.size_dip > 0.
+            && spec
+                .line_height_dip
+                .is_none_or(|lh| lh.is_finite() && lh > 0.)
+        {
+            self.commands
+                .push((self.clip, Command::OwnedText(text, spec)));
         }
     }
 

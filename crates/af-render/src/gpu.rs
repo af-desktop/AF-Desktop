@@ -1004,6 +1004,20 @@ impl Renderer {
                     draws.push((clip, Draw::Text(index)));
                     continue;
                 }
+                Command::OwnedText(owned, spec) => {
+                    let text = self.text.get_or_insert_with(|| {
+                        let mut t = Text::new(device, queue, WORK_FORMAT);
+                        t.begin(queue, size);
+                        t
+                    });
+                    let resolved = crate::TextSpec {
+                        text: owned.as_str(),
+                        ..*spec
+                    };
+                    let index = text.prepare(device, queue, fonts, resolved, scale)?;
+                    draws.push((clip, Draw::Text(index)));
+                    continue;
+                }
                 &Command::GlyphSprites(sprites) => {
                     *used_glyphs = true;
                     let glyphs = self.glyphs.get_or_insert_with(|| {

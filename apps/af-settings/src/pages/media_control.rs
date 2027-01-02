@@ -403,6 +403,9 @@ fn render_desktop_card_tab(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let owner_dc = ctx.owner.clone();
     let owner_lyrics = ctx.owner.clone();
     let owner_pin = ctx.owner.clone();
+    let owner_ambient = ctx.owner.clone();
+    let owner_spectrum = ctx.owner.clone();
+    let owner_immersive = ctx.owner.clone();
     let owner_geom = ctx.owner.clone();
     let owner_geom_row = ctx.owner.clone();
 
@@ -474,6 +477,54 @@ fn render_desktop_card_tab(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
                 move |value, _, cx| {
                     let _ = owner_pin.update(cx, |view, cx| {
                         view.edit(cx, |draft| mutate_card(draft, |c| c.pinned = value));
+                    });
+                },
+                cx,
+            ),
+            ui::toggle_row(
+                "media-card-ambient-glow",
+                ctx.tr(text::CARD_AMBIENT_GLOW),
+                None,
+                card.ambient_cover_glow,
+                !editable,
+                None,
+                move |value, _, cx| {
+                    let _ = owner_ambient.update(cx, |view, cx| {
+                        view.edit(cx, |draft| {
+                            mutate_card(draft, |c| c.ambient_cover_glow = value);
+                        });
+                    });
+                },
+                cx,
+            ),
+            ui::toggle_row(
+                "media-card-mini-spectrum",
+                ctx.tr(text::CARD_MINI_SPECTRUM),
+                None,
+                card.show_mini_spectrum,
+                !editable,
+                None,
+                move |value, _, cx| {
+                    let _ = owner_spectrum.update(cx, |view, cx| {
+                        view.edit(cx, |draft| {
+                            mutate_card(draft, |c| c.show_mini_spectrum = value);
+                        });
+                    });
+                },
+                cx,
+            ),
+            ui::toggle_row(
+                "media-card-immersive",
+                ctx.tr(text::CARD_IMMERSIVE_MODE),
+                Some(ctx.tr(text::CARD_IMMERSIVE_MODE_HINT).into()),
+                card.immersive_mode,
+                !editable,
+                None,
+                move |value, _, cx| {
+                    let _ = owner_immersive.update(cx, |view, cx| {
+                        view.edit(cx, |draft| {
+                            mutate_card(draft, |c| c.immersive_mode = value);
+                        });
                     });
                 },
                 cx,

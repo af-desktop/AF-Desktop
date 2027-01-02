@@ -1,10 +1,14 @@
 //! 桌面媒体卡单一实现：纯布局（`layout`）、共享绘制（`render`）、
 //! 常驻宿主（`host`）、演示窗口（`demo`）与离屏导出（`export`）。
 
+mod ambient;
 mod demo;
 mod export;
 mod host;
+mod input_hooks;
 mod layout;
+mod motion;
+mod progress;
 mod render;
 
 use std::time::Duration;
@@ -23,10 +27,11 @@ use windows::Win32::{
     },
 };
 
+pub(super) use ambient::AmbientCoverGlowVisuals;
 pub(super) use export::{export, parse_export_args};
 pub(super) use host::{DesktopMediaCard, desktop_lyric_style};
 pub(super) use layout::{
-    COMPACT_HEIGHT_DIP, COMPACT_WIDTH_DIP, CONTROL_COUNT, EDGE_SNAP_THRESHOLD_DIP,
+    COMPACT_HEIGHT_DIP, COMPACT_WIDTH_DIP, CONTROL_COUNT, CardLayout, EDGE_SNAP_THRESHOLD_DIP,
     LYRICS_HEIGHT_DIP, LYRICS_WIDTH_DIP, PixelRect, ResizeEdge, SnappedEdges,
     clamp_rect_to_work_area, compute_layout_at, hit_resize_edge,
 };
@@ -40,9 +45,10 @@ pub(super) use layout::{
     MEDIA_CARD_RESIZE_BOUNDS, PEER_CARD_GAP_DIP, ResizeSizeBoundsDip, apply_resize_rect_with_peers,
     avoid_peer_overlap_rect, snap_drag_rect_with_peers,
 };
+pub(super) use progress::{ProgressBarVisuals, ProgressDisplayMode};
 pub(super) use render::{
-    CardContent, ControlVisuals, draw_card_contents_into, draw_card_into, rasterize_control_icons,
-    rasterize_placeholder_icon,
+    CardContent, ControlVisuals, MiniSpectrumVisuals, draw_card_contents_into, draw_card_into,
+    rasterize_control_icons, rasterize_placeholder_icon,
 };
 
 pub(super) fn run_demo(duration: Option<Duration>) -> Result<(), String> {

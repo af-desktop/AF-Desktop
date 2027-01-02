@@ -712,6 +712,11 @@ impl GateCtx<'_> {
             backdrop_active,
             snapped_edges: spec.snapped_edges,
             hovered_lyric_rect: None,
+            progress: crate::native::desktop_card::ProgressBarVisuals::default(),
+            ambient: crate::native::desktop_card::AmbientCoverGlowVisuals::default(),
+            mini_spectrum: None,
+            chrome_alpha: 1.0,
+            chrome_offset_y: 0.0,
             controls: &controls,
         };
         let mut frame = Frame::new(EXPORT_DPI, Duration::ZERO);
@@ -1015,6 +1020,8 @@ const fn map_lyric_word_effect(effect: LyricWordEffect) -> LyricWordEffectKind {
     }
 }
 
+#[path = "acceptance_gate_desktop_card.rs"]
+mod desktop_card_gates;
 #[path = "acceptance_gate_timer.rs"]
 mod timer_gates;
 
@@ -1907,6 +1914,8 @@ fn run_desktop_card_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
             "dead_toggle:desktop_card_adaptive_lines:rows_428={lit_rows_std},rows_620={lit_rows_tall}"
         ));
     }
+
+    desktop_card_gates::run_desktop_card_step3_gates(ctx)?;
 
     Ok(())
 }

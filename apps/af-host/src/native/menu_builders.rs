@@ -614,7 +614,10 @@ pub(super) fn build_desktop_media_card_entries(
     let pinned = placement.is_some_and(|c| c.pinned);
     let show_lyrics = placement.is_none_or(|c| c.show_lyrics);
     let backdrop = placement.and_then(|c| c.backdrop_override);
-    let backdrop_items = [
+    let (ambient, mini_spec, immersive) = placement.map_or((false, false, false), |c| {
+        (c.ambient_cover_glow, c.show_mini_spectrum, c.immersive_mode)
+    });
+    let mut backdrop_items: Vec<Entry> = [
         (None, "跟随全局"),
         (Some(BackdropPreference::Acrylic), "Acrylic 亚克力"),
         (Some(BackdropPreference::Mica), "Mica 云母"),
@@ -631,6 +634,27 @@ pub(super) fn build_desktop_media_card_entries(
         )
     })
     .collect();
+    backdrop_items.extend([
+        Entry::Separator,
+        Entry::command(
+            "柔和封面流光底纹".into(),
+            None,
+            Choice::ToggleDesktopCardAmbientGlow(card_id.to_owned()),
+            ambient,
+        ),
+        Entry::command(
+            "迷你律动频谱".into(),
+            None,
+            Choice::ToggleDesktopCardMiniSpectrum(card_id.to_owned()),
+            mini_spec,
+        ),
+        Entry::command(
+            "沉浸模式".into(),
+            None,
+            Choice::ToggleDesktopCardImmersive(card_id.to_owned()),
+            immersive,
+        ),
+    ]);
 
     vec![
         Entry::command(
@@ -654,7 +678,7 @@ pub(super) fn build_desktop_media_card_entries(
             show_lyrics,
         ),
         Entry::submenu(
-            "卡片外观与底板".into(),
+            "卡片外观与流光底纹".into(),
             Some(IconId::Palette),
             backdrop_items,
         ),

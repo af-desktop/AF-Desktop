@@ -2273,7 +2273,9 @@ pub(super) fn desktop_loop(
                 media_client.set_spectrum_lease(
                     !exiting
                         && spectrum_ready
-                        && (taskbar_wants_spectrum || wave3.wants_spectrum()),
+                        && (taskbar_wants_spectrum
+                            || desktop_card.wants_spectrum()
+                            || wave3.wants_spectrum()),
                     spectrum_target,
                     live_preferences.media_bar.spectrum_ignore_endpoint_mute,
                     usize::from(live_preferences.media_bar.spectrum_bands),
@@ -2294,16 +2296,19 @@ pub(super) fn desktop_loop(
                             .collect(),
                     );
                     desktop_card.set_edit_mode(edit_sessions.is_card_editing("media_card"));
+                    let interactive_overlay_open = wave3.has_interactive_open();
                     let card_tick = desktop_card.sync(
                         &mut gpu,
                         card_enabled,
                         song.as_ref(),
                         cover.as_ref(),
                         &lyrics_payload,
+                        spectrum.as_deref(),
                         live_preferences.as_ref(),
                         fonts,
                         media_client,
                         card_fullscreen_occluded || card_window_occluded,
+                        interactive_overlay_open,
                         allow_animation_present,
                     );
                     desktop_card_wants_frame = card_tick.wants_frame;

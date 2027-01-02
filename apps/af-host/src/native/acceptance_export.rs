@@ -107,7 +107,7 @@ const BAR_PAD_Y_DIP: f32 = (STRIP_H_DIP - BAR_H_DIP) * 0.5;
 pub(super) const MARGIN_DIP: f32 = 24.0;
 const CUSTOM_ACCENT_HEX: &str = "#E85D75";
 const SYSTEM_ACCENT_RGBA: [u8; 4] = [0, 120, 212, 255];
-const FROZEN_LYRIC_MS: f64 = 2350.0;
+pub(super) const FROZEN_LYRIC_MS: f64 = 2350.0;
 const LONG_CHINESE_MIC_NAME: &str = "麦克风阵列 (适用于数字麦克风的英特尔® 智音技术)";
 
 const SAMPLE_SPECTRUM: [f32; 22] = [
@@ -2857,57 +2857,7 @@ fn export_sheet_02_taskbar_widgets(
 // Sheet 03: Desktop Card Matrix (1:1 DIP)
 // ============================================================================
 
-struct CardCaseSpec {
-    id: &'static str,
-    label: &'static str,
-    show_lyrics: bool,
-    backdrop: BackdropPreference,
-    accent: AccentSource,
-    custom_hex: Option<&'static str>,
-    text_scale_pct: u8,
-    font_weight: u16,
-    has_cover: bool,
-    snapped: SnappedEdges,
-    translation: bool,
-    romanization: bool,
-    simplified: bool,
-    word_by_word: bool,
-    word_effect: LyricWordEffect,
-    auto_color: bool,
-    custom_hi: Option<&'static str>,
-    custom_base: Option<&'static str>,
-    inactive_blur_tenths_px: u8,
-    card_height_override: Option<f32>,
-    hovered_lyric_preview: bool,
-}
-
-impl Default for CardCaseSpec {
-    fn default() -> Self {
-        Self {
-            id: "",
-            label: "",
-            show_lyrics: false,
-            backdrop: BackdropPreference::Acrylic,
-            accent: AccentSource::System,
-            custom_hex: None,
-            text_scale_pct: 100,
-            font_weight: 500,
-            has_cover: true,
-            snapped: SnappedEdges::default(),
-            translation: true,
-            romanization: false,
-            simplified: false,
-            word_by_word: true,
-            word_effect: LyricWordEffect::Sweep,
-            auto_color: true,
-            custom_hi: None,
-            custom_base: None,
-            inactive_blur_tenths_px: 19,
-            card_height_override: None,
-            hovered_lyric_preview: false,
-        }
-    }
-}
+use super::acceptance_export_desktop_card::CardCaseSpec;
 
 #[allow(clippy::too_many_arguments)]
 fn export_sheet_03_desktop_cards(
@@ -2921,7 +2871,7 @@ fn export_sheet_03_desktop_cards(
     lyric_doc: &LyricsDocument,
 ) -> Result<SheetOutput, String> {
     const W: f32 = 1980.0;
-    const H: f32 = 2592.0;
+    const H: f32 = super::acceptance_export_desktop_card::SHEET3_TOTAL_HEIGHT_DIP;
     const PAD: f32 = 28.0;
     const COL_W: f32 = LYRICS_WIDTH_DIP; // 460.0
     const COL_GAP: f32 = 28.0;
@@ -3261,6 +3211,10 @@ fn export_sheet_03_desktop_cards(
         motions: [ButtonMotion::new(MotionPolicy::Reduced); CONTROL_COUNT],
     };
 
+    let row7 = super::acceptance_export_desktop_card::prepare_step3_row7_cards(
+        renderer, device, queue, fonts, PAD, COL_W, COL_GAP, cover_rgba, lyric_doc,
+    )?;
+
     let mut frame = Frame::new(EXPORT_DPI, Duration::ZERO);
     let mut report = DebugReport::new(
         "acceptance-03-desktop-cards",
@@ -3362,6 +3316,11 @@ fn export_sheet_03_desktop_cards(
             backdrop_active: pc.backdrop_active,
             snapped_edges: c.snapped,
             hovered_lyric_rect: pc.hovered_lyric_rect,
+            progress: super::acceptance_export_desktop_card::sheet3_default_progress(c.has_cover),
+            ambient: super::desktop_card::AmbientCoverGlowVisuals::default(),
+            mini_spectrum: None,
+            chrome_alpha: 1.0,
+            chrome_offset_y: 0.0,
             controls: &controls,
         };
         let cov = c.has_cover.then_some(cover_image).flatten();
@@ -3730,6 +3689,18 @@ fn export_sheet_03_desktop_cards(
             report.push_region(format!("{}.action.{i}", pt.id), Some(pt.id), "control", *r);
         }
     }
+
+    row7.draw(
+        &mut frame,
+        &mut report,
+        fonts,
+        &dark_skin,
+        PAD,
+        COL_W,
+        COL_GAP,
+        INNER_W,
+        cover_image,
+    );
 
     save_sheet(
         directory,
@@ -4845,7 +4816,7 @@ fn shift_rect(origin: [f32; 2], r: DipRect) -> DipRect {
     DipRect::new(origin[0] + r.x, origin[1] + r.y, r.w, r.h)
 }
 
-fn make_dark_prefs() -> Preferences {
+pub(super) fn make_dark_prefs() -> Preferences {
     let mut prefs = Preferences::default();
     prefs.appearance.theme = BuiltinSkinId::DarkFrosted.as_str().to_owned();
     prefs.system_light = false;
@@ -5571,7 +5542,7 @@ fn draw_glass_backing(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_report_text<'a>(
+pub(super) fn draw_report_text<'a>(
     frame: &mut Frame<'a>,
     report: &mut DebugReport,
     fonts: &mut FontSystem,

@@ -162,6 +162,9 @@ pub(super) enum Choice {
     CopyTrackTitle(String),
     ToggleDesktopCardPinned(String),
     ToggleDesktopCardLyrics(String),
+    ToggleDesktopCardAmbientGlow(String),
+    ToggleDesktopCardMiniSpectrum(String),
+    ToggleDesktopCardImmersive(String),
     SetDesktopCardBackdrop(String, Option<BackdropPreference>),
     ResetDesktopCardSize(String),
     TimerAction(af_contract::timer::Action),
@@ -465,6 +468,22 @@ pub(super) async fn work(
             }
             Job::Execute(Choice::ToggleDesktopCardLyrics(card_id)) => {
                 update_desktop_card_from_menu(card_id, |c| c.show_lyrics = !c.show_lyrics).await;
+            }
+            Job::Execute(Choice::ToggleDesktopCardAmbientGlow(card_id)) => {
+                update_desktop_card_from_menu(card_id, |c| {
+                    c.ambient_cover_glow = !c.ambient_cover_glow;
+                })
+                .await;
+            }
+            Job::Execute(Choice::ToggleDesktopCardMiniSpectrum(card_id)) => {
+                update_desktop_card_from_menu(card_id, |c| {
+                    c.show_mini_spectrum = !c.show_mini_spectrum;
+                })
+                .await;
+            }
+            Job::Execute(Choice::ToggleDesktopCardImmersive(card_id)) => {
+                update_desktop_card_from_menu(card_id, |c| c.immersive_mode = !c.immersive_mode)
+                    .await;
             }
             Job::Execute(Choice::SetDesktopCardBackdrop(card_id, backdrop)) => {
                 update_desktop_card_from_menu(card_id, |c| c.backdrop_override = backdrop).await;

@@ -210,6 +210,11 @@ pub(in crate::native) enum DoubleClickOutcome {
 
 /// 各桌面卡片在共享 `dispatch_card_wndproc` 中的轻量业务交互钩子。
 pub(in crate::native) trait CardInputHooks<E> {
+    /// 是否存在卡片内部活跃鼠标捕获（如进度条拖拽），用于在 `Esc` 时取消并释放捕获。
+    fn has_active_capture(_extra: &E) -> bool {
+        false
+    }
+
     /// 指针命中卡片内部控件时返回 `true`（抑制 8 向缩放光标与热区）。
     fn is_over_control(extra: &E, shell: &ShellWindowEvents, dip: [f32; 2]) -> bool;
 
@@ -638,13 +643,14 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                 }
                 WM_KEYDOWN => {
                     if (wparam.0 & 0xFFFF) as u16 == VK_ESCAPE.0 && !ptr.is_null() {
-                        let rollback = {
+                        let (rollback, had_capture) = {
                             let mut shell = (*ptr).shell.borrow_mut();
                             let mut extra = (*ptr).extra.borrow_mut();
                             let drag_rect = shell.drag.take().map(|d| d.start_rect);
                             let resize_rect = shell.resize.take().map(|r| r.start_rect);
                             let rect = drag_rect.or(resize_rect);
-                            if rect.is_some() {
+                            let active_capture = H::has_active_capture(&extra);
+                            if rect.is_some() || active_capture {
                                 shell.persist_placement = false;
                                 shell.snapped_edges = SnappedEdges::default();
                                 shell.paint = true;
@@ -653,12 +659,12 @@ pub(in crate::native) unsafe fn dispatch_card_wndproc<E, R, H: CardInputHooks<E>
                                 shell.snapped_edges = SnappedEdges::default();
                                 shell.paint = true;
                             }
-                            rect
+                            (rect, active_capture)
                         };
+                        if (rollback.is_some() || had_capture) && GetCapture() == hwnd {
+                            let _ = ReleaseCapture();
+                        }
                         if let Some(start_rect) = rollback {
-                            if GetCapture() == hwnd {
-                                let _ = ReleaseCapture();
-                            }
                             let _ = SetWindowPos(
                                 hwnd,
                                 None,
@@ -920,6 +926,9 @@ pub(in crate::native) struct DesktopCardShell<E, R: CardRenderer> {
     pub theme_override: Option<String>,
     pub backdrop_override: Option<BackdropPreference>,
     pub accent_override: PluginAccentOverride,
+    pub ambient_cover_glow: bool,
+    pub show_mini_spectrum: bool,
+    pub immersive_mode: bool,
     pub close_hidden: bool,
     pub window_hidden: bool,
     pub occluded: bool,
@@ -968,6 +977,9 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
             theme_override: None,
             backdrop_override: None,
             accent_override: PluginAccentOverride::FollowGlobal,
+            ambient_cover_glow: false,
+            show_mini_spectrum: false,
+            immersive_mode: false,
             close_hidden: false,
             window_hidden: false,
             occluded: false,
@@ -1048,42 +1060,47 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
         }
     }
 
-    /// 取消进行中的拖动或缩放并回滚至起点矩形（供全局 `Esc` 保底调用）。
-    pub(in crate::native) fn cancel_drag(&mut self, clear_extra: impl FnOnce(&mut E)) -> bool {
+    /// 取消进行中的拖动、缩放或内部交互捕获（如进度条拖拽）并回滚至起点矩形（供全局 `Esc` 保底调用）。
+    pub(in crate::native) fn cancel_drag(
+        &mut self,
+        clear_extra: impl FnOnce(&mut E) -> bool,
+    ) -> bool {
         let (Some(hwnd), Some(state)) = (self.hwnd, self.state.as_ref()) else {
             return false;
         };
-        let rollback = {
+        let (rollback, cleared_extra) = {
             let mut shell = state.shell.borrow_mut();
             let drag_rect = shell.drag.take().map(|d| d.start_rect);
             let resize_rect = shell.resize.take().map(|r| r.start_rect);
             let rect = drag_rect.or(resize_rect);
-            if rect.is_some() {
+            let mut extra = state.extra.borrow_mut();
+            let cleared = clear_extra(&mut extra);
+            if rect.is_some() || cleared {
                 shell.persist_placement = false;
                 shell.snapped_edges = SnappedEdges::default();
-                let mut extra = state.extra.borrow_mut();
-                clear_extra(&mut extra);
             }
-            rect
+            (rect, cleared)
         };
-        let Some(start_rect) = rollback else {
+        if rollback.is_none() && !cleared_extra {
             return false;
-        };
+        }
         self.snapped_edges = SnappedEdges::default();
         // SAFETY: 仅在仍由本窗口持有捕获时释放，并恢复操作开始前窗口位置与尺寸。
         unsafe {
             if GetCapture() == hwnd {
                 let _ = ReleaseCapture();
             }
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                start_rect.left,
-                start_rect.top,
-                (start_rect.right - start_rect.left).max(1),
-                (start_rect.bottom - start_rect.top).max(1),
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            if let Some(start_rect) = rollback {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    start_rect.left,
+                    start_rect.top,
+                    (start_rect.right - start_rect.left).max(1),
+                    (start_rect.bottom - start_rect.top).max(1),
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
         }
         self.dirty = true;
         true
@@ -1391,6 +1408,9 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
         self.accent_override = saved
             .map(|s| s.accent_override.clone())
             .unwrap_or(PluginAccentOverride::FollowGlobal);
+        self.ambient_cover_glow = saved.is_some_and(|s| s.ambient_cover_glow);
+        self.show_mini_spectrum = saved.is_some_and(|s| s.show_mini_spectrum);
+        self.immersive_mode = saved.is_some_and(|s| s.immersive_mode);
         self.close_hidden = false;
         self.window_hidden = false;
         self.occluded = false;
@@ -1666,6 +1686,9 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
             theme_override: self.theme_override.clone(),
             backdrop_override: self.backdrop_override,
             accent_override: self.accent_override.clone(),
+            ambient_cover_glow: self.ambient_cover_glow,
+            show_mini_spectrum: self.show_mini_spectrum,
+            immersive_mode: self.immersive_mode,
         }
     }
 
@@ -1717,6 +1740,9 @@ impl<E, R: CardRenderer> DesktopCardShell<E, R> {
             apply_pinned_zorder(hwnd, pinned);
         }
         on_apply(saved);
+        self.ambient_cover_glow = saved.ambient_cover_glow;
+        self.show_mini_spectrum = saved.show_mini_spectrum;
+        self.immersive_mode = saved.immersive_mode;
         if self.theme_override != saved.theme_override
             || self.backdrop_override != saved.backdrop_override
             || self.accent_override != saved.accent_override

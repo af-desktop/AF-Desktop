@@ -13,7 +13,8 @@ use af_contract::{
     media::MediaAction,
     settings::{
         BackdropPreference, DesktopCardPlacement, LyricWordEffect, MediaBarVisualSettings,
-        PluginAccentOverride,
+        PluginAccentOverride, SpectrumColorMode as PrefSpectrumColorMode,
+        SpectrumStyle as PrefSpectrumStyle,
     },
 };
 use af_lyrics::Content as LyricsContent;
@@ -21,7 +22,8 @@ use af_motion::{FrameRequest, MotionPolicy, PlaybackClock};
 use af_render::{Color, FontFamily, FontSystem, Rect as DipRect};
 use af_skin::{BuiltinSkinId, IconId, Skin, parse_hex_rgba};
 use af_widgets::{
-    ButtonMotion, HoverTip, LyricStyle, LyricView, LyricWordEffectKind, WheelRoute, route_wheel,
+    ButtonMotion, HoverTip, LyricStyle, LyricView, LyricWordEffectKind, SpectrumColorMode,
+    SpectrumKind, SpectrumState, WheelRoute, route_wheel, shape_spectrum_level,
 };
 use windows::{
     Win32::{
@@ -32,21 +34,27 @@ use windows::{
 };
 
 use super::{
+    ambient::{AmbientCoverGlowVisuals, ambient_blended_luminance},
+    input_hooks::{MediaCardExtra, MediaCardHooks, point_in_rect},
     layout::{
-        CARD_ID, COMPACT_HEIGHT_DIP, COMPACT_WIDTH_DIP, CONTROL_COUNT, CardControlId, ControlSlot,
-        LYRICS_HEIGHT_DIP, LYRICS_WIDTH_DIP, MEDIA_CARD_RESIZE_BOUNDS, PEER_CARD_GAP_DIP,
-        PixelRect, QUICK_ACTION_MAX_COUNT, QuickSlot, avoid_peer_overlap_rect,
+        CARD_ID, COMPACT_HEIGHT_DIP, COMPACT_WIDTH_DIP, CONTROL_COUNT, CardControlId,
+        CardWheelZone, ControlSlot, LYRICS_HEIGHT_DIP, LYRICS_WIDTH_DIP, MEDIA_CARD_RESIZE_BOUNDS,
+        PEER_CARD_GAP_DIP, PixelRect, QUICK_ACTION_MAX_COUNT, QuickSlot, avoid_peer_overlap_rect,
         build_media_action_controls, build_quick_action_controls, clamp_rect_to_work_area,
-        compute_layout_with_cover, hit_control, hit_cover, hit_quick_action, hit_resize_edge,
-        quick_action_rects, resolve_initial_rect,
+        compute_layout_with_cover, hit_control, hit_quick_action, hit_resize_edge,
+        quick_action_rects, resolve_initial_rect, resolve_wheel_zone,
     },
-    lyrics_status_label, read_motion_policy,
-    render::{CardContent, CardEditVisuals, CardSurfaceRenderer, ControlVisuals},
+    lyrics_status_label,
+    motion::{CardMotionInputs, DesktopCardMotion},
+    progress::{ProgressBarVisuals, ProgressDisplayMode, seek_ms_from_ratio},
+    read_motion_policy,
+    render::{
+        CardContent, CardEditVisuals, CardSurfaceRenderer, ControlVisuals, MiniSpectrumVisuals,
+    },
 };
 use crate::native::{
     desktop_card_shell::{
-        CardInputHooks, DesktopCardShell, DoubleClickOutcome, FramePrep, LeftDownOutcome,
-        MAX_FAILURE_WARNINGS, OcclusionState, PresentFinish, ShellWindowEvents, SyncGate,
+        DesktopCardShell, FramePrep, MAX_FAILURE_WARNINGS, OcclusionState, PresentFinish, SyncGate,
         apply_pinned_zorder, dip_rect_to_screen_rect, dispatch_card_wndproc,
         monitor_info_for_window, window_rect_of,
     },
@@ -80,197 +88,6 @@ pub(in crate::native) struct CardTickResult {
     pub wheel_feedback_anchor: Option<(RECT, RECT, u32)>,
 }
 
-struct MediaCardExtra {
-    edit_mode: bool,
-    control_rects: [DipRect; CONTROL_COUNT],
-    quick_rects: Vec<(QuickSlot, DipRect)>,
-    cover_rect: DipRect,
-    lyrics_rect: Option<DipRect>,
-    hovered_slot: Option<ControlSlot>,
-    hovered_quick: Option<QuickSlot>,
-    hover_lyric_seekable: bool,
-    pressed_control: Option<ControlSlot>,
-    clicked_control: Option<ControlSlot>,
-    pressed_quick: Option<QuickSlot>,
-    clicked_quick: Option<QuickSlot>,
-    clicked_lyric_point: Option<[f32; 2]>,
-    lyric_drag_candidate: bool,
-}
-
-impl MediaCardExtra {
-    fn new(edit_mode: bool) -> Self {
-        Self {
-            edit_mode,
-            control_rects: [DipRect::new(0.0, 0.0, 0.0, 0.0); CONTROL_COUNT],
-            quick_rects: Vec::new(),
-            cover_rect: DipRect::new(0.0, 0.0, 0.0, 0.0),
-            lyrics_rect: None,
-            hovered_slot: None,
-            hovered_quick: None,
-            hover_lyric_seekable: false,
-            pressed_control: None,
-            clicked_control: None,
-            pressed_quick: None,
-            clicked_quick: None,
-            clicked_lyric_point: None,
-            lyric_drag_candidate: false,
-        }
-    }
-}
-
-struct MediaCardHooks;
-
-impl CardInputHooks<MediaCardExtra> for MediaCardHooks {
-    fn is_over_control(extra: &MediaCardExtra, shell: &ShellWindowEvents, dip: [f32; 2]) -> bool {
-        let quick_shown = extra.edit_mode || shell.pointer_dip.is_some();
-        (quick_shown && hit_quick_action(&extra.quick_rects, dip).is_some())
-            || hit_control(&extra.control_rects, dip).is_some()
-    }
-
-    fn wants_hand_cursor(extra: &MediaCardExtra, dip: Option<[f32; 2]>) -> bool {
-        extra.hover_lyric_seekable
-            && dip.is_some_and(|d| extra.lyrics_rect.is_some_and(|r| point_in_rect(r, d)))
-    }
-
-    fn on_hover_move(
-        extra: &mut MediaCardExtra,
-        shell: &mut ShellWindowEvents,
-        dip: [f32; 2],
-        was_outside: bool,
-    ) -> bool {
-        if was_outside && !extra.edit_mode {
-            shell.paint = true;
-        }
-        let next_quick = hit_quick_action(&extra.quick_rects, dip);
-        if next_quick != extra.hovered_quick {
-            extra.hovered_quick = next_quick;
-            shell.paint = true;
-        }
-        let next_hover = if next_quick.is_some() {
-            None
-        } else {
-            hit_control(&extra.control_rects, dip)
-        };
-        if next_hover != extra.hovered_slot {
-            extra.hovered_slot = next_hover;
-            shell.paint = true;
-        }
-        next_quick.is_some() || next_hover.is_some()
-    }
-
-    fn on_mouse_leave(
-        extra: &mut MediaCardExtra,
-        shell: &mut ShellWindowEvents,
-        had_pointer: bool,
-    ) {
-        let had_lyric_hover = std::mem::take(&mut extra.hover_lyric_seekable);
-        let had_hover = extra.hovered_slot.take().is_some() || extra.hovered_quick.take().is_some();
-        if had_hover || had_lyric_hover || (had_pointer && !extra.edit_mode) {
-            shell.paint = true;
-        }
-    }
-
-    fn on_left_down(
-        extra: &mut MediaCardExtra,
-        shell: &mut ShellWindowEvents,
-        dip: [f32; 2],
-    ) -> LeftDownOutcome {
-        let quick_shown = extra.edit_mode || shell.pointer_dip.is_some();
-        extra.lyric_drag_candidate = false;
-        let quick_hit = if quick_shown {
-            hit_quick_action(&extra.quick_rects, dip)
-        } else {
-            None
-        };
-        if quick_hit.is_some() {
-            extra.hovered_quick = quick_hit;
-            extra.pressed_quick = quick_hit;
-            extra.hovered_slot = None;
-            shell.paint = true;
-            return LeftDownOutcome::ControlCaptured;
-        }
-        let hit = hit_control(&extra.control_rects, dip);
-        extra.hovered_slot = hit;
-        if hit.is_some() {
-            extra.pressed_control = hit;
-            shell.paint = true;
-            LeftDownOutcome::ControlCaptured
-        } else {
-            LeftDownOutcome::FallbackToShell
-        }
-    }
-
-    fn on_drag_started(extra: &mut MediaCardExtra, _shell: &ShellWindowEvents, dip: [f32; 2]) {
-        extra.lyric_drag_candidate =
-            !extra.edit_mode && extra.lyrics_rect.is_some_and(|r| point_in_rect(r, dip));
-    }
-
-    fn on_left_double_click(
-        extra: &mut MediaCardExtra,
-        shell: &mut ShellWindowEvents,
-        dip: [f32; 2],
-    ) -> DoubleClickOutcome {
-        extra.lyric_drag_candidate = false;
-        let quick_shown = extra.edit_mode || shell.pointer_dip.is_some();
-        let quick_hit = if quick_shown {
-            hit_quick_action(&extra.quick_rects, dip)
-        } else {
-            None
-        };
-        if quick_hit.is_some() {
-            extra.hovered_quick = quick_hit;
-            extra.pressed_quick = quick_hit;
-            shell.paint = true;
-            return DoubleClickOutcome::ControlCaptured;
-        }
-        let hit = hit_control(&extra.control_rects, dip);
-        if hit.is_some() {
-            extra.hovered_slot = hit;
-            extra.pressed_control = hit;
-            shell.paint = true;
-            DoubleClickOutcome::ControlCaptured
-        } else if hit_cover(extra.cover_rect, dip) {
-            DoubleClickOutcome::CancelDragAndRelease
-        } else {
-            DoubleClickOutcome::Ignore
-        }
-    }
-
-    fn on_left_up(
-        extra: &mut MediaCardExtra,
-        shell: &mut ShellWindowEvents,
-        dip: [f32; 2],
-        drag_moved: Option<bool>,
-    ) {
-        if let Some(pressed) = extra.pressed_quick.take() {
-            if Some(pressed) == hit_quick_action(&extra.quick_rects, dip) {
-                extra.clicked_quick = Some(pressed);
-            }
-            shell.paint = true;
-        }
-        if let Some(pressed) = extra.pressed_control.take() {
-            if Some(pressed) == hit_control(&extra.control_rects, dip) {
-                extra.clicked_control = Some(pressed);
-            }
-            shell.paint = true;
-        }
-        if drag_moved == Some(false)
-            && extra.lyric_drag_candidate
-            && extra.lyrics_rect.is_some_and(|r| point_in_rect(r, dip))
-        {
-            extra.clicked_lyric_point = Some(dip);
-        }
-        extra.lyric_drag_candidate = false;
-    }
-
-    fn on_cancel_interaction(extra: &mut MediaCardExtra, shell: &mut ShellWindowEvents) {
-        extra.lyric_drag_candidate = false;
-        if extra.pressed_control.take().is_some() || extra.pressed_quick.take().is_some() {
-            shell.paint = true;
-        }
-    }
-}
-
 /// 嵌入 `desktop_loop` 的正式桌面媒体卡宿主。
 pub(in crate::native) struct DesktopMediaCard {
     shell: DesktopCardShell<MediaCardExtra, CardSurfaceRenderer>,
@@ -290,6 +107,13 @@ pub(in crate::native) struct DesktopMediaCard {
     playback_clock: PlaybackClock,
     last_playback_tick: Option<Instant>,
     lyric_wake_at: Option<Instant>,
+    progress_wake_at: Option<Instant>,
+    motion: DesktopCardMotion,
+    spectrum_state: SpectrumState,
+    cover_seed: Option<Color>,
+    cover_luminance: Option<f64>,
+    system_transparency: bool,
+    last_chrome_alpha: f32,
 }
 
 impl Default for DesktopMediaCard {
@@ -325,6 +149,13 @@ impl DesktopMediaCard {
             playback_clock: PlaybackClock::new(),
             last_playback_tick: None,
             lyric_wake_at: None,
+            progress_wake_at: None,
+            motion: DesktopCardMotion::new(policy),
+            spectrum_state: SpectrumState::new(22),
+            cover_seed: None,
+            cover_luminance: None,
+            system_transparency: true,
+            last_chrome_alpha: 1.0,
         }
     }
 
@@ -366,18 +197,30 @@ impl DesktopMediaCard {
 
     pub(in crate::native) fn is_dragging(&self) -> bool {
         self.shell.is_dragging()
+            || self
+                .shell
+                .state
+                .as_ref()
+                .is_some_and(|s| s.extra.borrow().progress_dragging)
     }
 
     pub(in crate::native) fn window_rect(&self) -> Option<RECT> {
         self.shell.window_rect()
     }
 
-    /// 取消进行中的桌面卡片拖动或缩放并回滚至起点位置（供 `desktop_loop` 全局 Esc 保底调用）。
+    /// 取消进行中的桌面卡片拖动、缩放或进度条拖拽并回滚至起点（供 `desktop_loop` 全局 Esc 保底调用）。
     pub(in crate::native) fn cancel_drag(&mut self) -> bool {
         self.shell.cancel_drag(|extra| {
             extra.pressed_control = None;
             extra.pressed_quick = None;
             extra.lyric_drag_candidate = false;
+            let was_scrub = std::mem::take(&mut extra.progress_dragging);
+            if was_scrub {
+                extra.progress_drag_ratio = None;
+                extra.progress_hover_ratio = None;
+                extra.progress_cancelled = true;
+            }
+            was_scrub
         })
     }
 
@@ -394,9 +237,21 @@ impl DesktopMediaCard {
             && self.show_lyrics
     }
 
+    /// 供 `desktop_loop` 单点仲裁频谱租约：仅当开启迷你频谱、可见、未全遮挡且控制栏未全隐时请求。
+    pub(in crate::native) fn wants_spectrum(&self) -> bool {
+        self.shell.hwnd().is_some()
+            && !self.shell.close_hidden
+            && !self.shell.window_hidden
+            && !self.shell.occluded
+            && self.shell.show_mini_spectrum
+            && self.last_chrome_alpha > 0.01
+    }
+
     fn clear_media_state(&mut self) {
         self.current_song = None;
         self.current_cover = None;
+        self.cover_seed = None;
+        self.cover_luminance = None;
         self.last_lyrics_state = LyricsState::Idle;
         self.last_lyrics_doc = None;
         self.last_lyric_style = None;
@@ -404,6 +259,10 @@ impl DesktopMediaCard {
         self.playback_clock.reset();
         self.last_playback_tick = None;
         self.lyric_wake_at = None;
+        self.progress_wake_at = None;
+        self.spectrum_state.reset();
+        self.motion.reset();
+        self.last_chrome_alpha = 1.0;
         self.host_alive = Arc::new(());
     }
 
@@ -439,10 +298,12 @@ impl DesktopMediaCard {
         song: Option<&Arc<Song>>,
         cover: Option<&DecodedCover>,
         lyrics: &LyricsPayload,
+        spectrum: Option<&[f32]>,
         prefs: &Preferences,
         fonts: &mut FontSystem,
         client: &media::Client,
         occluded: bool,
+        interactive_overlay_open: bool,
         allow_animation_present: bool,
     ) -> CardTickResult {
         let mut result = CardTickResult::default();
@@ -476,20 +337,35 @@ impl DesktopMediaCard {
 
         let ev = self.shell.drain_events(gpu);
         result.context_menu = ev.context_menu;
-        let (clicked_control, clicked_quick, clicked_lyric_point, pressed_control, pressed_quick) =
-            self.shell
-                .state
-                .as_ref()
-                .map_or((None, None, None, None, None), |s| {
-                    let mut extra = s.extra.borrow_mut();
-                    (
-                        extra.clicked_control.take(),
-                        extra.clicked_quick.take(),
-                        extra.clicked_lyric_point.take(),
-                        extra.pressed_control,
-                        extra.pressed_quick,
-                    )
-                });
+        let (
+            clicked_control,
+            clicked_quick,
+            clicked_lyric_point,
+            pressed_control,
+            pressed_quick,
+            progress_commit_ratio,
+            progress_cancelled,
+            progress_dragging,
+            progress_drag_ratio,
+            progress_hover_ratio,
+        ) = self.shell.state.as_ref().map_or(
+            (None, None, None, None, None, None, false, false, None, None),
+            |s| {
+                let mut extra = s.extra.borrow_mut();
+                (
+                    extra.clicked_control.take(),
+                    extra.clicked_quick.take(),
+                    extra.clicked_lyric_point.take(),
+                    extra.pressed_control,
+                    extra.pressed_quick,
+                    extra.progress_commit_ratio.take(),
+                    std::mem::take(&mut extra.progress_cancelled),
+                    extra.progress_dragging,
+                    extra.progress_drag_ratio,
+                    extra.progress_hover_ratio,
+                )
+            },
+        );
 
         if ev.destroyed {
             self.clear_media_state();
@@ -507,6 +383,8 @@ impl DesktopMediaCard {
         match self.shell.update_visibility_and_occlusion(hwnd, occluded) {
             OcclusionState::Hidden | OcclusionState::Occluded => {
                 self.lyric_wake_at = None;
+                self.progress_wake_at = None;
+                self.spectrum_state.reset();
                 return result;
             }
             OcclusionState::Visible {
@@ -524,6 +402,7 @@ impl DesktopMediaCard {
                     self.last_playback_tick = None;
                 }
                 self.lyric_wake_at = None;
+                self.progress_wake_at = None;
             }
             OcclusionState::Visible {
                 woke_from_occlusion: false,
@@ -536,6 +415,7 @@ impl DesktopMediaCard {
                 result.system_appearance_changed = true;
                 let policy = read_motion_policy();
                 self.lyric_view.set_policy(policy);
+                self.motion.set_policy(policy);
                 for bm in &mut self.button_motions {
                     bm.set_policy(policy);
                 }
@@ -559,6 +439,17 @@ impl DesktopMediaCard {
                     result.placement_changed = true;
                 }
                 QuickSlot::ToggleLyrics => toggled_lyrics = true,
+                QuickSlot::ToggleAmbientGlow => {
+                    self.shell.ambient_cover_glow = !self.shell.ambient_cover_glow;
+                    if !self.shell.ambient_cover_glow
+                        && let Some(state) = self.shell.state.as_ref()
+                        && let Some(renderer) = state.renderer.borrow_mut().as_mut()
+                    {
+                        renderer.clear_prev_cover();
+                    }
+                    self.persist_current_placement(hwnd, client);
+                    result.placement_changed = true;
+                }
                 QuickSlot::CycleTheme => {
                     self.shell.theme_override =
                         next_theme_override(self.shell.theme_override.as_deref());
@@ -666,6 +557,28 @@ impl DesktopMediaCard {
 
         self.sync_media_and_skin(gpu, hwnd, now, song, cover, lyrics, prefs, force_backdrop);
         let can_seek = song.is_some_and(|s| s.supports(MediaAction::Seek));
+        if progress_cancelled {
+            self.shell.dirty = true;
+        }
+        if let Some(ratio) = progress_commit_ratio
+            && can_seek
+            && let Some(track) = song
+            && let Some((_, Some(duration_ms))) = track.live_position_ms()
+            && duration_ms > 0
+        {
+            let target_ms = seek_ms_from_ratio(duration_ms, ratio);
+            client.seek_media(track, target_ms.min(i64::MAX as u64) as i64);
+            self.playback_clock
+                .sync(target_ms, track.playing, Some(duration_ms));
+            self.last_playback_tick = Some(now);
+            self.lyric_wake_at = None;
+            self.progress_wake_at = None;
+            if !self.shell.animating {
+                self.shell.motion_clock.reset();
+            }
+            self.lyric_view.reset_browse();
+            self.shell.dirty = true;
+        }
         if let Some(click_pt) = clicked_lyric_point
             && can_seek
             && self.show_lyrics
@@ -681,6 +594,7 @@ impl DesktopMediaCard {
             );
             self.last_playback_tick = Some(now);
             self.lyric_wake_at = None;
+            self.progress_wake_at = None;
             if !self.shell.animating {
                 self.shell.motion_clock.reset();
             }
@@ -692,6 +606,7 @@ impl DesktopMediaCard {
         let card_size_px = self.shell.card_size_px();
         if !ev.is_dragging
             && !ev.is_resizing
+            && !progress_dragging
             && (ev.pointer_dip.is_some() || !ev.wheel_events.is_empty())
             && let (Some(skin), Some([w_px, h_px])) = (self.shell.skin.as_ref(), card_size_px)
         {
@@ -700,7 +615,9 @@ impl DesktopMediaCard {
             let cover_size = self.current_cover.as_ref().map(|c| c.size);
             let layout =
                 compute_layout_with_cover(card_size_dip, self.show_lyrics, skin, cover_size);
-            let show_quick_actions = self.edit_mode || ev.pointer_dip.is_some();
+            let chrome_interactive = self.last_chrome_alpha > 0.05;
+            let show_quick_actions =
+                self.edit_mode || (chrome_interactive && ev.pointer_dip.is_some());
             let quick_rects = if show_quick_actions {
                 quick_action_rects(layout.outer, self.edit_mode, skin)
             } else {
@@ -717,20 +634,24 @@ impl DesktopMediaCard {
                 &quick_rects,
                 self.shell.pinned,
                 self.show_lyrics,
+                self.shell.ambient_cover_glow,
                 self.shell.theme_override.is_some(),
                 self.shell.backdrop_override.is_some(),
             );
-            controls.extend(build_media_action_controls(
-                &layout.control_rects,
-                is_playing,
-                can_prev,
-                can_play,
-                can_next,
-                volume_label,
-            ));
+            if chrome_interactive {
+                controls.extend(build_media_action_controls(
+                    &layout.control_rects,
+                    is_playing,
+                    can_prev,
+                    can_play,
+                    can_next,
+                    volume_label.clone(),
+                ));
+            }
 
             if !ev.wheel_events.is_empty() {
                 let mut volume_steps: i32 = 0;
+                let mut wheel_anchor_dip: Option<DipRect> = None;
                 for &(pt_dip, delta) in &ev.wheel_events {
                     match route_wheel(&controls, pt_dip) {
                         WheelRoute::Control(CardControlId::Media(ControlSlot::AppVolume)) => {
@@ -740,13 +661,17 @@ impl DesktopMediaCard {
                             if steps != 0 {
                                 self.shell.wheel_accum -= steps * WHEEL_NOTCH;
                                 volume_steps = volume_steps.saturating_add(steps);
+                                wheel_anchor_dip =
+                                    Some(layout.control_rects[ControlSlot::AppVolume as usize]);
                             }
                         }
-                        WheelRoute::Container => {
-                            if self.show_lyrics
-                                && self.lyric_view.has_lines()
-                                && layout.lyrics_rect.is_some_and(|r| point_in_rect(r, pt_dip))
-                            {
+                        WheelRoute::Container => match resolve_wheel_zone(
+                            &layout,
+                            self.show_lyrics,
+                            self.lyric_view.has_lines(),
+                            pt_dip,
+                        ) {
+                            CardWheelZone::Lyrics => {
                                 if !self.shell.animating {
                                     self.shell.motion_clock.reset();
                                 }
@@ -755,7 +680,24 @@ impl DesktopMediaCard {
                                 self.lyric_wake_at = None;
                                 self.shell.dirty = true;
                             }
-                        }
+                            CardWheelZone::Volume => {
+                                self.shell.wheel_accum =
+                                    self.shell.wheel_accum.saturating_add(i32::from(delta));
+                                let steps = self.shell.wheel_accum / WHEEL_NOTCH;
+                                if steps != 0 {
+                                    self.shell.wheel_accum -= steps * WHEEL_NOTCH;
+                                    volume_steps = volume_steps.saturating_add(steps);
+                                    wheel_anchor_dip = if point_in_rect(layout.cover_rect, pt_dip) {
+                                        Some(layout.cover_rect)
+                                    } else if point_in_rect(layout.progress_row_rect, pt_dip) {
+                                        Some(layout.progress_row_rect)
+                                    } else {
+                                        Some(layout.control_rects[ControlSlot::AppVolume as usize])
+                                    };
+                                }
+                            }
+                            CardWheelZone::None => {}
+                        },
                         WheelRoute::Control(_) => {}
                     }
                 }
@@ -763,11 +705,11 @@ impl DesktopMediaCard {
                     let delta_pct = volume_steps.saturating_mul(2).clamp(-100, 100) as i16;
                     client.adjust_app_volume(delta_pct);
                     let (_, work_area) = monitor_info_for_window(hwnd);
-                    if let Some(btn_rect) = dip_rect_to_screen_rect(
-                        hwnd,
-                        layout.control_rects[ControlSlot::AppVolume as usize],
-                        self.shell.dpi,
-                    ) {
+                    let anchor_dip = wheel_anchor_dip
+                        .unwrap_or(layout.control_rects[ControlSlot::AppVolume as usize]);
+                    if let Some(btn_rect) =
+                        dip_rect_to_screen_rect(hwnd, anchor_dip, self.shell.dpi)
+                    {
                         result.wheel_feedback_anchor =
                             Some((btn_rect, work_area.into(), self.shell.dpi));
                     }
@@ -789,9 +731,9 @@ impl DesktopMediaCard {
                         });
                     }
                 } else if !self.edit_mode
+                    && hit_resize_edge(card_size_dip, pt_dip).is_none()
                     && self.show_lyrics
                     && can_seek
-                    && hit_resize_edge(card_size_dip, pt_dip).is_none()
                     && let Some(hit) = self.lyric_view.hit_test_line(pt_dip)
                 {
                     next_hovered_lyric = Some(hit);
@@ -805,6 +747,22 @@ impl DesktopMediaCard {
                                 format!("跳转到 {}", format_seek_timestamp_ms(hit.start_ms)),
                                 "左键点击跳转播放进度 · 滚轮浏览歌词",
                             ),
+                            anchor_rect,
+                            work_area: work_area.into(),
+                            dpi: self.shell.dpi,
+                        });
+                    }
+                } else if !self.edit_mode
+                    && hit_resize_edge(card_size_dip, pt_dip).is_none()
+                    && point_in_rect(layout.cover_rect, pt_dip)
+                {
+                    let (_, work_area) = monitor_info_for_window(hwnd);
+                    if let Some(anchor_rect) =
+                        dip_rect_to_screen_rect(hwnd, layout.cover_rect, self.shell.dpi)
+                    {
+                        result.hovered_control_tip = Some(CardHoverTip {
+                            control_id: CardControlId::Cover,
+                            tip: HoverTip::new(volume_label, "滚轮调节媒体音量"),
                             anchor_rect,
                             work_area: work_area.into(),
                             dpi: self.shell.dpi,
@@ -831,12 +789,18 @@ impl DesktopMediaCard {
             hwnd,
             now,
             song,
+            spectrum,
+            prefs,
             fonts,
             ev.pointer_dip,
             pressed_control,
             pressed_quick,
+            progress_dragging,
+            progress_drag_ratio,
+            progress_hover_ratio,
             ev.is_dragging,
             ev.is_resizing,
+            interactive_overlay_open,
             true,
         );
         result.wants_frame = wants_frame;
@@ -923,18 +887,38 @@ impl DesktopMediaCard {
             _ => true,
         };
         if cover_changed {
+            let preserve_prev = self.shell.ambient_cover_glow && self.current_cover.is_some();
             if let Some(state) = self.shell.state.as_ref()
                 && let Some(renderer) = state.renderer.borrow_mut().as_mut()
                 && !gpu.is_device_lost()
                 && renderer.device_generation() == gpu.generation()
-                && renderer.sync_cover(gpu, cover).is_err()
+                && renderer
+                    .sync_cover_with_ambient(gpu, cover, preserve_prev)
+                    .is_err()
                 && self.shell.present_failures < MAX_FAILURE_WARNINGS
             {
                 self.shell.present_failures += 1;
                 af_diagnostics::warning("AF-HOST-011", "desktop_card_present_failed");
             }
+            if preserve_prev {
+                self.motion.start_ambient_crossfade();
+            }
+            self.cover_seed = cover.and_then(|c| Preferences::dominant_cover_seed(&c.pixels));
+            self.cover_luminance = cover.and_then(|c| af_skin::average_luminance(&c.pixels));
             self.current_cover = cover.cloned();
             self.shell.surface_occluded = false;
+            self.shell.dirty = true;
+        }
+
+        let sys_trans = prefs.system_transparency;
+        if sys_trans != self.system_transparency {
+            self.system_transparency = sys_trans;
+            self.shell.dirty = true;
+        }
+
+        let target_bands = usize::from(prefs.media_bar.spectrum_bands).clamp(9, 48);
+        if self.spectrum_state.band_count() != target_bands {
+            self.spectrum_state = SpectrumState::new(target_bands);
             self.shell.dirty = true;
         }
 
@@ -968,6 +952,14 @@ impl DesktopMediaCard {
             self.lyric_wake_at = None;
             self.shell.dirty = true;
         }
+        if !is_playing || self.last_chrome_alpha <= 0.01 {
+            self.progress_wake_at = None;
+        } else if let Some(wake_at) = self.progress_wake_at
+            && now >= wake_at
+        {
+            self.progress_wake_at = None;
+            self.shell.dirty = true;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -977,37 +969,58 @@ impl DesktopMediaCard {
         hwnd: HWND,
         now: Instant,
         song: Option<&Arc<Song>>,
+        spectrum: Option<&[f32]>,
+        prefs: &Preferences,
         fonts: &mut FontSystem,
         pointer_dip: Option<[f32; 2]>,
         pressed_control: Option<ControlSlot>,
         pressed_quick: Option<QuickSlot>,
+        progress_dragging: bool,
+        progress_drag_ratio: Option<f32>,
+        progress_hover_ratio: Option<f32>,
         is_dragging: bool,
         is_resizing: bool,
+        interactive_overlay_open: bool,
         update_hit_rects: bool,
     ) -> (bool, Option<u32>) {
         let is_playing = song.is_some_and(|s| s.playing);
-        let idle_wake_delay_ms = self.lyric_wake_at.map(|wake_at| {
-            (wake_at
-                .saturating_duration_since(now)
-                .as_millis()
-                .min(u128::from(u32::MAX)) as u32)
-                .max(1)
-        });
+        let motion_inputs = CardMotionInputs {
+            immersive_mode: self.shell.immersive_mode,
+            keep_chrome_visible: pointer_dip.is_some()
+                || progress_dragging
+                || is_dragging
+                || is_resizing
+                || self.edit_mode
+                || interactive_overlay_open,
+            progress_hovered_or_dragging: progress_dragging || progress_hover_ratio.is_some(),
+        };
+        let idle_wake_delay_ms = earliest_wake_ms(self.lyric_wake_at, self.progress_wake_at, now);
         let current_cover = self.current_cover.as_ref();
         let (size_px, dt) = match self.shell.prepare_render(
             gpu,
             hwnd,
             now,
-            self.lyric_view.is_browsing(),
+            self.lyric_view.is_browsing() || self.shell.immersive_mode,
             idle_wake_delay_ms,
             |gpu, renderer| {
                 if let Some(cover) = current_cover {
-                    let _ = renderer.sync_cover(gpu, Some(cover));
+                    let _ = renderer.sync_cover_with_ambient(gpu, Some(cover), false);
                 }
             },
         ) {
             FramePrep::Ready { size_px, dt } => (size_px, dt),
-            FramePrep::Skip { next_wake_delay_ms } => return (false, next_wake_delay_ms),
+            FramePrep::Skip { next_wake_delay_ms } => {
+                // 沉浸模式 1.2s 宽限期也必须在 Idle 时持续监测倒计时唤醒。
+                let (_, _, imm_wake) = self.motion.step(now, 0.0, motion_inputs);
+                if imm_wake == Some(1) {
+                    self.shell.dirty = true;
+                }
+                let merged = match (next_wake_delay_ms, imm_wake) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+                return (false, merged);
+            }
         };
         let (Some(state), Some(skin)) = (self.shell.state.as_ref(), self.shell.skin.as_ref())
         else {
@@ -1019,11 +1032,36 @@ impl DesktopMediaCard {
             now.saturating_duration_since(prev).as_secs_f64()
         });
         let playback_ms = self.playback_clock.advance_elapsed(playback_dt);
+        let duration_ms = song.and_then(|s| s.live_position_ms().and_then(|(_, d)| d));
+        let can_seek = song.is_some_and(|s| s.supports(MediaAction::Seek));
+        let progress_mode = match (song, duration_ms) {
+            (None, _) => ProgressDisplayMode::Hidden,
+            (Some(_), None) | (Some(_), Some(0)) => ProgressDisplayMode::MinimalLine,
+            (Some(_), Some(dur)) if can_seek => ProgressDisplayMode::Seekable {
+                position_ms: playback_ms.round().max(0.0) as u64,
+                duration_ms: dur,
+            },
+            (Some(_), Some(dur)) => ProgressDisplayMode::ReadOnly {
+                position_ms: playback_ms.round().max(0.0) as u64,
+                duration_ms: dur,
+            },
+        };
+
+        let (motion_snap, motion_animating, immersive_wake_ms) =
+            self.motion.step(now, dt.min(0.1), motion_inputs);
+        self.last_chrome_alpha = motion_snap.chrome_alpha;
+        if motion_snap.ambient_crossfade_settled
+            && let Some(renderer) = state.renderer.borrow_mut().as_mut()
+        {
+            renderer.clear_prev_cover();
+        }
+
         let scale = self.shell.dpi.max(96) as f32 / 96.0;
         let card_size_dip = [w_px as f32 / scale, h_px as f32 / scale];
         let cover_size = self.current_cover.as_ref().map(|c| c.size);
         let layout = compute_layout_with_cover(card_size_dip, self.show_lyrics, skin, cover_size);
         let quick_rects = quick_action_rects(layout.outer, self.edit_mode, skin);
+        let chrome_interactive = motion_snap.chrome_alpha > 0.05;
         if update_hit_rects {
             state.shell.borrow_mut().card_size_dip = card_size_dip;
             let mut extra = state.extra.borrow_mut();
@@ -1031,16 +1069,25 @@ impl DesktopMediaCard {
             extra.quick_rects = quick_rects.clone();
             extra.cover_rect = layout.cover_rect;
             extra.lyrics_rect = layout.lyrics_rect;
+            extra.progress_track_rect = layout.progress_track_rect;
+            extra.progress_hit_rect = layout.progress_hit_rect;
+            extra.progress_seekable = matches!(progress_mode, ProgressDisplayMode::Seekable { .. });
+            extra.chrome_interactive = chrome_interactive;
         }
 
-        let show_quick_actions =
-            self.edit_mode || (!is_dragging && !is_resizing && pointer_dip.is_some());
+        let show_quick_actions = self.edit_mode
+            || (!is_dragging && !is_resizing && chrome_interactive && pointer_dip.is_some());
         let hovered_quick = if show_quick_actions && !is_dragging && !is_resizing {
             pointer_dip.and_then(|pt| hit_quick_action(&quick_rects, pt))
         } else {
             None
         };
-        let hovered_slot = if is_dragging || is_resizing || hovered_quick.is_some() {
+        let hovered_slot = if is_dragging
+            || is_resizing
+            || progress_dragging
+            || hovered_quick.is_some()
+            || !chrome_interactive
+        {
             None
         } else {
             pointer_dip.and_then(|pt| hit_control(&layout.control_rects, pt))
@@ -1072,6 +1119,29 @@ impl DesktopMediaCard {
             }
         }
 
+        let mut spectrum_animating = false;
+        let show_mini_spec = self.shell.show_mini_spectrum
+            && layout.mini_spectrum_rect.is_some()
+            && motion_snap.chrome_alpha > 0.01;
+        let mut scaled_buf = [0.0_f32; 48];
+        if show_mini_spec {
+            let count = if let Some(raw) = spectrum {
+                let n = raw.len().min(48);
+                for i in 0..n {
+                    scaled_buf[i] =
+                        shape_spectrum_level(raw[i], prefs.media_bar.spectrum_sensitivity);
+                }
+                n
+            } else {
+                0
+            };
+            spectrum_animating =
+                self.spectrum_state
+                    .update(&scaled_buf[..count], button_dt, is_playing);
+        } else if !self.spectrum_state.is_idle() {
+            self.spectrum_state.reset();
+        }
+
         let lyrics_animating = if let Some(lyrics_rect) = layout.lyrics_rect {
             let req = self.lyric_view.update(
                 fonts,
@@ -1086,7 +1156,7 @@ impl DesktopMediaCard {
         } else {
             false
         };
-        let wake_delay_ms = if self.show_lyrics
+        let lyric_wake_ms = if self.show_lyrics
             && (is_playing || self.lyric_view.is_browsing())
             && !lyrics_animating
         {
@@ -1094,10 +1164,25 @@ impl DesktopMediaCard {
         } else {
             None
         };
-        self.lyric_wake_at = wake_delay_ms.map(|ms| now + Duration::from_millis(u64::from(ms)));
-        self.shell.animating = lyrics_animating || buttons_animating;
+        self.lyric_wake_at = lyric_wake_ms.map(|ms| now + Duration::from_millis(u64::from(ms)));
 
-        let can_seek = song.is_some_and(|s| s.supports(MediaAction::Seek));
+        let progress_wake_ms = if is_playing
+            && motion_snap.chrome_alpha > 0.01
+            && matches!(
+                progress_mode,
+                ProgressDisplayMode::Seekable { .. } | ProgressDisplayMode::ReadOnly { .. }
+            ) {
+            let frac = (playback_ms.max(0.0) % 1000.0) as u64;
+            Some((1000_u64.saturating_sub(frac)).clamp(50, 1000) as u32)
+        } else {
+            None
+        };
+        self.progress_wake_at =
+            progress_wake_ms.map(|ms| now + Duration::from_millis(u64::from(ms)));
+
+        self.shell.animating =
+            lyrics_animating || buttons_animating || motion_animating || spectrum_animating;
+
         let hovered_lyric_rect = if self.show_lyrics && !self.edit_mode && can_seek {
             self.lyric_view.hovered_line_rect()
         } else {
@@ -1142,15 +1227,54 @@ impl DesktopMediaCard {
             let mut quick_active = [false; QUICK_ACTION_MAX_COUNT];
             quick_active[QuickSlot::Pin.index()] = self.shell.pinned;
             quick_active[QuickSlot::ToggleLyrics.index()] = self.show_lyrics;
+            quick_active[QuickSlot::ToggleAmbientGlow.index()] = self.shell.ambient_cover_glow;
             quick_active[QuickSlot::CycleTheme.index()] = self.shell.theme_override.is_some();
             quick_active[QuickSlot::CycleBackdrop.index()] = self.shell.backdrop_override.is_some();
             CardEditVisuals {
                 edit_mode: self.edit_mode,
                 show_quick_actions,
+                chrome_alpha: if self.edit_mode {
+                    1.0
+                } else {
+                    motion_snap.chrome_alpha
+                },
                 quick_rects,
                 quick_active,
                 quick_motions: self.quick_button_motions,
             }
+        });
+
+        let ambient = AmbientCoverGlowVisuals {
+            enabled: self.shell.ambient_cover_glow,
+            system_transparency: self.system_transparency,
+            current_cover: None,
+            prev_cover: None,
+            crossfade_t: motion_snap.ambient_crossfade_t,
+            cover_seed: self.cover_seed,
+            cover_luminance: self.cover_luminance,
+        };
+        let ambient_lum = (self.shell.ambient_cover_glow
+            && !skin.high_contrast
+            && self.system_transparency
+            && self.current_cover.is_some())
+        .then(|| ambient_blended_luminance(skin, self.cover_luminance));
+        let progress = ProgressBarVisuals {
+            mode: progress_mode,
+            hover_t: motion_snap.progress_hover_t,
+            hover_ratio: progress_hover_ratio,
+            dragging: progress_dragging,
+            drag_ratio: progress_drag_ratio,
+            bg_luminance: ambient_lum,
+        };
+        let mini_spectrum = show_mini_spec.then(|| MiniSpectrumVisuals {
+            kind: map_spectrum_kind(prefs.media_bar.spectrum_style),
+            color_mode: map_spectrum_color_mode(prefs.media_bar.spectrum_color_mode),
+            levels: self.spectrum_state.levels(),
+            peaks: Some(self.spectrum_state.peaks()),
+            playing: is_playing,
+            wave_phase: self.spectrum_state.wave_phase(),
+            onset_flux: self.spectrum_state.onset_flux(),
+            siri_shader: None,
         });
 
         let draw_res = {
@@ -1158,30 +1282,31 @@ impl DesktopMediaCard {
             let Some(renderer) = renderer_guard.as_mut() else {
                 return (false, None);
             };
-            if let Err(err) = renderer.sync_cover(gpu, self.current_cover.as_ref()) {
-                Err(err)
-            } else {
-                renderer.present_card_with_edit(
-                    gpu,
-                    self.shell.dpi,
-                    skin,
-                    &layout,
-                    &CardContent {
-                        title,
-                        artist,
-                        caption,
-                        overlay_opacity: self.shell.overlay_opacity,
-                        show_lyrics: self.show_lyrics,
-                        backdrop_active: self.shell.backdrop.is_active(),
-                        snapped_edges: self.shell.snapped_edges,
-                        hovered_lyric_rect,
-                        controls: &controls,
-                    },
-                    &self.lyric_view,
-                    edit_visuals.as_ref(),
-                    fonts,
-                )
-            }
+            renderer.present_card_with_edit(
+                gpu,
+                self.shell.dpi,
+                skin,
+                &layout,
+                &CardContent {
+                    title,
+                    artist,
+                    caption,
+                    overlay_opacity: self.shell.overlay_opacity,
+                    show_lyrics: self.show_lyrics,
+                    backdrop_active: self.shell.backdrop.is_active(),
+                    snapped_edges: self.shell.snapped_edges,
+                    hovered_lyric_rect,
+                    progress,
+                    ambient,
+                    mini_spectrum,
+                    chrome_alpha: motion_snap.chrome_alpha,
+                    chrome_offset_y: motion_snap.chrome_offset_y,
+                    controls: &controls,
+                },
+                &self.lyric_view,
+                edit_visuals.as_ref(),
+                fonts,
+            )
         };
 
         if let PresentFinish::Deferred { next_wake_delay_ms } = self.shell.finish_present(
@@ -1192,7 +1317,7 @@ impl DesktopMediaCard {
             "desktop_card_present_failed",
             |gpu, renderer| {
                 if let Some(cover) = current_cover {
-                    let _ = renderer.sync_cover(gpu, Some(cover));
+                    let _ = renderer.sync_cover_with_ambient(gpu, Some(cover), false);
                 }
             },
         ) {
@@ -1203,7 +1328,14 @@ impl DesktopMediaCard {
             self.shell.motion_clock.reset();
         }
         let wants_frame = self.shell.dirty || self.shell.animating;
-        let next_wake_delay_ms = if wants_frame { None } else { wake_delay_ms };
+        let next_wake_delay_ms = if wants_frame {
+            None
+        } else {
+            [lyric_wake_ms, progress_wake_ms, immersive_wake_ms]
+                .into_iter()
+                .flatten()
+                .min()
+        };
         (wants_frame, next_wake_delay_ms)
     }
 
@@ -1248,6 +1380,7 @@ impl DesktopMediaCard {
         self.show_lyrics = resolved_show_lyrics;
         let policy = read_motion_policy();
         self.lyric_view.set_policy(policy);
+        self.motion.set_policy(policy);
         for bm in &mut self.button_motions {
             bm.set_policy(policy);
         }
@@ -1400,32 +1533,38 @@ fn resolve_card_skin_with_overrides(
     local.resolve_desktop_card_skin(CARD_ID, display_id, cover_pixels)
 }
 
-fn point_in_rect(rect: DipRect, point: [f32; 2]) -> bool {
-    let [px, py] = point;
-    rect.x.is_finite()
-        && rect.y.is_finite()
-        && rect.w.is_finite()
-        && rect.h.is_finite()
-        && px.is_finite()
-        && py.is_finite()
-        && rect.w > 0.0
-        && rect.h > 0.0
-        && px >= rect.x
-        && px <= rect.x + rect.w
-        && py >= rect.y
-        && py <= rect.y + rect.h
+fn earliest_wake_ms(a: Option<Instant>, b: Option<Instant>, now: Instant) -> Option<u32> {
+    [a, b].into_iter().flatten().min().map(|at| {
+        (at.saturating_duration_since(now)
+            .as_millis()
+            .min(u128::from(u32::MAX)) as u32)
+            .max(1)
+    })
+}
+
+const fn map_spectrum_kind(style: PrefSpectrumStyle) -> SpectrumKind {
+    match style {
+        PrefSpectrumStyle::Area => SpectrumKind::Area,
+        PrefSpectrumStyle::Bars => SpectrumKind::Bars,
+        PrefSpectrumStyle::Waveform => SpectrumKind::Waveform,
+        PrefSpectrumStyle::MirroredBars => SpectrumKind::MirroredBars,
+        PrefSpectrumStyle::Dots => SpectrumKind::Dots,
+        PrefSpectrumStyle::SiriWave => SpectrumKind::SiriWave,
+        PrefSpectrumStyle::SegmentShadow => SpectrumKind::SegmentShadow,
+        PrefSpectrumStyle::MatrixLed => SpectrumKind::MatrixLed,
+        PrefSpectrumStyle::VfdMeter => SpectrumKind::VfdMeter,
+    }
+}
+
+const fn map_spectrum_color_mode(mode: PrefSpectrumColorMode) -> SpectrumColorMode {
+    match mode {
+        PrefSpectrumColorMode::Accent => SpectrumColorMode::Accent,
+        PrefSpectrumColorMode::Monochrome => SpectrumColorMode::Monochrome,
+    }
 }
 
 fn format_seek_timestamp_ms(ms: u64) -> String {
-    let total_secs = ms / 1000;
-    let hours = total_secs / 3600;
-    let minutes = (total_secs % 3600) / 60;
-    let seconds = total_secs % 60;
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes:02}:{seconds:02}")
-    }
+    super::progress::format_timestamp_ms(ms)
 }
 
 fn parse_optional_hex_color(hex: Option<&str>) -> Option<Color> {

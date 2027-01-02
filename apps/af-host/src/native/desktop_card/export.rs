@@ -205,6 +205,21 @@ pub(in crate::native) fn export(directory: &Path) -> Result<(), String> {
                 backdrop_active: !skin.high_contrast && skin.surface_card.is_glass(),
                 snapped_edges: super::layout::SnappedEdges::default(),
                 hovered_lyric_rect: None,
+                progress: super::progress::ProgressBarVisuals {
+                    mode: if matches!(case.mock, MockDataPreset::NoCover) {
+                        super::progress::ProgressDisplayMode::MinimalLine
+                    } else {
+                        super::progress::ProgressDisplayMode::Seekable {
+                            position_ms: 84_000,
+                            duration_ms: 225_000,
+                        }
+                    },
+                    ..Default::default()
+                },
+                ambient: super::ambient::AmbientCoverGlowVisuals::default(),
+                mini_spectrum: None,
+                chrome_alpha: 1.0,
+                chrome_offset_y: 0.0,
                 controls: &controls,
             };
 

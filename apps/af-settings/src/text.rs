@@ -244,6 +244,10 @@ labels! {
     DESKTOP_CARD => "桌面媒体卡片", "桌面媒體卡片", "Desktop Media Card", "Thẻ phương tiện desktop";
     CARD_SHOW_LYRICS => "显示歌词", "顯示歌詞", "Show Lyrics", "Hiện lời bài hát";
     CARD_PINNED => "窗口置顶锁定", "視窗置頂鎖定", "Always on Top", "Luôn nổi trên cùng";
+    CARD_AMBIENT_GLOW => "柔和封面流光底纹", "柔和封面流光底紋", "Ambient Cover Glow", "Hào quang ảnh bìa dịu nhẹ";
+    CARD_MINI_SPECTRUM => "迷你律动频谱", "迷你律動頻譜", "Mini Spectrum Visualizer", "Phổ âm thanh mini";
+    CARD_IMMERSIVE_MODE => "沉浸模式（悬停显隐控制栏）", "沉浸模式（懸停顯隱控制列）", "Immersive Mode (Auto-hide Controls)", "Chế độ đắm chìm (tự ẩn nút)";
+    CARD_IMMERSIVE_MODE_HINT => "鼠标离开卡片约 1.2 秒后淡隐进度条与控制按钮，移入时平滑浮出", "滑鼠離開卡片約 1.2 秒後淡隱進度列與控制按鈕，移入時平滑浮出", "Fades out progress bar and controls ~1.2s after pointer leaves; springs back on hover", "Tự làm mờ thanh tiến độ & nút sau 1.2s khi rời chuột; hiện lại mượt khi rê vào";
     CARD_GEOMETRY_TITLE => "尺寸与屏幕位置", "尺寸與螢幕位置", "Card Size & Position", "Kích thước & vị trí thẻ";
     CARD_RESET_GEOMETRY => "恢复默认尺寸位置", "恢復預設尺寸位置", "Reset Size & Position", "Khôi phục kích thước & vị trí";
 

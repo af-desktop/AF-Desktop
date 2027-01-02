@@ -1,4 +1,5 @@
 mod acceptance_export;
+mod acceptance_export_desktop_card;
 mod acceptance_export_sections;
 mod acceptance_export_timer;
 mod acceptance_gate;

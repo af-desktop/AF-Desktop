@@ -1196,3 +1196,23 @@ fn lyric_effect_four_axes_presets_custom_mix_and_validation() {
     bad.components.media_bar.lyrics_spring_lift_tenths_px = 95;
     assert!(bad.normalize().is_err());
 }
+
+#[test]
+fn desktop_card_placement_legacy_json_defaults_step3_flags_to_false() {
+    let legacy = r#"{
+        "card_id": "media_card",
+        "display_id": "primary",
+        "x_dip": 48.0,
+        "y_dip": 64.0,
+        "width_dip": 460.0,
+        "height_dip": 428.0,
+        "show_lyrics": true,
+        "pinned": true
+    }"#;
+    let parsed: DesktopCardPlacement = serde_json::from_str(legacy).unwrap();
+    assert!(!parsed.ambient_cover_glow);
+    assert!(!parsed.show_mini_spectrum);
+    assert!(!parsed.immersive_mode);
+    assert!(parsed.show_lyrics);
+    assert!(parsed.pinned);
+}

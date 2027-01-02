@@ -263,6 +263,7 @@ impl DesktopTimerCard {
     pub(in crate::native) fn cancel_drag(&mut self) -> bool {
         self.shell.cancel_drag(|extra| {
             extra.pressed_id = None;
+            false
         })
     }
 
