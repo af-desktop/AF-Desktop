@@ -536,7 +536,7 @@ fn multi_island_scrolling_lyrics_preserves_detached_island_without_flicker_or_bl
                 pen_dip: [glyph.x, glyph.y],
                 axes: [1.0, 0.0, 0.0, 1.0],
                 color: [248, 250, 255, 255],
-                sweep: [progress, 0.15],
+                sweep: [progress, 0.15, 0.0, 0.0],
             });
         }
 
@@ -550,7 +550,7 @@ fn multi_island_scrolling_lyrics_preserves_detached_island_without_flicker_or_bl
                 pen_dip: [glyph.x, glyph.y],
                 axes: [1.0, 0.0, 0.0, 1.0],
                 color: [215, 224, 240, 175],
-                sweep: [1.0, 0.0],
+                sweep: [1.0, 0.0, 0.0, 0.0],
             });
         }
 

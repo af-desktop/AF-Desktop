@@ -10,7 +10,7 @@ pub mod presentation;
 pub mod reconcile;
 
 pub const MIN_BANDS: usize = 9;
-pub const MAX_BANDS: usize = 32;
+pub const MAX_BANDS: usize = 48;
 pub const DEFAULT_BANDS: usize = 22;
 pub const MIN_FFT_SIZE: usize = 1_024;
 /// 192 kHz 设备用 8192 点可把 bin 宽压到约 23 Hz，避免低频柱挤在同一个 bin。

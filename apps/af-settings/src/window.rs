@@ -218,7 +218,7 @@ impl SliderKey {
             Self::LyricsGlowRadiusPx => (0.0, 28.0, 1.0),
             Self::LyricsGlowStrength => (0.0, 100.0, 5.0),
             Self::LyricsInactiveBlurTenthsPx => (0.0, 40.0, 1.0),
-            Self::SpectrumBands => (9.0, 32.0, 1.0),
+            Self::SpectrumBands => (9.0, 48.0, 1.0),
             Self::SpectrumFps => (5.0, 30.0, 1.0),
             Self::SpectrumSensitivity => (10.0, 400.0, 5.0),
             Self::MetricsCycleIntervalSecs => (2.0, 30.0, 1.0),
@@ -3241,6 +3241,8 @@ mod tests {
             24.0
         );
 
+        assert!(SliderKey::SpectrumBands.write_to(&mut draft, 48.0));
+        assert_eq!(draft.components.media_bar.spectrum_bands, 48);
         assert!(SliderKey::SpectrumBands.write_to(&mut draft, 28.0));
         assert_eq!(draft.components.media_bar.spectrum_bands, 28);
         assert!(SliderKey::SpectrumFps.write_to(&mut draft, 30.0));

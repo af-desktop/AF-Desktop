@@ -281,6 +281,10 @@ impl FrameOptions {
                 5,
                 skin,
             );
+        let spectrum_pref_dip = af_widgets::SpectrumView::preferred_width_dip(
+            super::render::map_spectrum_style(prefs.media_bar.spectrum_style),
+            usize::from(prefs.media_bar.spectrum_bands),
+        );
         Self {
             // 100% 所见即所得：常驻播放控制块完全由布局中 `Unit::Playback` 的显隐开关决定，
             // 正常模式与编辑模式保持严格一致，绝不在编辑模式凭空冒出幽灵按钮。
@@ -288,7 +292,7 @@ impl FrameOptions {
             inline_controls: hover_mode == HoverControlsMode::InlineBlur && has_song && !edit_mode,
             bottom_progress: prefs.media_bar.bottom_progress_bar,
             cover_aspect,
-            spectrum_pref_dip: skin.controls.spectrum_width_dip,
+            spectrum_pref_dip,
             spectrum_min_dip: skin.controls.spectrum_min_width_dip,
             metrics_pref_dip,
             metrics_min_dip,
@@ -617,11 +621,21 @@ impl Frame {
                     }
                 }
                 Unit::Spectrum if song.is_some() && !has_spectrum => {
-                    if let Some(size) =
-                        reserve_flex(&mut budget, &mut count, spectrum_pref, spectrum_min)
-                    {
+                    let gap_cost = if count == 0 { 0. } else { gap };
+                    if spectrum_min + gap_cost <= budget {
+                        let text_comfort_extra = if !vertical {
+                            text_size.map_or(0., |ts| (dip(96.) - ts).max(0.))
+                        } else {
+                            0.
+                        };
+                        let avail = budget - gap_cost;
+                        let max_for_spec =
+                            (avail - text_comfort_extra).max(spectrum_min).min(avail);
+                        let alloc = spectrum_pref.min(max_for_spec).max(spectrum_min);
+                        budget -= alloc + gap_cost;
+                        count += 1;
                         has_spectrum = true;
-                        planned.push(Planned::Spectrum(size));
+                        planned.push(Planned::Spectrum(alloc));
                     }
                 }
                 Unit::Metrics if !has_metrics => {

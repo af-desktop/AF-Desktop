@@ -1,6 +1,6 @@
 //! Win11 设置风格克制原语：统一中性灰阶、6/8 DIP 圆角、4px 栅格与整行可点击交互。
 
-use af_contract::settings::PluginAccentOverride;
+use af_contract::settings::{PluginAccentOverride, PluginSurfaceOverride};
 use gpui_kit::{
     Anchor, AnyElement, App, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -502,6 +502,45 @@ enum AccentOverrideMode {
 }
 
 /// 插件独立强调色覆写设置行组（模式分段选择 + 自定义模式条件预设色点）。
+/// 独立任务栏岛（性能监控、计时器）3 选 1 表面材质覆写行。
+pub(crate) fn plugin_surface_override_row(
+    id_prefix: &'static str,
+    current: PluginSurfaceOverride,
+    disabled: bool,
+    locale: Locale,
+    on_change: impl Fn(PluginSurfaceOverride, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
+    setting_row(
+        locale.get(text::PLUGIN_SURFACE_OVERRIDE),
+        Some(locale.get(text::PLUGIN_SURFACE_OVERRIDE_HINT).into()),
+        choice_pills(
+            id_prefix,
+            current,
+            vec![
+                (
+                    PluginSurfaceOverride::FollowGlobal,
+                    locale.get(text::PLUGIN_ACCENT_FOLLOW_GLOBAL).into(),
+                ),
+                (
+                    PluginSurfaceOverride::Transparent,
+                    locale.get(text::SURFACE_TRANSPARENT).into(),
+                ),
+                (
+                    PluginSurfaceOverride::Frosted,
+                    locale.get(text::SURFACE_FROSTED).into(),
+                ),
+            ],
+            disabled,
+            on_change,
+            cx,
+        ),
+        (current != PluginSurfaceOverride::FollowGlobal)
+            .then(|| status_tag(locale.get(text::TAG_OVERRIDDEN), false)),
+        cx,
+    )
+}
+
 pub(crate) fn plugin_accent_override_rows(
     id_prefix: &'static str,
     current: &PluginAccentOverride,

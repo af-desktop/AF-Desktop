@@ -338,6 +338,18 @@ fn normalize_rejects_out_of_range_values_and_invalid_geometry() {
     assert!(s.normalize().is_err());
 
     let mut s = Settings::default();
+    s.components.media_bar.spectrum_bands = 9;
+    assert!(s.normalize().is_ok());
+
+    let mut s = Settings::default();
+    s.components.media_bar.spectrum_bands = 48;
+    assert!(s.normalize().is_ok());
+
+    let mut s = Settings::default();
+    s.components.media_bar.spectrum_bands = 49;
+    assert!(s.normalize().is_err());
+
+    let mut s = Settings::default();
     s.components.media_bar.spectrum_fps = 31;
     assert!(s.normalize().is_err());
 
@@ -498,6 +510,49 @@ fn desktop_card_overrides_default_none_round_trip_and_validate() {
         ..Default::default()
     });
     assert!(bad_accent.normalize().is_err());
+}
+
+#[test]
+fn plugin_surface_override_resolves_cover_backdrop_to_frosted_and_defaults_on_legacy() {
+    assert_eq!(
+        PluginSurfaceOverride::FollowGlobal.resolve_for_standalone(SurfaceMode::Transparent),
+        SurfaceMode::Transparent
+    );
+    assert_eq!(
+        PluginSurfaceOverride::FollowGlobal.resolve_for_standalone(SurfaceMode::Frosted),
+        SurfaceMode::Frosted
+    );
+    assert_eq!(
+        PluginSurfaceOverride::FollowGlobal.resolve_for_standalone(SurfaceMode::CoverBackdrop),
+        SurfaceMode::Frosted
+    );
+    assert_eq!(
+        PluginSurfaceOverride::Transparent.resolve_for_standalone(SurfaceMode::Frosted),
+        SurfaceMode::Transparent
+    );
+    assert_eq!(
+        PluginSurfaceOverride::Frosted.resolve_for_standalone(SurfaceMode::Transparent),
+        SurfaceMode::Frosted
+    );
+
+    let legacy_metrics: MetricsSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(
+        legacy_metrics.surface_override,
+        PluginSurfaceOverride::FollowGlobal
+    );
+    let legacy_timer: TimerSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(
+        legacy_timer.surface_override,
+        PluginSurfaceOverride::FollowGlobal
+    );
+
+    let m = MetricsSettings {
+        surface_override: PluginSurfaceOverride::Frosted,
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&m).unwrap();
+    let back: MetricsSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.surface_override, PluginSurfaceOverride::Frosted);
 }
 
 #[test]

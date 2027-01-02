@@ -18,7 +18,7 @@ use super::visual::{
 const WARM_COVER_SIZE: [u32; 2] = [192, 192];
 const COOL_COVER_SIZE: [u32; 2] = [240, 150];
 const MIN_SPECTRUM_BANDS: usize = 9;
-const MAX_SPECTRUM_BANDS: usize = 32;
+const MAX_SPECTRUM_BANDS: usize = 48;
 const ARC_SUBDIVISIONS: usize = 12;
 const WAVE_SAMPLES: usize = 28;
 const NOTE_OVAL_STEPS: usize = 16;

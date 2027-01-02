@@ -493,6 +493,7 @@ impl std::hash::Hash for EditToolbarHit {
                 v.hash(state)
             }
             Self::TimerSizeTier(v) => v.hash(state),
+            Self::MetricsSurfaceOverride(v) | Self::TimerSurfaceOverride(v) => v.hash(state),
             Self::AccentSwatch(v)
             | Self::MetricsAccentSwatch(v)
             | Self::TimerAccentSwatch(v)
@@ -649,7 +650,7 @@ slider_table! {
     LyricsSpringLift => (lyrics_spring_lift_tenths_px: u8, SetLyricsSpringLiftTenthsPx, 10, 90, 5),
     LyricsGlowStrength => (lyrics_glow_strength: u8, SetLyricsGlowStrength, 0, 100, 5),
     LyricsInactiveBlur => (lyrics_inactive_blur_tenths_px: u8, SetLyricsInactiveBlurTenthsPx, 0, 40, 2),
-    SpectrumBands => (spectrum_bands: u8, SetSpectrumBands, 9, 32, 1),
+    SpectrumBands => (spectrum_bands: u8, SetSpectrumBands, 9, 48, 1),
     SpectrumFps => (spectrum_fps: u8, SetSpectrumFps, 5, 30, 1),
     SpectrumSensitivity => (spectrum_sensitivity: u16, SetSpectrumSensitivity, 10, 400, 10),
     MetricsCycleInterval => (metrics_cycle_interval_secs: u8, SetMetricsCycleIntervalSecs, 2, 30, 1),

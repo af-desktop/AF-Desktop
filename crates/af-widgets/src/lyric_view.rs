@@ -10,6 +10,9 @@ use af_render::{
 };
 use af_skin::{FontWeight, Skin, TypographyTokens};
 
+mod word_effects;
+
+use self::word_effects::{WordEffectEmitParams, emit_word_effect_glyph, word_afterglow_factor};
 use crate::marquee_text::TrackAlign;
 use crate::{blend_rgb, scale_alpha};
 
@@ -19,7 +22,8 @@ const DESKTOP_MIN_FONT_SIZE_DIP: f32 = 12.0;
 const DESKTOP_MAX_FONT_SIZE_DIP: f32 = 28.0;
 const DESKTOP_MIN_SECONDARY_SIZE_DIP: f32 = 9.0;
 const TASKBAR_VERTICAL_BLEED_DIP: f32 = 6.0;
-const TASKBAR_GLYPH_MAX_SCALE: f32 = 1.0;
+const TASKBAR_GLYPH_MAX_SCALE: f32 = 1.15;
+const AFTERGLOW_MS: f64 = 200.0;
 const ACTIVE_SCALE: f32 = 1.10;
 const NEAR_SCALE: f32 = 0.94;
 const FAR_SCALE: f32 = 0.86;
@@ -345,7 +349,7 @@ impl Default for TaskbarLyricTune {
             active_scale: 1.0,
             leaving_scale: 0.97,
             enable_depth_blur: false,
-            unsung_alpha: 0.32,
+            unsung_alpha: 0.48,
             word_lift_dip: -1.0,
             word_zoom: 1.02,
             word_glow_enabled: true,
@@ -453,22 +457,6 @@ struct TaskbarEmitCtx<'a> {
     rolling_two_line: bool,
 }
 
-#[derive(Clone, Copy)]
-struct WordEffectEmitParams {
-    effect: LyricEffectConfig,
-    is_taskbar: bool,
-    is_dark: bool,
-    high_contrast: bool,
-    glow_allowed: bool,
-    policy: MotionPolicy,
-    highlight_rgb: Color,
-    base_rgb: Color,
-    glow_rgb: Color,
-    core_rgb: Color,
-    base_alpha_factor: f32,
-    body_max_scale: f32,
-}
-
 /// 媒体栏第二行歌词中性半透文字色（不跟随高饱和强调色；亮底纹上略抬升不透明度）。
 fn taskbar_secondary_lyric_color(skin: &Skin, bg_luminance: Option<f64>) -> Color {
     if skin.high_contrast {
@@ -489,7 +477,7 @@ fn sanitize_unsung_alpha(unsung_alpha: f32, high_contrast: bool) -> f32 {
     let mut alpha = if unsung_alpha.is_finite() {
         unsung_alpha.clamp(0.1, 0.95)
     } else {
-        0.32
+        0.48
     };
     if high_contrast {
         alpha = alpha.max(0.55);
@@ -1198,6 +1186,7 @@ impl LyricView {
                 } else {
                     line.blur.set_target(target_blur);
                 }
+                line.glow.spec = SpringSpec::new(260.0, 32.0, 1.0);
                 line.glow.set_target(target_glow);
                 line.focus.set_target(target_focus);
                 line.step(dt);
@@ -1437,12 +1426,26 @@ impl LyricView {
         } else {
             0.97
         };
-        let leaving_blur = if tune.enable_depth_blur && self.policy != MotionPolicy::Reduced {
-            TASKBAR_LEAVING_BLUR_DIP
+        let eff_inactive_blur = tune.resolved_effect().inactive_blur_dip;
+        let clamped_inactive_blur = if eff_inactive_blur.is_finite() {
+            eff_inactive_blur.clamp(0.0, 4.0)
         } else {
             0.0
         };
-        let active_glow = if tune.word_glow_enabled && self.policy != MotionPolicy::Reduced {
+        let leaving_blur = if self.policy != MotionPolicy::Reduced
+            && (tune.enable_depth_blur || clamped_inactive_blur > 0.01)
+        {
+            if clamped_inactive_blur > 0.01 {
+                (clamped_inactive_blur * 0.55).clamp(0.3, 1.6)
+            } else {
+                TASKBAR_LEAVING_BLUR_DIP
+            }
+        } else {
+            0.0
+        };
+        let active_glow = if self.policy != MotionPolicy::Reduced
+            && (tune.word_glow_enabled || tune.resolved_effect().word_glow)
+        {
             1.0
         } else {
             0.0
@@ -1495,6 +1498,7 @@ impl LyricView {
                         line.scale.set_target(active_scale);
                         line.opacity.set_target(1.0);
                         line.blur.set_target(0.0);
+                        line.glow.spec = SpringSpec::new(260.0, 32.0, 1.0);
                         line.glow.set_target(active_glow);
                         line.focus.set_target(1.0);
                         line.step(dt_s);
@@ -1510,6 +1514,7 @@ impl LyricView {
                         line.scale.set_target(leaving_scale);
                         line.opacity.set_target(0.0);
                         line.blur.set_target(leaving_blur);
+                        line.glow.spec = SpringSpec::new(260.0, 32.0, 1.0);
                         line.glow.set_target(0.0);
                         line.focus.set_target(0.0);
                         line.step(dt_s);
@@ -1554,6 +1559,7 @@ impl LyricView {
                         line.scale.set_target(active_scale);
                         line.opacity.set_target(1.0);
                         line.blur.set_target(0.0);
+                        line.glow.spec = SpringSpec::new(260.0, 32.0, 1.0);
                         line.glow.set_target(active_glow);
                         line.focus.set_target(1.0);
                         line.step(dt_s);
@@ -1949,7 +1955,7 @@ impl LyricView {
                     pen_dip: [origin_x + glyph.x, shaped.baseline_offset_dip + glyph.y],
                     axes: [1.0, 0.0, 0.0, 1.0],
                     color,
-                    sweep: [1.0, 0.0],
+                    sweep: [1.0, 0.0, 0.0, 0.0],
                 });
             }
             y += shaped.height_dip;
@@ -1980,7 +1986,7 @@ impl LyricView {
         } else if skin.high_contrast {
             0.60
         } else {
-            0.58
+            0.50
         };
         let effect_cfg = self.style.resolved_effect();
         let base_blur = if effect_cfg.inactive_blur_dip.is_finite() {
@@ -2004,6 +2010,7 @@ impl LyricView {
         let effect_params = WordEffectEmitParams {
             effect: effect_cfg,
             is_taskbar: false,
+            taskbar_two_row: false,
             is_dark: skin.is_dark,
             high_contrast: skin.high_contrast,
             glow_allowed: !skin.high_contrast,
@@ -2067,9 +2074,19 @@ impl LyricView {
                 && !anim.word_spans.is_empty();
 
             let mut local_y = -anim.height_dip * 0.5;
+            let afterglow_factor = word_afterglow_factor(&anim.word_spans, playback_ms);
+            let use_world_feather = effect_cfg.fill == LyricFillStyle::SoftFeather
+                && effect_cfg.granularity == LyricHighlightGranularity::Char
+                && self.policy != MotionPolicy::Reduced;
             for shaped in &anim.primary {
                 let row_cy = local_y + shaped.height_dip * 0.5;
                 let origin_x = -shaped.width_dip * 0.5;
+                let line_x0_dip = cx + origin_x * scale;
+                let line_w_dip = shaped.width_dip * scale;
+                let band_dip = (2.25 * shaped.size_dip * scale).max(16.0 * scale);
+                let head_local = playhead_x_dip(shaped, &anim.word_spans, playback_ms);
+                let u = (head_local / shaped.width_dip.max(1e-3)).clamp(0.0, 1.0);
+                let edge_r_dip = line_x0_dip + u * (line_w_dip + band_dip);
 
                 for (glyph_idx, glyph) in shaped.glyphs.iter().enumerate() {
                     if is_active && has_words {
@@ -2077,6 +2094,16 @@ impl LyricView {
                             eval_glyph_progress(shaped, glyph_idx, &anim.word_spans, playback_ms);
                         let anchor = [cx + (origin_x + glyph.x) * scale, line_y + row_cy * scale];
                         let base_pen = [0.0, shaped.baseline_offset_dip + glyph.y];
+                        let world_sweep = use_world_feather.then(|| {
+                            let gx0 = line_x0_dip + glyph.x * scale;
+                            let gx1 = line_x0_dip
+                                + shaped
+                                    .glyphs
+                                    .get(glyph_idx + 1)
+                                    .map_or(shaped.width_dip, |n| n.x)
+                                    * scale;
+                            (edge_r_dip, band_dip, gx0, gx1.max(gx0))
+                        });
                         emit_word_effect_glyph(
                             &mut self.sprites,
                             *glyph,
@@ -2088,6 +2115,8 @@ impl LyricView {
                             blur_sigma,
                             glyph_p,
                             word_p,
+                            world_sweep,
+                            afterglow_factor,
                             effect_params,
                         );
                     } else {
@@ -2098,7 +2127,7 @@ impl LyricView {
                         ];
                         let axes = [scale, 0.0, 0.0, scale];
 
-                        if is_active
+                        if (is_active || line_glow > 0.03)
                             && effect_cfg.word_glow
                             && self.policy == MotionPolicy::Standard
                             && !skin.high_contrast
@@ -2135,7 +2164,7 @@ impl LyricView {
                                     pen_dip: pen,
                                     axes,
                                     color: outer_color,
-                                    sweep: [1.0, 0.0],
+                                    sweep: [1.0, 0.0, 0.0, 0.0],
                                 });
                             }
                             let inner_sigma = (effect_cfg.glow_radius_dip * 0.16).clamp(1.2, 4.5);
@@ -2159,7 +2188,7 @@ impl LyricView {
                                     pen_dip: pen,
                                     axes,
                                     color: inner_color,
-                                    sweep: [1.0, 0.0],
+                                    sweep: [1.0, 0.0, 0.0, 0.0],
                                 });
                             }
                         }
@@ -2183,7 +2212,7 @@ impl LyricView {
                             pen_dip: pen,
                             axes,
                             color: fg,
-                            sweep: [1.0, 0.0],
+                            sweep: [1.0, 0.0, 0.0, 0.0],
                         });
                     }
                 }
@@ -2211,7 +2240,7 @@ impl LyricView {
                             ],
                             axes,
                             color: trans_color,
-                            sweep: [1.0, 0.0],
+                            sweep: [1.0, 0.0, 0.0, 0.0],
                         });
                     }
                     local_y += shaped.height_dip;
@@ -2244,7 +2273,7 @@ impl LyricView {
                             ],
                             axes,
                             color: roman_color,
-                            sweep: [1.0, 0.0],
+                            sweep: [1.0, 0.0, 0.0, 0.0],
                         });
                     }
                     local_y += shaped.height_dip;
@@ -2273,7 +2302,7 @@ impl LyricView {
         let secondary_line_rgb = taskbar_secondary_lyric_color(skin, ctx.tune.bg_luminance);
         let effect_cfg = ctx.tune.resolved_effect();
         let skin_glow_allowed =
-            !skin.high_contrast && skin.bloom.enabled && ctx.tune.word_glow_enabled;
+            !skin.high_contrast && (ctx.tune.word_glow_enabled || effect_cfg.word_glow);
         let render_align = ctx.tune.align.to_render_align();
         let metrics = ctx.metrics;
 
@@ -2292,12 +2321,13 @@ impl LyricView {
             let line_data = &doc.lines[i];
             let line_y = anim.y.value;
             let scale = anim.scale.value.clamp(0.5, MAX_GLYPH_SCALE);
-            let blur_sigma = if self.policy == MotionPolicy::Reduced || !ctx.tune.enable_depth_blur
-            {
+            let blur_enabled = ctx.tune.enable_depth_blur || effect_cfg.inactive_blur_dip > 0.01;
+            let blur_sigma = if self.policy == MotionPolicy::Reduced || !blur_enabled {
                 0.0
             } else {
                 anim.blur.value.max(0.0)
             };
+            let line_glow = anim.glow.value.clamp(0.0, 1.0);
             let is_active = i == active_idx;
             let has_words = effect_cfg.granularity != LyricHighlightGranularity::Line
                 && !anim.word_spans.is_empty();
@@ -2369,6 +2399,7 @@ impl LyricView {
                             opacity,
                             focus: 0.0,
                             blur_sigma,
+                            line_glow: 0.0,
                             scroll_x: 0.0,
                             highlight_rgb: secondary_line_rgb,
                             base_rgb: secondary_line_rgb,
@@ -2399,6 +2430,7 @@ impl LyricView {
                             opacity,
                             focus,
                             blur_sigma,
+                            line_glow,
                             scroll_x: if is_active {
                                 self.horizontal_scroll.value
                             } else {
@@ -2492,6 +2524,7 @@ impl LyricView {
                         opacity,
                         focus: if is_active { 1.0 } else { 0.0 },
                         blur_sigma,
+                        line_glow,
                         scroll_x: if is_active {
                             self.horizontal_scroll.value
                         } else {
@@ -2603,7 +2636,7 @@ fn has_active_word_sweep(
     let max_end_ms = spans
         .iter()
         .fold(first.end_ms, |acc, span| acc.max(span.end_ms));
-    playback_ms >= min_start_ms && playback_ms <= max_end_ms
+    playback_ms >= min_start_ms && playback_ms <= max_end_ms + AFTERGLOW_MS
 }
 
 fn compute_next_wake_delay_ms(
@@ -2693,6 +2726,7 @@ struct TaskbarGlyphLineArgs<'a> {
     opacity: f32,
     focus: f32,
     blur_sigma: f32,
+    line_glow: f32,
     scroll_x: f32,
     highlight_rgb: Color,
     base_rgb: Color,
@@ -2743,9 +2777,11 @@ fn emit_taskbar_glyph_line(
         args.glow_rgb
     };
     let effect_cfg = args.ctx.tune.resolved_effect();
+    let taskbar_two_row = args.ctx.max_visible_lines >= 2 && args.ctx.metrics.fits_two_rows;
     let effect_params = WordEffectEmitParams {
         effect: effect_cfg,
         is_taskbar: true,
+        taskbar_two_row,
         is_dark: args.is_dark,
         high_contrast: args.high_contrast,
         glow_allowed: args.skin_glow_allowed,
@@ -2757,6 +2793,16 @@ fn emit_taskbar_glyph_line(
         base_alpha_factor,
         body_max_scale: TASKBAR_GLYPH_MAX_SCALE,
     };
+    let afterglow_factor = word_afterglow_factor(word_spans, args.playback_ms);
+    let use_world_feather = effect_cfg.fill == LyricFillStyle::SoftFeather
+        && effect_cfg.granularity == LyricHighlightGranularity::Char
+        && args.policy != MotionPolicy::Reduced;
+    let line_x0_dip = line_origin_x;
+    let line_w_dip = shaped.width_dip * args.scale;
+    let band_dip = (2.25 * shaped.size_dip * args.scale).max(16.0 * args.scale);
+    let head_local = playhead_x_dip(shaped, word_spans, args.playback_ms);
+    let u = (head_local / shaped.width_dip.max(1e-3)).clamp(0.0, 1.0);
+    let edge_r_dip = line_x0_dip + u * (line_w_dip + band_dip);
 
     for (glyph_idx, glyph) in shaped.glyphs.iter().enumerate() {
         // 行缩放作用于字距，单字微缩放以自身 X 与当前行中心为锚点，兼顾比例自然与无横漂。
@@ -2765,6 +2811,16 @@ fn emit_taskbar_glyph_line(
         if args.is_active && args.has_words {
             let (glyph_p, word_p) =
                 eval_glyph_progress(shaped, glyph_idx, word_spans, args.playback_ms);
+            let world_sweep = use_world_feather.then(|| {
+                let gx0 = line_x0_dip + glyph.x * args.scale;
+                let gx1 = line_x0_dip
+                    + shaped
+                        .glyphs
+                        .get(glyph_idx + 1)
+                        .map_or(shaped.width_dip, |n| n.x)
+                        * args.scale;
+                (edge_r_dip, band_dip, gx0, gx1.max(gx0))
+            });
             emit_word_effect_glyph(
                 sprites,
                 *glyph,
@@ -2776,11 +2832,13 @@ fn emit_taskbar_glyph_line(
                 args.blur_sigma,
                 glyph_p,
                 word_p,
+                world_sweep,
+                afterglow_factor,
                 effect_params,
             );
         } else {
             let axes = [args.scale, 0.0, 0.0, args.scale];
-            if args.is_active
+            if (args.is_active || args.line_glow > 0.03)
                 && effect_cfg.word_glow
                 && args.policy != MotionPolicy::Reduced
                 && !args.high_contrast
@@ -2789,18 +2847,24 @@ fn emit_taskbar_glyph_line(
                 && effect_cfg.glow_strength > 0.01
                 && effect_cfg.glow_radius_dip > 0.5
             {
-                let glow_radius = if effect_cfg.glow_radius_dip.is_finite() {
+                let raw_glow_radius = if effect_cfg.glow_radius_dip.is_finite() {
                     effect_cfg.glow_radius_dip.max(0.0)
                 } else {
                     23.0
                 };
+                let glow_radius =
+                    (raw_glow_radius * (shaped.size_dip / 20.0).clamp(0.45, 1.0)).max(2.0);
                 let glow_strength = if effect_cfg.glow_strength.is_finite() {
                     effect_cfg.glow_strength.clamp(0.0, 2.0)
                 } else {
                     0.75
                 };
-                let glow_weight = 0.85;
-                let outer_sigma = (glow_radius * 0.52).clamp(3.0, 16.0);
+                let glow_weight = if args.is_active {
+                    0.85
+                } else {
+                    0.85 * args.line_glow.clamp(0.0, 1.0)
+                };
+                let outer_sigma = (glow_radius * 0.52).clamp(1.8, 16.0);
                 let outer_factor = if args.is_dark { 0.95 } else { 0.72 };
                 let outer_color = scale_alpha(
                     args.glow_rgb,
@@ -2816,10 +2880,10 @@ fn emit_taskbar_glyph_line(
                         pen_dip: base_pen,
                         axes,
                         color: outer_color,
-                        sweep: [1.0, 0.0],
+                        sweep: [1.0, 0.0, 0.0, 0.0],
                     });
                 }
-                let inner_sigma = (glow_radius * 0.16).clamp(1.2, 4.5);
+                let inner_sigma = (glow_radius * 0.16).clamp(0.8, 4.5);
                 let inner_factor = if args.is_dark { 1.0 } else { 0.88 };
                 let inner_color = scale_alpha(
                     core_rgb,
@@ -2835,7 +2899,7 @@ fn emit_taskbar_glyph_line(
                         pen_dip: base_pen,
                         axes,
                         color: inner_color,
-                        sweep: [1.0, 0.0],
+                        sweep: [1.0, 0.0, 0.0, 0.0],
                     });
                 }
             }
@@ -2848,7 +2912,7 @@ fn emit_taskbar_glyph_line(
                 pen_dip: base_pen,
                 axes,
                 color: scale_alpha(focus_hi, args.opacity),
-                sweep: [1.0, 0.0],
+                sweep: [1.0, 0.0, 0.0, 0.0],
             });
         }
     }
@@ -3146,245 +3210,6 @@ fn eval_glyph_progress(
         (1.0, 1.0)
     } else {
         (0.0, 0.0)
-    }
-}
-
-/// 按 4 轴正交歌词特效配置发射单字形的一个或多个 `GlyphSprite`（过渡态双层扫字，纯未唱/已唱零多余 draw）。
-#[allow(clippy::too_many_arguments)]
-fn emit_word_effect_glyph(
-    sprites: &mut Vec<GlyphSprite>,
-    glyph: af_render::ShapedGlyph,
-    size_dip: f32,
-    anchor_dip: [f32; 2],
-    base_pen_dip: [f32; 2],
-    line_scale: f32,
-    line_opacity: f32,
-    line_blur: f32,
-    glyph_p: f32,
-    word_p: f32,
-    params: WordEffectEmitParams,
-) {
-    let effect = params.effect;
-    let glow_radius = if effect.glow_radius_dip.is_finite() {
-        effect.glow_radius_dip.max(0.0)
-    } else {
-        23.0
-    };
-    let glow_strength = if effect.glow_strength.is_finite() {
-        effect.glow_strength.clamp(0.0, 2.0)
-    } else {
-        0.75
-    };
-    let spring_lift = if effect.spring_lift_dip.is_finite() {
-        effect.spring_lift_dip
-    } else {
-        5.0
-    };
-    let can_glow = params.policy != MotionPolicy::Reduced
-        && !params.high_contrast
-        && params.glow_allowed
-        && glow_strength > 0.01
-        && glow_radius > 0.5
-        && line_blur < 0.2;
-
-    // 轴 1：高亮推进粒度（Char / Word / Line）。
-    let p = match effect.granularity {
-        LyricHighlightGranularity::Char => glyph_p.clamp(0.0, 1.0),
-        LyricHighlightGranularity::Word => word_p.clamp(0.0, 1.0),
-        LyricHighlightGranularity::Line => 1.0,
-    };
-
-    // 轴 3：动态形变（None / SpringLift / GentleScale）。
-    let (dy, word_scale) = if params.policy == MotionPolicy::Reduced {
-        (0.0, 1.0)
-    } else {
-        match effect.motion {
-            LyricMotionStyle::None => (0.0, 1.0),
-            LyricMotionStyle::SpringLift => {
-                let arch = (p * PI).sin();
-                let hold = if p >= 0.999 {
-                    if params.is_taskbar { 0.18 } else { 0.22 }
-                } else {
-                    0.0
-                };
-                let lift = if params.is_taskbar {
-                    (spring_lift * 0.36).clamp(0.8, 2.0)
-                } else {
-                    spring_lift.clamp(1.0, 9.0)
-                };
-                let dy = -(arch * lift + hold * lift);
-                let scale = if params.is_taskbar {
-                    1.0 + arch * 0.045
-                } else {
-                    1.0 + arch * 0.09
-                };
-                (dy, scale)
-            }
-            LyricMotionStyle::GentleScale => {
-                let scale = if p <= 0.001 {
-                    0.94
-                } else if p < 0.999 {
-                    if params.is_taskbar { 1.06 } else { 1.11 }
-                } else {
-                    1.0
-                };
-                (0.0, scale)
-            }
-        }
-    };
-
-    // 轴 4：未唱失焦（独立开关，可与任意扫字/形变/辉光自由混搭）。
-    let (defocus_blur, defocus_opacity) =
-        if effect.unsung_defocus && params.policy != MotionPolicy::Reduced {
-            if p <= 0.001 {
-                (if params.is_taskbar { 1.4 } else { 2.1 }, 0.52)
-            } else if p < 0.999 {
-                (0.0, 1.0)
-            } else {
-                (if params.is_taskbar { 0.2 } else { 0.35 }, 0.90)
-            }
-        } else {
-            (0.0, 1.0)
-        };
-
-    let pen = [base_pen_dip[0], base_pen_dip[1] + dy];
-    let final_scale = (line_scale * word_scale).min(MAX_GLYPH_SCALE);
-    let axes = [final_scale, 0.0, 0.0, final_scale];
-    let effective_blur = line_blur.max(defocus_blur);
-    let body_max_scale = if effective_blur > 0.15 {
-        MAX_GLYPH_SCALE
-    } else {
-        params.body_max_scale
-    };
-
-    let emit_glow = |sprites: &mut Vec<GlyphSprite>, sweep: [f32; 2]| {
-        if !(effect.word_glow && can_glow && defocus_blur <= 0.01) {
-            return;
-        }
-        let active = p > 0.001 && p < 0.999;
-        let glow_weight = if active {
-            0.85 + 0.35 * (p * PI).sin()
-        } else if p >= 0.999 {
-            0.72
-        } else {
-            0.0
-        };
-        if glow_weight <= 0.02 {
-            return;
-        }
-        let outer_sigma = (glow_radius * (0.48 + 0.22 * (p * PI).sin())).clamp(3.0, 16.0);
-        let outer_factor = if params.is_dark { 0.95 } else { 0.72 };
-        let outer_color = scale_alpha(
-            params.glow_rgb,
-            (line_opacity * defocus_opacity * glow_weight * glow_strength * outer_factor)
-                .clamp(0.0, 1.0),
-        );
-        if outer_color[3] > 2 {
-            sprites.push(GlyphSprite {
-                glyph,
-                size_dip,
-                max_scale: MAX_GLYPH_SCALE,
-                blur_sigma_dip: outer_sigma,
-                anchor_dip,
-                pen_dip: pen,
-                axes,
-                color: outer_color,
-                sweep,
-            });
-        }
-        let inner_sigma = (glow_radius * 0.16).clamp(1.2, 4.5);
-        let inner_factor = if params.is_dark { 1.0 } else { 0.88 };
-        let inner_color = scale_alpha(
-            params.core_rgb,
-            (line_opacity * defocus_opacity * glow_weight * glow_strength * inner_factor)
-                .clamp(0.0, 1.0),
-        );
-        if inner_color[3] > 2 {
-            sprites.push(GlyphSprite {
-                glyph,
-                size_dip,
-                max_scale: MAX_GLYPH_SCALE,
-                blur_sigma_dip: inner_sigma,
-                anchor_dip,
-                pen_dip: pen,
-                axes,
-                color: inner_color,
-                sweep,
-            });
-        }
-    };
-
-    // 轴 2：扫字填充方式（SharpSweep / SoftFeather / WordFade）。
-    if effect.fill == LyricFillStyle::WordFade {
-        let rgb = if p <= 0.001 {
-            params.base_rgb
-        } else if p >= 0.999 {
-            params.highlight_rgb
-        } else {
-            blend_rgb(params.base_rgb, params.highlight_rgb, p)
-        };
-        let fade_alpha = if effect.unsung_defocus && params.policy != MotionPolicy::Reduced {
-            defocus_opacity
-        } else if p <= 0.001 {
-            params.base_alpha_factor
-        } else {
-            1.0
-        };
-        emit_glow(sprites, [1.0, 0.0]);
-        sprites.push(GlyphSprite {
-            glyph,
-            size_dip,
-            max_scale: body_max_scale,
-            blur_sigma_dip: effective_blur,
-            anchor_dip,
-            pen_dip: pen,
-            axes,
-            color: scale_alpha(rgb, line_opacity * fade_alpha),
-            sweep: [1.0, 0.0],
-        });
-        return;
-    }
-
-    let feather = if effect.fill == LyricFillStyle::SoftFeather {
-        0.45
-    } else {
-        0.0
-    };
-    let sweep = if p >= 0.999 { [1.0, 0.0] } else { [p, feather] };
-
-    // 底层未唱 base 精灵：完全唱完时跳过，零多余 draw。
-    if p < 0.999 {
-        sprites.push(GlyphSprite {
-            glyph,
-            size_dip,
-            max_scale: body_max_scale,
-            blur_sigma_dip: effective_blur,
-            anchor_dip,
-            pen_dip: pen,
-            axes,
-            color: scale_alpha(
-                params.base_rgb,
-                line_opacity * params.base_alpha_factor * defocus_opacity,
-            ),
-            sweep: [1.0, 0.0],
-        });
-    }
-
-    emit_glow(sprites, sweep);
-
-    // 顶层已唱 highlight 精灵：完全未唱时跳过，零多余 draw。
-    if p > 0.001 {
-        sprites.push(GlyphSprite {
-            glyph,
-            size_dip,
-            max_scale: body_max_scale,
-            blur_sigma_dip: line_blur,
-            anchor_dip,
-            pen_dip: pen,
-            axes,
-            color: scale_alpha(params.highlight_rgb, line_opacity * defocus_opacity),
-            sweep,
-        });
     }
 }
 

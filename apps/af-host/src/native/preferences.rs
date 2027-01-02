@@ -16,9 +16,9 @@ use af_contract::{
         HoverControlsMode, InteractionSettings, LyricFillStyle, LyricHighlightGranularity,
         LyricMotionStyle, LyricWordEffect, MediaBarVisualSettings, MetricKind, MetricsLayoutMode,
         MetricsSettings, MetricsVisualStyle, NotificationSettings, PluginAccentOverride,
-        QuickControlButton, QuickLaunchMode, QuickLaunchSettings, SpectrumColorMode,
-        SpectrumSourceMode, SpectrumStyle, SurfaceMode, TaskbarPlacementMode, TextAlignMode,
-        TextLayoutMode, TimerSettings, TimerSizeTier,
+        PluginSurfaceOverride, QuickControlButton, QuickLaunchMode, QuickLaunchSettings,
+        SpectrumColorMode, SpectrumSourceMode, SpectrumStyle, SurfaceMode, TaskbarPlacementMode,
+        TextAlignMode, TextLayoutMode, TimerSettings, TimerSizeTier,
     },
 };
 use af_skin::{
@@ -1243,7 +1243,7 @@ impl MediaBarQuickPatch {
             media_bar.spectrum_color_mode => self.spectrum_color_mode,
             media_bar.spectrum_source => self.spectrum_source,
             media_bar.spectrum_ignore_endpoint_mute => self.spectrum_ignore_endpoint_mute,
-            media_bar.spectrum_bands => self.spectrum_bands.map(|v| v.clamp(9, 32)),
+            media_bar.spectrum_bands => self.spectrum_bands.map(|v| v.clamp(9, 48)),
             media_bar.spectrum_fps => self.spectrum_fps.map(|v| v.clamp(5, 30)),
             media_bar.spectrum_sensitivity => self.spectrum_sensitivity.map(|v| v.clamp(10, 400)),
             media_bar.hover_controls_mode => self.hover_mode,
@@ -1379,6 +1379,7 @@ pub(in crate::native) struct MetricsQuickPatch {
     pub cycle_interval_secs: Option<u8>,
     pub enabled_metrics: Option<Vec<MetricKind>>,
     pub accent_override: Option<PluginAccentOverride>,
+    pub surface_override: Option<PluginSurfaceOverride>,
 }
 
 impl MetricsQuickPatch {
@@ -1395,6 +1396,7 @@ impl MetricsQuickPatch {
             cycle_interval_secs,
             enabled_metrics,
             accent_override,
+            surface_override,
         );
     }
 
@@ -1402,6 +1404,11 @@ impl MetricsQuickPatch {
         let mut dirty = false;
         apply_opt(&mut metrics.mode, self.mode, &mut dirty);
         apply_opt(&mut metrics.style, self.style, &mut dirty);
+        apply_opt(
+            &mut metrics.surface_override,
+            self.surface_override,
+            &mut dirty,
+        );
         apply_opt(
             &mut metrics.cycle_interval_secs,
             self.cycle_interval_secs.map(|v| v.clamp(2, 30)),
@@ -1441,6 +1448,7 @@ pub(in crate::native) struct TimerQuickPatch {
     pub notify_on_complete: Option<bool>,
     pub show_desktop_card: Option<bool>,
     pub accent_override: Option<PluginAccentOverride>,
+    pub surface_override: Option<PluginSurfaceOverride>,
 }
 
 impl TimerQuickPatch {
@@ -1460,6 +1468,7 @@ impl TimerQuickPatch {
             notify_on_complete,
             show_desktop_card,
             accent_override,
+            surface_override,
         );
     }
 
@@ -1473,6 +1482,7 @@ impl TimerQuickPatch {
             timer.auto_advance => self.auto_advance,
             timer.notify_on_complete => self.notify_on_complete,
             timer.show_desktop_card => self.show_desktop_card,
+            timer.surface_override => self.surface_override,
         );
         if let Some(ov) = &self.accent_override
             && is_valid_accent_override(ov)

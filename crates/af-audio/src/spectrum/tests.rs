@@ -55,7 +55,17 @@ fn invalid_samples_and_bands_above_nyquist_are_silent() {
     let levels = analyzer.frame(1);
     assert_eq!(levels.len(), MAX_BANDS);
     assert!(levels.contains(&1.0));
-    assert!(levels[24..].iter().all(|&level| level == 0.0));
+    // 8 kHz 采样率奈奎斯特频率为 4 kHz，高于 4 kHz 的对数频段必须静音。
+    let nyquist_hz = f64::from(rate.get()) * 0.5;
+    let ratio = (20_000.0_f64 / 45.0).powf(1.0 / MAX_BANDS as f64);
+    let first_above_nyquist = (0..MAX_BANDS)
+        .find(|&i| 45.0 * ratio.powi(i as i32) >= nyquist_hz)
+        .expect("log bands must exceed 4 kHz nyquist");
+    assert!(
+        levels[first_above_nyquist..]
+            .iter()
+            .all(|&level| level == 0.0)
+    );
 }
 
 #[test]
@@ -177,19 +187,19 @@ fn agc_decay_12db_per_sec_recovers_after_300ms() {
 }
 
 #[test]
-fn analyzer_supports_32_bands_and_clamps_above_max_bands() {
-    assert_eq!(MAX_BANDS, 32);
+fn analyzer_supports_48_bands_and_clamps_above_max_bands() {
+    assert_eq!(MAX_BANDS, 48);
     let rate = NonZeroU32::new(48_000).unwrap();
 
-    let mut analyzer_32 = Analyzer::new(rate, 32);
-    analyzer_32.push(&tone(rate, 1_000.0, 0.8), 0);
-    let levels_32 = analyzer_32.frame(0);
-    assert_eq!(levels_32.len(), 32);
-    assert!(levels_32.contains(&1.0));
+    let mut analyzer_48 = Analyzer::new(rate, 48);
+    analyzer_48.push(&tone(rate, 1_000.0, 0.8), 0);
+    let levels_48 = analyzer_48.frame(0);
+    assert_eq!(levels_48.len(), 48);
+    assert!(levels_48.contains(&1.0));
 
-    let mut analyzer_33 = Analyzer::new(rate, 33);
-    analyzer_33.push(&tone(rate, 1_000.0, 0.8), 0);
-    let levels_33 = analyzer_33.frame(0);
-    assert_eq!(levels_33.len(), 32);
-    assert_eq!(levels_32, levels_33);
+    let mut analyzer_49 = Analyzer::new(rate, 49);
+    analyzer_49.push(&tone(rate, 1_000.0, 0.8), 0);
+    let levels_49 = analyzer_49.frame(0);
+    assert_eq!(levels_49.len(), 48);
+    assert_eq!(levels_48, levels_49);
 }

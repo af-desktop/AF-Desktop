@@ -508,12 +508,7 @@ impl Draw {
 
         if let (Some(visible), Some(res)) = (main, main_res.as_ref()) {
             let (draw_edit_outline, edit_visual) = edit_opts_for("main", visible);
-            let main_is_fixed_only = visible.frame.cover.is_none()
-                && visible.frame.text.is_none()
-                && visible.frame.lyrics.is_none()
-                && visible.frame.spectrum.is_none()
-                && visible.frame.buttons.is_empty()
-                && (visible.frame.metrics.is_some() || visible.frame.timer.is_some());
+            let main_is_fixed_only = is_fixed_standalone_frame(&visible.frame);
             draw_island_into_frame(
                 &mut canvas,
                 visible,
@@ -794,6 +789,15 @@ fn sync_ql_icon_slot_offscreen(
         .map(|image| (Arc::clone(&icon.pixels), 0, image));
 }
 
+fn is_fixed_standalone_frame(frame: &crate::native::controls::Frame) -> bool {
+    frame.cover.is_none()
+        && frame.text.is_none()
+        && frame.lyrics.is_none()
+        && frame.spectrum.is_none()
+        && frame.buttons.is_empty()
+        && (frame.metrics.is_some() || frame.timer.is_some())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_media_frame<'a>(
     visible: &'a Visible,
@@ -815,16 +819,17 @@ fn build_media_frame<'a>(
     } else {
         0.0
     };
+    let is_fixed_only = is_fixed_standalone_frame(&visible.frame);
     let mut canvas = Frame::new(dpi, Duration::from_secs_f32(phase_secs));
     draw_island_into_frame(
         &mut canvas,
         visible,
         state,
         IslandDrawOptions {
-            standalone_widget: false,
+            standalone_widget: is_fixed_only,
             is_hovered_island: true,
             draw_edit_outline: state.edit_mode,
-            show_resize_handles: true,
+            show_resize_handles: !is_fixed_only,
             edit_visual: state.edit_visual,
             block_offsets: BlockVisualOffsets::default(),
         },
@@ -927,6 +932,17 @@ fn draw_island_into_frame<'a>(
     } else {
         state.bg_luminance
     };
+    let standalone_surface_override = if opts.standalone_widget {
+        if visible.frame.metrics.is_some() {
+            Some(prefs.metrics.surface_override)
+        } else if visible.frame.timer.is_some() {
+            Some(prefs.timer.surface_override)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let has_outer_frame = draw_material_stack(
         canvas,
         body,
@@ -943,6 +959,7 @@ fn draw_island_into_frame<'a>(
         cover_size,
         cover_seed,
         cover_luminance,
+        standalone_surface_override,
     );
 
     let presence = if opts.standalone_widget {

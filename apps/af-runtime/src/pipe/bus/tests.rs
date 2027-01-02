@@ -554,7 +554,7 @@ async fn layout_edit_topic_broadcasts_and_recovers_latest_state() {
 }
 
 #[tokio::test]
-async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
+async fn stream_io_accepts_48_spectrum_bands_and_rejects_49() {
     use af_contract::{PROTOCOL_VERSION, Schema};
     use af_wire::read_frame;
 
@@ -566,7 +566,7 @@ async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
             plugins_enabled: true,
         },
     );
-    let levels_32: Vec<f32> = (0..32).map(|idx| idx as f32 / 31.0).collect();
+    let levels_48: Vec<f32> = (0..48).map(|idx| idx as f32 / 47.0).collect();
     hub.publish_spectrum(
         spectrum::Target::FollowMedia,
         spectrum::Snapshot {
@@ -575,7 +575,7 @@ async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
             sample_rate_hz: 48_000,
             captured_frames: 2048,
             muted: Some(false),
-            levels: levels_32.clone(),
+            levels: levels_48.clone(),
         },
     );
 
@@ -596,7 +596,7 @@ async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
             after: None,
             options: Some(SubscriptionOptions {
                 spectrum_target: Some(spectrum::Target::FollowMedia),
-                spectrum_bands: Some(32),
+                spectrum_bands: Some(48),
                 spectrum_fps: Some(24),
                 metrics_gpu: None,
             }),
@@ -612,16 +612,16 @@ async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
     assert_eq!(ok_resp.request_id, Some(ok_id));
     let ok_event = ok_resp
         .result
-        .expect("spectrum_bands=32 should be accepted");
+        .expect("spectrum_bands=48 should be accepted");
     match ok_event.payload {
         Payload::Spectrum { snapshot } => {
-            assert_eq!(snapshot.levels.len(), 32);
-            assert_eq!(snapshot.levels, levels_32);
+            assert_eq!(snapshot.levels.len(), 48);
+            assert_eq!(snapshot.levels, levels_48);
         }
         other => panic!("expected spectrum payload, got {other:?}"),
     }
     assert_eq!(hub.demand().spectrum_demands.len(), 1);
-    assert_eq!(hub.demand().spectrum_demands[0].bands, 32);
+    assert_eq!(hub.demand().spectrum_demands[0].bands, 48);
 
     drop(client_ok);
     let _ = timeout(Duration::from_secs(2), ok_task).await;
@@ -643,7 +643,7 @@ async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
             after: None,
             options: Some(SubscriptionOptions {
                 spectrum_target: Some(spectrum::Target::FollowMedia),
-                spectrum_bands: Some(33),
+                spectrum_bands: Some(49),
                 spectrum_fps: Some(24),
                 metrics_gpu: None,
             }),
@@ -659,7 +659,7 @@ async fn stream_io_accepts_32_spectrum_bands_and_rejects_33() {
     assert_eq!(err_resp.request_id, Some(err_id));
     let failure = err_resp
         .result
-        .expect_err("spectrum_bands=33 should be rejected");
+        .expect_err("spectrum_bands=49 should be rejected");
     assert!(matches!(failure, Failure::Contract(_)));
     assert_eq!(failure.code(), ErrorCode::InvalidRequest);
     assert_eq!(failure.code().as_str(), "AF-IPC-002");

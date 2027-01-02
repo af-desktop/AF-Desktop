@@ -2544,3 +2544,144 @@ fn four_axis_lyric_effect_mix_combines_orthogonally() {
         "unsung_defocus axis should blur unsung words"
     );
 }
+
+#[test]
+fn cross_char_soft_feather_spans_multiple_glyphs_and_word_mode_preserved() {
+    let mut fonts = af_render::new_font_system();
+    let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+    let doc = sample_doc();
+
+    // 1) Char + SoftFeather => 跨字连续世界坐标柔光羽化，带宽 2.0..=2.5 * size_dip。
+    let mut char_view = LyricView::new(LyricStyle {
+        effect: Some(LyricEffectConfig {
+            granularity: LyricHighlightGranularity::Char,
+            fill: LyricFillStyle::SoftFeather,
+            ..LyricEffectConfig::default()
+        }),
+        ..LyricStyle::default()
+    });
+    char_view.set_document(Some(doc.clone()), "");
+    char_view.update(
+        &mut fonts,
+        &skin,
+        Rect::new(0.0, 0.0, 400.0, 220.0),
+        750.0,
+        true,
+        1.0 / 60.0,
+        FontFamily::SansSerif,
+    );
+    let feathered: Vec<_> = char_view
+        .sprites
+        .iter()
+        .filter(|s| s.sweep[3] > 0.001)
+        .collect();
+    assert!(
+        feathered.len() >= 2,
+        "expected world-space feather band to span >= 2 glyphs simultaneously, got {}",
+        feathered.len()
+    );
+    for s in &feathered {
+        let ratio = s.sweep[3] / s.size_dip;
+        assert!(
+            (2.0..=2.55).contains(&ratio),
+            "expected feather band 2.0..=2.5 * size_dip, got ratio={ratio}"
+        );
+    }
+
+    // 2) Word + SoftFeather => 保留英文逐词模式原样语义（sweep[3] == 0.0，走整词 feather）。
+    let mut word_view = LyricView::new(LyricStyle {
+        effect: Some(LyricEffectConfig {
+            granularity: LyricHighlightGranularity::Word,
+            fill: LyricFillStyle::SoftFeather,
+            ..LyricEffectConfig::default()
+        }),
+        ..LyricStyle::default()
+    });
+    word_view.set_document(Some(doc), "");
+    word_view.update(
+        &mut fonts,
+        &skin,
+        Rect::new(0.0, 0.0, 400.0, 220.0),
+        750.0,
+        true,
+        1.0 / 60.0,
+        FontFamily::SansSerif,
+    );
+    assert!(
+        word_view.sprites.iter().all(|s| s.sweep[3] == 0.0),
+        "Word granularity must keep per-word sweep semantics"
+    );
+    assert!(
+        word_view.sprites.iter().any(|s| s.sweep[1] >= 0.4),
+        "Word + SoftFeather must still emit feathered sweep[1]"
+    );
+}
+
+#[test]
+fn taskbar_parity_unsung_alpha_blur_and_afterglow_settle() {
+    assert!((TaskbarLyricTune::default().unsung_alpha - 0.48).abs() < 1e-6);
+    assert!((TASKBAR_GLYPH_MAX_SCALE - 1.15).abs() < 1e-6);
+
+    let doc = sample_doc();
+    let max_end_ms = doc.lines[0]
+        .words
+        .iter()
+        .map(|w| w.end_ms)
+        .max()
+        .unwrap_or(0) as f64;
+    let spans = build_word_spans(&doc.lines[0]);
+    assert!(has_active_word_sweep(
+        &spans,
+        max_end_ms + 100.0,
+        MotionPolicy::Standard,
+        true
+    ));
+    assert!(!has_active_word_sweep(
+        &spans,
+        max_end_ms + AFTERGLOW_MS + 10.0,
+        MotionPolicy::Standard,
+        true
+    ));
+    let mid_afterglow = word_afterglow_factor(&spans, max_end_ms + AFTERGLOW_MS * 0.5);
+    assert!(
+        (mid_afterglow - 0.5).abs() < 0.05,
+        "mid_afterglow={mid_afterglow}"
+    );
+    assert_eq!(
+        word_afterglow_factor(&spans, max_end_ms + AFTERGLOW_MS),
+        0.0
+    );
+
+    // Taskbar leaving blur respects inactive_blur_dip even when enable_depth_blur is false.
+    let mut fonts = af_render::new_font_system();
+    let skin = Skin::builtin(BuiltinSkinId::DarkFrosted);
+    let mut view = LyricView::new_taskbar(TaskbarLyricTune {
+        enable_depth_blur: false,
+        inactive_blur_dip: 2.0,
+        ..TaskbarLyricTune::default()
+    });
+    view.set_document(Some(doc), "");
+    view.update(
+        &mut fonts,
+        &skin,
+        Rect::new(0.0, 0.0, 260.0, 40.0),
+        100.0,
+        true,
+        1.0 / 60.0,
+        FontFamily::SansSerif,
+    );
+    view.update(
+        &mut fonts,
+        &skin,
+        Rect::new(0.0, 0.0, 260.0, 40.0),
+        5000.0,
+        true,
+        1.0 / 60.0,
+        FontFamily::SansSerif,
+    );
+    assert!(
+        view.lines[0].blur.target > 0.25,
+        "expected taskbar leaving blur target > 0.25 from inactive_blur_dip, got {}",
+        view.lines[0].blur.target
+    );
+}

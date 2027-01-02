@@ -19,9 +19,9 @@ use af_contract::settings::{
     AccentSource, AppearanceSettings, BlurredCoverStyle, CoverHoverMode, CoverProgressMode,
     FrostTint, HoverControlsMode, LyricFillStyle, LyricHighlightGranularity, LyricMotionStyle,
     LyricWordEffect, MediaBarVisualSettings, MetricKind, MetricsLayoutMode, MetricsSettings,
-    MetricsVisualStyle, NotificationSettings, PluginAccentOverride, QuickControlButton,
-    SpectrumColorMode, SpectrumSourceMode, SpectrumStyle, SurfaceMode, TaskbarPlacementMode,
-    TextAlignMode, TextLayoutMode, TimerSettings, TimerSizeTier,
+    MetricsVisualStyle, NotificationSettings, PluginAccentOverride, PluginSurfaceOverride,
+    QuickControlButton, SpectrumColorMode, SpectrumSourceMode, SpectrumStyle, SurfaceMode,
+    TaskbarPlacementMode, TextAlignMode, TextLayoutMode, TimerSettings, TimerSizeTier,
 };
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::Skin;
@@ -172,6 +172,7 @@ pub(in crate::native) enum EditToolbarHit {
     MetricsCycleInterval,
     MetricsAccentMode(PluginAccentMode),
     MetricsAccentSwatch(u8),
+    MetricsSurfaceOverride(PluginSurfaceOverride),
     // 计时器
     TimerSizeTier(TimerSizeTier),
     TimerFocusMinutes,
@@ -182,6 +183,7 @@ pub(in crate::native) enum EditToolbarHit {
     TimerShowDesktopCard,
     TimerAccentMode(PluginAccentMode),
     TimerAccentSwatch(u8),
+    TimerSurfaceOverride(PluginSurfaceOverride),
     // 通用动作
     ResetDefault,
     MoreSettings,
@@ -257,6 +259,7 @@ pub(in crate::native) enum EditToolbarAction {
     SetMetricsCycleIntervalSecs(u8),
     SetMetricsAccentMode(PluginAccentMode),
     SetMetricsAccentHex(&'static str),
+    SetMetricsSurfaceOverride(PluginSurfaceOverride),
     // 计时器
     SetTimerSizeTier(TimerSizeTier),
     SetTimerFocusMinutes(u16),
@@ -267,6 +270,7 @@ pub(in crate::native) enum EditToolbarAction {
     ToggleTimerShowDesktopCard,
     SetTimerAccentMode(PluginAccentMode),
     SetTimerAccentHex(&'static str),
+    SetTimerSurfaceOverride(PluginSurfaceOverride),
     // 通用动作与防抖刷盘
     FlushPending,
     ResetDefault,
@@ -349,6 +353,7 @@ pub(in crate::native) struct EditToolbarState {
     pub metrics_cycle_interval_secs: u8,
     pub metrics_enabled: Vec<MetricKind>,
     pub metrics_accent: PluginAccentOverride,
+    pub metrics_surface_override: PluginSurfaceOverride,
     // 计时器
     pub timer_size_tier: TimerSizeTier,
     pub timer_focus_minutes: u16,
@@ -358,6 +363,7 @@ pub(in crate::native) struct EditToolbarState {
     pub timer_notify_on_complete: bool,
     pub timer_show_desktop_card: bool,
     pub timer_accent: PluginAccentOverride,
+    pub timer_surface_override: PluginSurfaceOverride,
     /// 拖拽/调宽期间非空时收起为轻量数值 HUD 胶囊（如 `"380 DIP"`）。
     pub drag_hud: Option<String>,
 }
@@ -482,6 +488,7 @@ impl EditToolbarState {
             metrics_cycle_interval_secs: 8,
             metrics_enabled: Vec::new(),
             metrics_accent: PluginAccentOverride::FollowGlobal,
+            metrics_surface_override: PluginSurfaceOverride::FollowGlobal,
             timer_size_tier: TimerSizeTier::Standard,
             timer_focus_minutes: 25,
             timer_short_break_minutes: 5,
@@ -490,6 +497,7 @@ impl EditToolbarState {
             timer_notify_on_complete: true,
             timer_show_desktop_card: true,
             timer_accent: PluginAccentOverride::FollowGlobal,
+            timer_surface_override: PluginSurfaceOverride::FollowGlobal,
             drag_hud,
         }
         .with_appearance(appearance)
@@ -581,6 +589,7 @@ impl EditToolbarState {
         self.metrics_cycle_interval_secs = m.cycle_interval_secs;
         self.metrics_enabled.clone_from(&m.enabled_metrics);
         self.metrics_accent.clone_from(&m.accent_override);
+        self.metrics_surface_override = m.surface_override;
         self
     }
 
@@ -593,6 +602,7 @@ impl EditToolbarState {
         self.timer_notify_on_complete = t.notify_on_complete;
         self.timer_show_desktop_card = t.show_desktop_card;
         self.timer_accent.clone_from(&t.accent_override);
+        self.timer_surface_override = t.surface_override;
         self
     }
 
@@ -998,10 +1008,10 @@ mod tests {
         let (timer_rect, timer_scene) =
             build_edit_toolbar_scene([0.0, 0.0], &timer_state, None, None, &skin, &mut fonts);
         assert!((timer_rect.w - EDIT_CARD_WIDTH_DIP).abs() <= 1.0);
-        // 2(S/M) + 3(sliders) + 3(chips) + 4(accent modes) + 8(swatches) + 3(dock actions)
+        // 2(S/M) + 3(sliders) + 3(chips) + 3(surface) + 4(accent modes) + 8(swatches) + 3(dock actions)
         assert_eq!(
             timer_scene.hit_map().entries().len(),
-            2 + 3 + 3 + 4 + af_skin::ACCENT_SWATCH_HEXES.len() + 3
+            2 + 3 + 3 + 3 + 4 + af_skin::ACCENT_SWATCH_HEXES.len() + 3
         );
         assert_no_hit_overlap(timer_scene.hit_map().entries());
 
@@ -1019,6 +1029,7 @@ mod tests {
             cycle_interval_secs: 8,
             enabled_metrics: vec![MetricKind::Cpu, MetricKind::Memory],
             accent_override: PluginAccentOverride::FollowGlobal,
+            surface_override: PluginSurfaceOverride::FollowGlobal,
         };
         let metrics_state = EditToolbarState::from_layout(&layout)
             .with_metrics(&metrics_cfg)
@@ -1026,10 +1037,10 @@ mod tests {
         let (metrics_rect, metrics_scene) =
             build_edit_toolbar_scene([0.0, 0.0], &metrics_state, None, None, &skin, &mut fonts);
         assert!((metrics_rect.w - EDIT_CARD_WIDTH_DIP).abs() <= 1.0);
-        // 5(metrics) + 2(mode) + 3(style cycle) + 1(interval) + 4(accent modes) + 3(dock actions)
+        // 5(metrics) + 2(mode) + 3(style cycle) + 1(interval) + 3(surface) + 4(accent modes) + 3(dock actions)
         assert_eq!(
             metrics_scene.hit_map().entries().len(),
-            5 + 2 + 3 + 1 + 4 + 3
+            5 + 2 + 3 + 1 + 3 + 4 + 3
         );
         assert_no_hit_overlap(metrics_scene.hit_map().entries());
 
@@ -1044,7 +1055,7 @@ mod tests {
             build_edit_toolbar_scene([0.0, 0.0], &single_state, None, None, &skin, &mut fonts);
         assert_eq!(
             single_scene.hit_map().entries().len(),
-            4 + 2 + 3 + 1 + 4 + 3
+            4 + 2 + 3 + 1 + 3 + 4 + 3
         );
         assert!(
             !single_scene
@@ -1097,7 +1108,7 @@ mod tests {
             t0 + Duration::from_millis(20),
             &mut actions,
         );
-        assert_eq!(actions, vec![EditToolbarAction::SetSpectrumBands(32)]);
+        assert_eq!(actions, vec![EditToolbarAction::SetSpectrumBands(48)]);
 
         actions.clear();
         overlay.handle_input_event(
@@ -1128,7 +1139,7 @@ mod tests {
             t0 + Duration::from_millis(60),
             &mut actions,
         );
-        assert_eq!(actions, vec![EditToolbarAction::SetSpectrumBands(31)]);
+        assert_eq!(actions, vec![EditToolbarAction::SetSpectrumBands(47)]);
 
         actions.clear();
         overlay.handle_input_event(

@@ -212,6 +212,7 @@ fn export_edit_toolbar_sheet(
         accent_override: af_contract::settings::PluginAccentOverride::Custom {
             hex: af_skin::ACCENT_SWATCH_HEXES[6].to_owned(),
         },
+        ..af_contract::settings::MetricsSettings::default()
     };
     let metrics_state = EditToolbarState::from_layout(&layout)
         .with_metrics(&metrics_cfg)

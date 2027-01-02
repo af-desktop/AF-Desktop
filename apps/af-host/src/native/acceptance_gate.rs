@@ -1470,9 +1470,37 @@ fn run_spectrum_toggles(ctx: &mut GateCtx<'_>) -> Result<(), String> {
     bands_10.spectrum_bands = 10;
     let mut bands_28 = spec.clone();
     bands_28.spectrum_bands = 28;
-    let bands_10_img = ctx.render_bar(&base, &bands_10)?;
-    let bands_28_img = ctx.render_bar(&base, &bands_28)?;
+    let mut bands_48 = spec.clone();
+    bands_48.spectrum_bands = 48;
+    let prefs_10 = dark_prefs_with(|p| p.media_bar.spectrum_bands = 10);
+    let prefs_28 = dark_prefs_with(|p| p.media_bar.spectrum_bands = 28);
+    let prefs_48 = dark_prefs_with(|p| p.media_bar.spectrum_bands = 48);
+    let bands_10_img = ctx.render_bar(&prefs_10, &bands_10)?;
+    let bands_28_img = ctx.render_bar(&prefs_28, &bands_28)?;
     ctx.check_toggle("spectrum_bands_10_vs_28", &bands_10_img, &bands_28_img, 128);
+
+    // 结构断言：真实柱数与水平亮度波峰递增（10 < 28 < 48），彻底杜绝 Pixel Diff 假绿灯。
+    super::acceptance_export_sections::check_spectrum_column_counts(&mut ctx.summary.dead_toggles);
+    bands_10.width_dip =
+        af_widgets::SpectrumView::preferred_width_dip(af_widgets::SpectrumKind::Bars, 10) + 20.0;
+    bands_28.width_dip =
+        af_widgets::SpectrumView::preferred_width_dip(af_widgets::SpectrumKind::Bars, 28) + 20.0;
+    bands_48.width_dip =
+        af_widgets::SpectrumView::preferred_width_dip(af_widgets::SpectrumKind::Bars, 48) + 20.0;
+    let p10_img = ctx.render_bar(&prefs_10, &bands_10)?;
+    let p28_img = ctx.render_bar(&prefs_28, &bands_28)?;
+    let p48_img = ctx.render_bar(&prefs_48, &bands_48)?;
+    let p10 =
+        super::acceptance_export_sections::count_horizontal_peaks(p10_img.size_px, &p10_img.pixels);
+    let p28 =
+        super::acceptance_export_sections::count_horizontal_peaks(p28_img.size_px, &p28_img.pixels);
+    let p48 =
+        super::acceptance_export_sections::count_horizontal_peaks(p48_img.size_px, &p48_img.pixels);
+    if !(p10 < p28 && p28 < p48) {
+        ctx.summary
+            .dead_toggles
+            .push(format!("spectrum_rendered_peaks:{p10},{p28},{p48}"));
+    }
 
     let sens_low = dark_prefs_with(|p| {
         p.media_bar.spectrum_style = SpectrumStyle::Bars;
@@ -2313,6 +2341,30 @@ fn run_timer_and_accent_gates(ctx: &mut GateCtx<'_>) -> Result<(), String> {
 
     let tb_pomo = ctx.render_bar(&dark, &BarSpec::timer(running_pomo.clone()))?;
     let tb_cd = ctx.render_bar(&dark, &BarSpec::timer(paused_countdown.clone()))?;
+    // 独立岛 3 选 1 表面覆写：全局 CoverBackdrop 时 FollowGlobal 自动回退 Frosted，必须与 Transparent 有明显差异。
+    let mut standalone_timer = BarSpec::timer(running_pomo.clone());
+    standalone_timer.units = &[Unit::Timer];
+    standalone_timer.has_media = false;
+    let timer_follow = dark_prefs_with(|p| {
+        p.timer.enabled = true;
+        p.timer.show_in_taskbar = true;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
+        p.timer.surface_override = af_contract::settings::PluginSurfaceOverride::FollowGlobal;
+    });
+    let timer_trans = dark_prefs_with(|p| {
+        p.timer.enabled = true;
+        p.timer.show_in_taskbar = true;
+        p.appearance.set_surface_mode(SurfaceMode::CoverBackdrop);
+        p.timer.surface_override = af_contract::settings::PluginSurfaceOverride::Transparent;
+    });
+    let tb_follow = ctx.render_bar(&timer_follow, &standalone_timer)?;
+    let tb_trans = ctx.render_bar(&timer_trans, &standalone_timer)?;
+    ctx.check_toggle(
+        "timer_surface_follow_vs_transparent",
+        &tb_follow,
+        &tb_trans,
+        128,
+    );
     ctx.check_toggle("taskbar_timer_pomo_vs_countdown", &tb_pomo, &tb_cd, 64);
 
     // 4) 桌面计时器卡片：确定性 + 模式切换 + 三皮肤 + 置顶态。

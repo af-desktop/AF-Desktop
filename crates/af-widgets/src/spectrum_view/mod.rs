@@ -18,7 +18,7 @@ use crate::with_alpha;
 pub const SIRI_WAVE_WGSL: &str = include_str!("../shaders/siri_wave.wgsl");
 
 const MIN_BANDS: usize = 9;
-const MAX_BANDS: usize = 32;
+const MAX_BANDS: usize = 48;
 /// 瞬升时间常数（约 16ms，抓取鼓点瞬态）。
 const TAU_ATTACK_SECS: f32 = 0.016;
 /// 快落时间常数（约 68ms，鼓点之间干脆利落回落且不发抖）。
@@ -131,7 +131,7 @@ pub(super) fn silence_baseline_dip(cross_span: f32) -> f32 {
         .max(1.0_f32.min(cross_span))
 }
 
-/// 频谱非对称阻尼回落、重力峰值保持与真音频相位/瞬态积分状态（支持 9–32 根频段）。
+/// 频谱非对称阻尼回落、重力峰值保持与真音频相位/瞬态积分状态（支持 9–48 根频段）。
 #[derive(Clone, Debug)]
 pub struct SpectrumState {
     levels: Vec<f32>,
@@ -143,7 +143,7 @@ pub struct SpectrumState {
 }
 
 impl SpectrumState {
-    /// 创建指定频段数量的回落状态（自动夹取到 `9..=32`）。
+    /// 创建指定频段数量的回落状态（自动夹取到 `9..=48`）。
     pub fn new(bands: usize) -> Self {
         let count = bands.clamp(MIN_BANDS, MAX_BANDS);
         Self {
@@ -369,9 +369,19 @@ impl<'a> SpectrumView<'a> {
         self
     }
 
-    /// 向 `frame` 提交当前样式的频谱绘制命令。
-    pub fn draw(&self, frame: &mut Frame<'_>, skin: &Skin) {
-        let rect = self.rect;
+    /// 计算保持单柱物理尺寸不变时，指定样式与柱数对应的理想主轴槽宽（DIP）。
+    pub fn preferred_width_dip(kind: SpectrumKind, bands: usize) -> f32 {
+        preferred_width_dip(kind, bands)
+    }
+
+    /// 返回当前槽位与参数下实际渲染的列/柱数（供绘制与结构断言共享同一真相源）。
+    pub fn resolved_column_count(
+        kind: SpectrumKind,
+        rect: Rect,
+        orientation: SpectrumOrientation,
+        requested_bands: usize,
+        params: Option<&SpectrumStyleParams>,
+    ) -> usize {
         if !rect.x.is_finite()
             || !rect.y.is_finite()
             || !rect.w.is_finite()
@@ -379,15 +389,13 @@ impl<'a> SpectrumView<'a> {
             || rect.w <= 1.0
             || rect.h <= 1.0
         {
-            return;
+            return 0;
         }
-
         let default_params = SpectrumStyleParams::default();
-        let params = self.params.unwrap_or(&default_params);
-        let axis = AxisCanvas::new(rect, self.orientation);
-        let requested = self.bands.len().clamp(MIN_BANDS, MAX_BANDS);
-
-        let count = match self.kind {
+        let params = params.unwrap_or(&default_params);
+        let axis = AxisCanvas::new(rect, orientation);
+        let requested = requested_bands.clamp(MIN_BANDS, MAX_BANDS);
+        match kind {
             SpectrumKind::Area | SpectrumKind::SiriWave => requested,
             SpectrumKind::Bars => {
                 dense_bar_metrics(
@@ -457,10 +465,26 @@ impl<'a> SpectrumView<'a> {
             }
             SpectrumKind::MatrixLed => matrix_metrics(axis, requested, &params.matrix_led).cols,
             SpectrumKind::Dots => dots_metrics(axis.main, requested, &params.dots).0,
-        };
+        }
+    }
+
+    /// 向 `frame` 提交当前样式的频谱绘制命令。
+    pub fn draw(&self, frame: &mut Frame<'_>, skin: &Skin) {
+        let rect = self.rect;
+        let count = Self::resolved_column_count(
+            self.kind,
+            rect,
+            self.orientation,
+            self.bands.len(),
+            self.params,
+        );
         if count == 0 {
             return;
         }
+
+        let default_params = SpectrumStyleParams::default();
+        let params = self.params.unwrap_or(&default_params);
+        let axis = AxisCanvas::new(rect, self.orientation);
 
         let mut level_buf = [0.0_f32; MAX_BANDS];
         resample_bands(self.bands, count, &mut level_buf[..count]);
@@ -584,11 +608,32 @@ impl AxisCanvas {
     }
 }
 
-/// 满槽纤细柱状度量计算：直接按槽位主轴宽度铺满（不因旧配置频段数少而缩水留两侧大空边）。
+/// 计算保持单柱物理尺寸不变时，指定样式与柱数对应的理想主轴槽宽（DIP）。
+pub fn preferred_width_dip(kind: SpectrumKind, bands: usize) -> f32 {
+    let p = SpectrumStyleParams::default();
+    let n = bands.clamp(MIN_BANDS, MAX_BANDS) as f32;
+    let w = match kind {
+        SpectrumKind::Bars => n * p.bars.target_bar_width_dip + (n - 1.0) * p.bars.gap_dip,
+        SpectrumKind::Waveform => {
+            n * p.waveform.target_bar_width_dip + (n - 1.0) * p.waveform.gap_dip
+        }
+        SpectrumKind::MirroredBars => {
+            n * p.mirrored_bars.target_bar_width_dip + (n - 1.0) * p.mirrored_bars.gap_dip
+        }
+        SpectrumKind::SegmentShadow => n * 4.0 + (n - 1.0) * p.segment_shadow.gap_x_dip,
+        SpectrumKind::VfdMeter => n * 4.6 + (n - 1.0) * p.vfd_meter.gap_x_dip,
+        SpectrumKind::MatrixLed => n * p.matrix_led.target_pitch_dip,
+        SpectrumKind::Dots => n * p.dots.target_dot_dip + (n - 1.0) * p.dots.gap_dip,
+        SpectrumKind::Area | SpectrumKind::SiriWave => (n * 4.5).max(88.0),
+    };
+    w.ceil()
+}
+
+/// 柱状度量计算：真实尊重 `requested` 柱数，超槽宽物理上限时安全钳制防糊。
 pub(super) fn dense_bar_metrics(
     total_main: f32,
-    _requested: usize,
-    target_w: f32,
+    requested: usize,
+    _target_w: f32,
     min_w: f32,
     pref_gap: f32,
     min_cols: usize,
@@ -599,11 +644,10 @@ pub(super) fn dense_bar_metrics(
     }
     let gap = pref_gap.max(0.0);
     let min_bar = min_w.max(1.0);
-    let target = target_w.max(min_bar);
-    let ideal_fit = ((total_main + gap) / (target + gap)).floor().max(1.0) as usize;
     let max_fit = ((total_main + gap) / (min_bar + gap)).floor().max(1.0) as usize;
-    let mut eff_count = ideal_fit
-        .clamp(min_cols.min(max_fit), max_cols)
+    let hi = max_cols.min(MAX_BANDS).max(min_cols.min(MAX_BANDS));
+    let mut eff_count = requested
+        .clamp(min_cols.min(max_fit), hi)
         .min(max_fit)
         .max(1);
     while eff_count > 1
@@ -642,12 +686,12 @@ impl BlockGrid {
     }
 }
 
-/// 满槽精工方块/微扁段码网格计算：按槽位主轴铺满，保证列数充足且单格宽高比 `<= max_aspect_ratio`。
+/// 精工方块/微扁段码网格计算：真实尊重 `requested` 柱数，超槽宽物理上限时安全钳制。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn block_grid_metrics(
     total_main: f32,
     total_cross: f32,
-    _requested: usize,
+    requested: usize,
     min_cols: usize,
     max_cols: usize,
     gap_x: f32,
@@ -677,16 +721,11 @@ pub(super) fn block_grid_metrics(
     let max_ratio = max_aspect_ratio.max(1.0);
     let min_col_w = 2.0_f32;
     let max_fit_cols = ((total_main + gx) / (min_col_w + gx)).floor().max(1.0) as usize;
-    let cols = if total_main >= 48.0 {
-        max_cols.clamp(min_cols, max_fit_cols).max(1)
-    } else {
-        ((total_main + gx) / (3.8 + gx))
-            .floor()
-            .max(1.0)
-            .min(max_cols as f32) as usize
-    }
-    .min(max_fit_cols)
-    .max(1);
+    let hi = max_cols.min(MAX_BANDS).max(min_cols.min(MAX_BANDS));
+    let cols = requested
+        .clamp(min_cols.min(max_fit_cols), hi)
+        .min(max_fit_cols)
+        .max(1);
     let n = cols as f32;
     let eff_gx = if cols > 1 {
         gx.min(((total_main - n * min_col_w) / (n - 1.0)).max(0.0))
@@ -743,7 +782,7 @@ pub(super) struct MatrixGrid {
 
 pub(super) fn matrix_metrics(
     axis: AxisCanvas,
-    _requested_cols: usize,
+    requested_cols: usize,
     params: &MatrixLedParams,
 ) -> MatrixGrid {
     if !axis.main.is_finite() || !axis.cross.is_finite() || axis.main <= 1.0 || axis.cross <= 1.0 {
@@ -770,8 +809,8 @@ pub(super) fn matrix_metrics(
         .clamp(1.4_f32.min(pitch), (pitch - 1.4).max(1.0_f32.min(pitch)))
         .min(axis.main);
     let gap = (pitch - dot_d).max(0.0);
-    let max_cols = ((axis.main + gap) / pitch).floor().max(1.0) as usize;
-    let cols = max_cols.clamp(1, MAX_BANDS);
+    let max_fit_cols = ((axis.main + gap) / pitch).floor().max(1.0) as usize;
+    let cols = requested_cols.clamp(1, MAX_BANDS).min(max_fit_cols).max(1);
     let grid_main = cols as f32 * pitch;
     let grid_cross = rows as f32 * pitch;
     MatrixGrid {
@@ -786,7 +825,7 @@ pub(super) fn matrix_metrics(
 
 pub(super) fn dots_metrics(
     total_main: f32,
-    _requested: usize,
+    requested: usize,
     params: &DotsParams,
 ) -> (usize, f32, f32) {
     if !total_main.is_finite() || total_main <= 0.0 {
@@ -794,8 +833,16 @@ pub(super) fn dots_metrics(
     }
     let gap = params.gap_dip.max(0.8);
     let target_d = params.target_dot_dip.max(1.6);
-    let max_fit = ((total_main + gap) / (target_d + gap)).floor().max(1.0) as usize;
-    let cols = max_fit.clamp(params.min_cols.min(max_fit), params.max_cols);
+    let min_d = 1.6_f32;
+    let max_fit = ((total_main + gap) / (min_d + gap)).floor().max(1.0) as usize;
+    let hi = params
+        .max_cols
+        .min(MAX_BANDS)
+        .max(params.min_cols.min(MAX_BANDS));
+    let cols = requested
+        .clamp(params.min_cols.min(max_fit), hi)
+        .min(max_fit)
+        .max(1);
     if cols == 1 {
         return (1, target_d.min(total_main), 0.0);
     }

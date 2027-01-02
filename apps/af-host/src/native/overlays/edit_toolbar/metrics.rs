@@ -1,6 +1,8 @@
 //! 性能监控插件专属内联编辑浮卡（468 DIP 整齐表单 + 独立配色覆写 + 贴边锁位动作坞）。
 
-use af_contract::settings::{MetricKind, MetricsLayoutMode, MetricsVisualStyle};
+use af_contract::settings::{
+    MetricKind, MetricsLayoutMode, MetricsVisualStyle, PluginSurfaceOverride,
+};
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{
@@ -26,6 +28,12 @@ const METRIC_OPTIONS: [(MetricKind, &str); 5] = [
 const METRICS_MODE_OPTIONS: [(MetricsLayoutMode, &str); 2] = [
     (MetricsLayoutMode::Cycle, "轮播"),
     (MetricsLayoutMode::Split, "并列"),
+];
+
+const SURFACE_OVERRIDE_OPTIONS: [(PluginSurfaceOverride, &str); 3] = [
+    (PluginSurfaceOverride::FollowGlobal, "跟随全局"),
+    (PluginSurfaceOverride::Transparent, "透明"),
+    (PluginSurfaceOverride::Frosted, "磨砂"),
 ];
 
 pub(super) const METRICS_STYLE_PRESETS: [(MetricsVisualStyle, &str); 6] = [
@@ -117,6 +125,18 @@ pub(super) fn build_scene(
     }
 
     rows.push(h_divider(skin));
+    rows.push(form_row(
+        "表面材质",
+        seg_full(
+            &SURFACE_OVERRIDE_OPTIONS,
+            st.metrics_surface_override,
+            EditToolbarHit::MetricsSurfaceOverride,
+            hov,
+            prs,
+            skin,
+        ),
+        skin,
+    ));
     append_plugin_accent_rows(
         &mut rows,
         "独立配色",

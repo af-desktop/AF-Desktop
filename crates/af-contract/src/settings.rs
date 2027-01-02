@@ -86,6 +86,33 @@ impl PluginAccentOverride {
     }
 }
 
+/// 独立任务栏岛（性能监控、计时器）表面材质覆写。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginSurfaceOverride {
+    /// 跟随全局任务栏材质；全局为 `CoverBackdrop` 时自动回退为 `Frosted` 磨砂。
+    #[default]
+    FollowGlobal,
+    Transparent,
+    Frosted,
+}
+
+impl PluginSurfaceOverride {
+    pub const ALL: [Self; 3] = [Self::FollowGlobal, Self::Transparent, Self::Frosted];
+
+    /// 解析独立岛最终生效的 `SurfaceMode`（`FollowGlobal` 下 `CoverBackdrop` 回退 `Frosted`）。
+    pub const fn resolve_for_standalone(self, global: SurfaceMode) -> SurfaceMode {
+        match self {
+            Self::FollowGlobal => match global {
+                SurfaceMode::Transparent => SurfaceMode::Transparent,
+                SurfaceMode::Frosted | SurfaceMode::CoverBackdrop => SurfaceMode::Frosted,
+            },
+            Self::Transparent => SurfaceMode::Transparent,
+            Self::Frosted => SurfaceMode::Frosted,
+        }
+    }
+}
+
 /// 计时器任务栏独立岛形态挡位（物种 B 固定结构岛：宽度按挡位严丝合缝锁定）。
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,6 +135,8 @@ pub struct MetricsSettings {
     pub enabled_metrics: Vec<MetricKind>,
     #[serde(default)]
     pub accent_override: PluginAccentOverride,
+    #[serde(default)]
+    pub surface_override: PluginSurfaceOverride,
 }
 
 impl Default for MetricsSettings {
@@ -120,6 +149,7 @@ impl Default for MetricsSettings {
             cycle_interval_secs: default_metrics_cycle_interval_secs(),
             enabled_metrics: default_metrics_enabled(),
             accent_override: PluginAccentOverride::FollowGlobal,
+            surface_override: PluginSurfaceOverride::FollowGlobal,
         }
     }
 }
@@ -140,6 +170,8 @@ pub struct TimerSettings {
     pub notify_on_complete: bool,
     #[serde(default)]
     pub accent_override: PluginAccentOverride,
+    #[serde(default)]
+    pub surface_override: PluginSurfaceOverride,
 }
 
 impl Default for TimerSettings {
@@ -156,6 +188,7 @@ impl Default for TimerSettings {
             auto_advance: false,
             notify_on_complete: true,
             accent_override: PluginAccentOverride::FollowGlobal,
+            surface_override: PluginSurfaceOverride::FollowGlobal,
         }
     }
 }
@@ -1594,7 +1627,7 @@ impl Settings {
             normalize_text(hex)?;
             validate_hex_color(hex)?;
         }
-        if !(9..=32).contains(&self.components.media_bar.spectrum_bands) {
+        if !(9..=48).contains(&self.components.media_bar.spectrum_bands) {
             return Err("Invalid spectrum band count");
         }
         if !(5..=30).contains(&self.components.media_bar.spectrum_fps) {

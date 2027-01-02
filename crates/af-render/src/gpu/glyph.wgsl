@@ -21,7 +21,7 @@ struct SpriteIn {
     @location(3) color: vec4<f32>,
     // UV 矩形 (u0, v0, u1, v1)
     @location(4) uv: vec4<f32>,
-    // 水平扫字参数 (progress, feather, 0, 0)
+    // 水平扫字参数 (progress, feather, world_edge_right_px, world_band_width_px)
     @location(5) sweep: vec4<f32>,
 }
 
@@ -32,7 +32,7 @@ struct VsOut {
     @location(2) @interpolate(flat) blur: vec2<f32>,
     @location(3) @interpolate(flat) uv_bounds: vec4<f32>,
     @location(4) local_x: f32,
-    @location(5) @interpolate(flat) sweep: vec2<f32>,
+    @location(5) @interpolate(flat) sweep: vec4<f32>,
 }
 
 @vertex
@@ -57,7 +57,7 @@ fn vs(@builtin(vertex_index) index: u32, sprite: SpriteIn) -> VsOut {
     out.blur = sprite.anchor_blur.zw;
     out.uv_bounds = sprite.uv;
     out.local_x = corner.x;
-    out.sweep = sprite.sweep.xy;
+    out.sweep = sprite.sweep;
     return out;
 }
 
@@ -80,7 +80,11 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         }
     }
     var sweep_mask = 1.0;
-    if in.sweep.x < 0.999 || in.sweep.y > 0.001 {
+    if in.sweep.w > 0.001 {
+        let edge_r = in.sweep.z;
+        let band = in.sweep.w;
+        sweep_mask = 1.0 - smoothstep(edge_r - band, edge_r, in.pos.x);
+    } else if in.sweep.x < 0.999 || in.sweep.y > 0.001 {
         let p = clamp(in.sweep.x, 0.0, 1.0);
         let f = clamp(in.sweep.y, 0.0, 1.0);
         if f <= 0.001 {

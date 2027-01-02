@@ -244,30 +244,99 @@ fn audio_driven_phase_advances_much_faster_on_loud_transient_than_quiet_audio() 
 }
 
 #[test]
-fn full_slot_metrics_fill_width_even_with_legacy_14_band_input_and_keep_aspect_ratio() {
+fn requested_band_counts_drive_columns_and_preferred_width_monotonically() {
     let params = SpectrumStyleParams::default();
 
-    // 112 DIP 宽 × 37 DIP 高（48px 满高任务栏槽位）：
-    // 无论传入 14 段还是 22 段，Bars / Waveform / MirroredBars 均应填满 >= 95% 槽宽。
-    for req in [14usize, 22usize] {
-        let (bars_n, bar_w, bar_gap) = dense_bar_metrics(
-            112.0,
-            req,
-            params.bars.target_bar_width_dip,
-            params.bars.min_bar_width_dip,
-            params.bars.gap_dip,
-            params.bars.min_cols,
-            params.bars.max_cols,
-        );
-        let span = bars_n as f32 * bar_w + (bars_n - 1) as f32 * bar_gap;
-        assert!((20..=24).contains(&bars_n), "req={req}, bars_n={bars_n}");
-        assert!(span / 112.0 >= 0.95, "req={req}, span={span}");
+    // 1) preferred_width_dip 严格随柱数 9..=48 单调递增，保持单柱物理尺寸稳定。
+    for kind in SpectrumKind::ALL {
+        let mut prev = 0.0_f32;
+        for bands in MIN_BANDS..=MAX_BANDS {
+            let w = preferred_width_dip(kind, bands);
+            if matches!(kind, SpectrumKind::Area | SpectrumKind::SiriWave) {
+                assert!(w >= prev, "{kind:?}: bands={bands} w={w} < prev={prev}");
+            } else {
+                assert!(w > prev, "{kind:?}: bands={bands} w={w} <= prev={prev}");
+            }
+            prev = w;
+        }
     }
+    let bars_9 = preferred_width_dip(SpectrumKind::Bars, 9);
+    let bars_22 = preferred_width_dip(SpectrumKind::Bars, 22);
+    let bars_32 = preferred_width_dip(SpectrumKind::Bars, 32);
+    let bars_48 = preferred_width_dip(SpectrumKind::Bars, 48);
+    assert!((38.0..=42.0).contains(&bars_9), "bars_9={bars_9}");
+    assert!((94.0..=101.0).contains(&bars_22), "bars_22={bars_22}");
+    assert!((139.0..=146.0).contains(&bars_32), "bars_32={bars_32}");
+    assert!((210.0..=218.0).contains(&bars_48), "bars_48={bars_48}");
+
+    // 2) 全部 7 款柱/格/点样式在各自理想槽宽下严格按 requested=10 / 28 / 48 柱递增渲染。
+    let discrete_kinds = [
+        SpectrumKind::Bars,
+        SpectrumKind::Waveform,
+        SpectrumKind::MirroredBars,
+        SpectrumKind::SegmentShadow,
+        SpectrumKind::VfdMeter,
+        SpectrumKind::MatrixLed,
+        SpectrumKind::Dots,
+    ];
+    for kind in discrete_kinds {
+        let c10 = SpectrumView::resolved_column_count(
+            kind,
+            Rect::new(0.0, 0.0, preferred_width_dip(kind, 10), 37.0),
+            SpectrumOrientation::Horizontal,
+            10,
+            None,
+        );
+        let c28 = SpectrumView::resolved_column_count(
+            kind,
+            Rect::new(0.0, 0.0, preferred_width_dip(kind, 28), 37.0),
+            SpectrumOrientation::Horizontal,
+            28,
+            None,
+        );
+        let c48 = SpectrumView::resolved_column_count(
+            kind,
+            Rect::new(0.0, 0.0, preferred_width_dip(kind, 48), 37.0),
+            SpectrumOrientation::Horizontal,
+            48,
+            None,
+        );
+        assert_eq!(c10, 10, "{kind:?} expected 10 cols, got {c10}");
+        assert_eq!(c28, 28, "{kind:?} expected 28 cols, got {c28}");
+        assert_eq!(c48, 48, "{kind:?} expected 48 cols, got {c48}");
+    }
+
+    // 3) 窄槽安全钳制：请求 48 柱但仅给 44 DIP 时绝不溢出或归零。
+    let clamped_bars = SpectrumView::resolved_column_count(
+        SpectrumKind::Bars,
+        Rect::new(0.0, 0.0, 44.0, 37.0),
+        SpectrumOrientation::Horizontal,
+        48,
+        None,
+    );
+    assert!(
+        (1..=16).contains(&clamped_bars),
+        "clamped_bars={clamped_bars}"
+    );
+
+    // 4) 112 DIP 槽位请求 22 柱：铺满 >= 95% 槽宽并保持合适几何比例。
+    let (bars_n, bar_w, bar_gap) = dense_bar_metrics(
+        112.0,
+        22,
+        params.bars.target_bar_width_dip,
+        params.bars.min_bar_width_dip,
+        params.bars.gap_dip,
+        params.bars.min_cols,
+        params.bars.max_cols,
+    );
+    let span = bars_n as f32 * bar_w + (bars_n - 1) as f32 * bar_gap;
+    assert_eq!(bars_n, 22);
+    assert!(span / 112.0 >= 0.95, "span={span}");
 
     let seg_grid = block_grid_metrics(
         112.0,
         37.0,
-        22,
+        16,
         params.segment_shadow.min_cols,
         params.segment_shadow.max_cols,
         params.segment_shadow.gap_x_dip,
@@ -276,7 +345,7 @@ fn full_slot_metrics_fill_width_even_with_legacy_14_band_input_and_keep_aspect_r
         params.segment_shadow.min_rows,
         params.segment_shadow.max_rows,
     );
-    assert!((14..=18).contains(&seg_grid.cols), "seg_grid={seg_grid:?}");
+    assert_eq!(seg_grid.cols, 16);
     assert!(
         (0.85..=1.40).contains(&seg_grid.aspect_ratio()),
         "seg_grid ratio={}, grid={seg_grid:?}",
@@ -286,7 +355,7 @@ fn full_slot_metrics_fill_width_even_with_legacy_14_band_input_and_keep_aspect_r
     let vfd_grid = block_grid_metrics(
         112.0,
         37.0,
-        22,
+        10,
         params.vfd_meter.min_cols,
         params.vfd_meter.max_cols,
         params.vfd_meter.gap_x_dip,
@@ -295,7 +364,7 @@ fn full_slot_metrics_fill_width_even_with_legacy_14_band_input_and_keep_aspect_r
         params.vfd_meter.min_rows,
         params.vfd_meter.max_rows,
     );
-    assert!((8..=12).contains(&vfd_grid.cols), "vfd_grid={vfd_grid:?}");
+    assert_eq!(vfd_grid.cols, 10);
     assert!(
         (3.0..=4.0).contains(&vfd_grid.aspect_ratio()),
         "vfd_grid ratio={}, grid={vfd_grid:?}",
@@ -310,6 +379,7 @@ fn full_slot_metrics_fill_width_even_with_legacy_14_band_input_and_keep_aspect_r
         14,
         &params.matrix_led,
     );
+    assert_eq!(mat.cols, 14);
     assert!((5..=6).contains(&mat.rows), "mat={mat:?}");
     assert!(mat.dot_d >= 3.0, "mat={mat:?}");
     assert!(mat.pitch - mat.dot_d >= 2.2, "mat={mat:?}");

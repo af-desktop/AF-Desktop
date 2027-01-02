@@ -1,6 +1,6 @@
 //! 任务栏表面材质底板（`CoverBackdrop` / `Frosted`）与高可读底部进度条绘制辅助。
 
-use af_contract::settings::{BlurredCoverStyle, SurfaceMode};
+use af_contract::settings::{BlurredCoverStyle, PluginSurfaceOverride, SurfaceMode};
 use af_render::{
     Blend, Color, Effect, EffectSource, Frame, Gradient, Image, Layer, Paint, Rect as DipRect,
     with_alpha,
@@ -138,6 +138,7 @@ pub(super) fn draw_material_stack<'a>(
     cover_size: [u32; 2],
     cover_seed: Option<Color>,
     cover_luminance: Option<f64>,
+    standalone_surface_override: Option<PluginSurfaceOverride>,
 ) -> bool {
     let degraded = skin.high_contrast || !prefs.system_transparency;
     if degraded {
@@ -161,7 +162,12 @@ pub(super) fn draw_material_stack<'a>(
         return true;
     }
 
-    let mode = prefs.appearance.effective_surface_mode();
+    let global_mode = prefs.appearance.effective_surface_mode();
+    let mode = if standalone_widget {
+        standalone_surface_override.map_or(global_mode, |ov| ov.resolve_for_standalone(global_mode))
+    } else {
+        global_mode
+    };
     let wants_backdrop = match mode {
         SurfaceMode::Transparent => false,
         SurfaceMode::Frosted => true,

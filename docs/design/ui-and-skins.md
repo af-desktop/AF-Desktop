@@ -64,7 +64,8 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
 
 ## 5. 频谱质量与参数 Schema 规范
 
-- **物理比例与槽位基准**：以真实 48 DIP 任务栏满高槽位（`112×37` DIP，横/竖双方向）为验收参照；柱状类须铺满 `≥ 95%` 槽宽，禁按旧 14 段配置缩水留白。
+- **柱数范围与定宽动态伸展（`9–48` 柱，默认 `22` 柱）**：全链路（`af-audio`/`af-contract`/`af-runtime`/`af-widgets`/`af-host`/`af-settings`）上限统一为 `48`；7 款离散样式（`Bars`/`Waveform`/`MirroredBars`/`SegmentShadow`/`VfdMeter`/`MatrixLed`/`Dots`）真实按 `requested` 柱数渲染，并通过 `SpectrumView::preferred_width_dip(kind, bands)` 在 `auto_width` 下按恒定单柱物理尺寸平滑伸展槽宽（窄槽或定宽下安全钳制至 `max_fit` 保护歌词与歌名）。
+- **物理比例与槽位基准**：以真实 48 DIP 任务栏满高槽位（横/竖双方向）为验收参照；在对应理想槽宽下柱状类须铺满 `≥ 95%` 槽宽。
 - **动态响应与零空转**：非对称阻尼（快起 `~16–20ms` 抓鼓点 / 快落 `~68–72ms` 干脆回落）+ 重力峰值保持 + 非线性对比整形与高灵敏度软限幅；播放静音保 `2.5 DIP` 底线，暂停归零返回 `false`（0 FPS 停帧）；Shader 波纹相位与振幅严格由音频能量与瞬态通量积分驱动，禁虚高常数底或屏保自转。
 - **独立几何形态，禁纯换皮**：9 款样式各具独立几何形态与物理隐喻（`Bars` / `Area` 真多边形折峰 / `Waveform` / `MirroredBars` / `Dots` / `SiriWave` 单 Pass SDF / `SegmentShadow` / `MatrixLed` / `VfdMeter`），严禁仅改配色或透明度的重复换皮；颜色 100% 派生自 `af-skin` Token（暗/浅/高对比三态达标）。
 - **参数 Schema 与双角色接口**：美学参数统一收口于 `af_widgets::SpectrumStyleParams`（单样式独立子结构 + 安全默认值）；通过 `SpectrumRole::{Widget, Backdrop}` 区分前景小组件与低扰动背景层（`Backdrop` 默认收敛透明度与辉光）。
@@ -74,6 +75,9 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
 - **任务栏岛双物种尺寸宪法（`af-components::IslandSizeSpecies`）**：
   - **物种 A（变长文本流岛：媒体栏）**：保留 `自动宽` 阻尼伸缩与编辑态左右手动调宽把手。
   - **物种 B（固定信息结构岛：独立性能监控岛、独立计时器岛）**：彻底废除 40 DIP 粗挡位与无极空拉宽度，编辑态隐藏左右无极拉宽把手（保留位置拖动、合岛/拆岛与专属右键编辑）；性能监控岛宽度严格由「6 款仪表样式单格宽 ×（轮播 = 1 格 / 并列 = 已勾指标数 + 槽间距）」严丝合缝计算（独立岛或外层有框时取消内部 `Paint::Outline` 外描边、`Split` 改用极淡内部竖分隔线根除「框套框」，`Bar` 样式单格宽与头部标签留足 3 字母不截断）；计时器岛提供 `紧凑挡 (S)`（纯时间数字）与 `标准挡 (M)`（时间数字 + 状态色点 + 微进度条）两档精选形态（`TimerSizeTier`），宽度按挡位严丝合缝锁定。
+- **独立岛表面覆写（`PluginSurfaceOverride`）**：任务栏独立性能监控岛与独立计时器岛支持互斥 3 选 1 表面材质覆写（`FollowGlobal` / `Transparent` / `Frosted`，默认 `FollowGlobal`）；`FollowGlobal` 在全局 `CoverBackdrop` 下自动回退为 `Frosted` 磨砂，同步接入内联编辑浮卡与设置页。
+- **8 区域右键上下文分流与进程清理**：系统托盘右键为唯一全局重运维入口（重载宿主/重启/诊断/退出）；媒体栏按频谱区/歌词区/封面信息空白区分流，计时器岛、性能监控岛、桌面媒体卡、桌面计时卡各自仅展示专属操作 + 通用编辑/设置 + 底部「关闭当前组件」（托盘提供一键恢复），`Choice::Exit`/`Restart` 主动关闭或终止关联 `settings_window` 子进程。
+- **歌词跨字连续羽化与双端观感对齐**：保留英文 `Char`/`Word` 双档原样语义；`Char + SoftFeather` 升级为 `glyph.wgsl` 世界坐标跨字连续柔光带（带宽 `2.0–2.5 * font_size_dip`）；桌面卡与任务栏对齐 `SpringLift`（任务栏结合 `TASKBAR_VERTICAL_BLEED_DIP` 单行上限 `3.2 DIP`/双行 `2.5 DIP`、`word_scale` `1.07`、`TASKBAR_GLYPH_MAX_SCALE` `1.15`）、统一 `glow_allowed` 门控并按字号缩放光晕半径、收窄未唱字透明度至 `0.48–0.50`、任务栏离场行响应 `inactive_blur_dip`，并补齐 `~200ms` 唱完/切行余辉渐隐。
 - **任务栏工具模块**：复用 `af-components` 与 `af-taskbar`，按 40 DIP 挡位（物种 A）或固定结构精确宽（物种 B）支持 Shift+拆岛/合并、重排与安全段避让；**常态展示、悬停零位移**，快捷交互默认置栏外透明悬停层（留鼠标走廊、不抢焦点、编辑态禁用）。单元涵盖封面、曲目、进度、播放控制、歌词、时钟、指标、频谱、音频设备、应用音量、快启及默认独立岛驻留的计时器。
 - **桌面多卡片与自由拖动**：媒体卡与计时器卡共享 `DesktopCardShell` 底座，同屏允许多卡与任务栏并存，各持独立 ID/类型/显隐/显示器身份与 DIP 坐标；默认驻留桌面层（`Win+D` 保持可见、切回普通应用自然退回底层）、不抢焦点、自由拖动与 8 向缩放均支持工作区/兄弟卡对齐、12 DIP 留白与 0px 紧贴吸附（`Alt` 临时禁吸，命中同步点亮 `snapped_edges` 反馈）；非置顶卡片在全屏或被普通不透明窗口（含多窗拼接，保守忽略透明/玻璃窗）100% 遮挡时暂停 GPU 绘制与动画/歌词/计时唤醒（保留 HWND 与 SwapChain），露出任意像素经 WinEvent 瞬时重绘。空白区/暂停区点击穿透，`Esc`/失焦/最小化自动交还焦点。
 - **双形态媒体与计时器**：媒体（媒体栏 ↔ 桌面媒体卡）与计时器（任务栏独立计时器岛 ↔ 桌面计时器卡）均为同源双形态组件；计时器由 `af-runtime` 统一维护状态机、事件广播、到期提醒浮窗及联动扩展契约（详见 [plugins.md](plugins.md)）。
@@ -87,7 +91,7 @@ AFD 界面、原生材质、深浅色同步与皮肤唯一权威规范；绘制�
 
 ## 8. 验收与离屏导出素材规范
 
-- **自动化门禁**：HCT/OKLCH 对比度与 Token、`token_guard`、`backdrop` 样式与消息过滤单测、`preferences` 深浅色唯一真相源与降级单测；离屏截图核对 `--acceptance-export` / `--overlay-export` / `--desktop-card-export` / `--taskbar-export`（含 `Default::default()` 开箱态 1:1 48 DIP 任务栏图，Dark / Light / HighContrast 与 144 DPI 零告警）。
+- **自动化门禁**：HCT/OKLCH 对比度与 Token、`token_guard`、`backdrop` 样式与消息过滤单测、`preferences` 深浅色唯一真相源与降级单测；离屏截图核对 `--acceptance-export <dir> [--section all|oob|taskbar|desktop-card|overlays|spectrum|lyrics|timer] [--verify]`（含频谱 10/28/48 真实柱数与水平亮度波峰结构断言及独立岛表面覆写对比探针）/ `--overlay-export` / `--desktop-card-export` / `--taskbar-export`（含 `Default::default()` 开箱态 1:1 48 DIP 任务栏图，Dark / Light / HighContrast 与 144 DPI 零告警）。
 - **离屏导出默认素材规范**：模拟歌曲封面统一使用仓库品牌图标（深色/高对比用 `assets/icon_dark.png`，浅色用 `assets/icon_light.png`，并保持无封面 `IconId::MusicNote` 占位及 `FromCover` HCT 取色门禁通过）；画布背景在运行期优先只读加载本机 Windows 11 官方壁纸（Dark 读 `%SystemRoot%\Web\Wallpaper\Windows\img19.jpg`，Light 读 `%SystemRoot%\Web\Wallpaper\Windows\img0.jpg`，等比裁切铺满并轻度缩放采样；HighContrast 维持纯黑；**禁止将微软壁纸提交进 Git**），文件缺失或解码失败时自动回退至程序化 Mesh Gradient 抽象壁纸。
 - **实机验收（待维护者签收）**：见 [STATUS.md](../STATUS.md) 待维护者实机验收清单。
 

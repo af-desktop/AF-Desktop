@@ -34,7 +34,7 @@ impl Default for BarsParams {
             min_bar_width_dip: 1.8,
             gap_dip: 1.7,
             min_cols: 9,
-            max_cols: 24,
+            max_cols: 48,
             top_radius_dip: 1.35,
             show_peak_caps: false,
             peak_height_dip: 1.3,
@@ -69,7 +69,7 @@ impl Default for WaveformParams {
             min_bar_width_dip: 1.8,
             gap_dip: 1.7,
             min_cols: 9,
-            max_cols: 24,
+            max_cols: 48,
             corner_radius_dip: 1.3,
             baseline_width_dip: 1.0,
             active_alpha: 240,
@@ -102,7 +102,7 @@ impl Default for MirroredBarsParams {
             min_bar_width_dip: 1.8,
             gap_dip: 1.7,
             min_cols: 9,
-            max_cols: 24,
+            max_cols: 48,
             corner_radius_dip: 1.3,
             edge_taper_floor: 0.36,
             edge_taper_power: 0.82,
@@ -134,8 +134,8 @@ pub struct SegmentShadowParams {
 impl Default for SegmentShadowParams {
     fn default() -> Self {
         Self {
-            min_cols: 12,
-            max_cols: 16,
+            min_cols: 9,
+            max_cols: 48,
             gap_x_dip: 1.8,
             gap_y_dip: 1.6,
             corner_radius_dip: 0.65,
@@ -174,7 +174,7 @@ impl Default for VfdMeterParams {
     fn default() -> Self {
         Self {
             min_cols: 8,
-            max_cols: 10,
+            max_cols: 48,
             gap_x_dip: 2.6,
             gap_y_dip: 1.35,
             corner_radius_dip: 0.45,
@@ -237,7 +237,7 @@ impl Default for DotsParams {
     fn default() -> Self {
         Self {
             min_cols: 9,
-            max_cols: 22,
+            max_cols: 48,
             target_dot_dip: 3.0,
             gap_dip: 1.8,
             tail_width_dip: 1.0,

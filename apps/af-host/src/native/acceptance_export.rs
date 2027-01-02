@@ -99,12 +99,12 @@ use super::{
 };
 use crate::presentation::Rect;
 
-const EXPORT_DPI: u32 = 144;
+pub(super) const EXPORT_DPI: u32 = 144;
 const SCALE: f32 = EXPORT_DPI as f32 / 96.0;
 const STRIP_H_DIP: f32 = 48.0;
-const BAR_H_DIP: f32 = 44.0;
+pub(super) const BAR_H_DIP: f32 = 44.0;
 const BAR_PAD_Y_DIP: f32 = (STRIP_H_DIP - BAR_H_DIP) * 0.5;
-const MARGIN_DIP: f32 = 24.0;
+pub(super) const MARGIN_DIP: f32 = 24.0;
 const CUSTOM_ACCENT_HEX: &str = "#E85D75";
 const SYSTEM_ACCENT_RGBA: [u8; 4] = [0, 120, 212, 255];
 const FROZEN_LYRIC_MS: f64 = 2350.0;
@@ -124,57 +124,82 @@ const SHEET_2_NAME: &str = "02-taskbar-widgets-matrix.png";
 const SHEET_3_NAME: &str = "03-desktop-card-matrix.png";
 const SHEET_4_NAME: &str = "04-overlays-and-edit-ui.png";
 
-struct RenderedBar {
-    image: Image,
+pub(super) struct RenderedBar {
+    pub(super) image: Image,
     layout: ControlFrame,
-    width_dip: f32,
-    pad_dip: f32,
+    pub(super) width_dip: f32,
+    pub(super) pad_dip: f32,
 }
 
 #[derive(Clone, Copy)]
-struct BarRenderParams<'a> {
-    skin: &'a Skin,
-    prefs: &'a Preferences,
-    song: Option<&'a Arc<Song>>,
-    cover: Option<&'a DecodedCover>,
-    composition: &'a Composition,
-    options: FrameOptions,
-    lyrics_doc: Option<&'a LyricsDocument>,
-    playback_ms: f64,
-    spectrum: Option<&'a [f32]>,
-    peaks: Option<&'a [f32]>,
-    metrics: &'a [MetricSample],
-    quick_launch: Option<&'a QuickLaunchRender<'a>>,
-    progress: Option<f32>,
-    cover_hover_zoom_t: f32,
-    inline_blur_t: f32,
-    edit_mode: bool,
-    edit_visual: Option<&'a EditVisualState>,
-    width_dip: f32,
-    height_dip: f32,
+pub(super) struct BarRenderParams<'a> {
+    pub(super) skin: &'a Skin,
+    pub(super) prefs: &'a Preferences,
+    pub(super) song: Option<&'a Arc<Song>>,
+    pub(super) cover: Option<&'a DecodedCover>,
+    pub(super) composition: &'a Composition,
+    pub(super) options: FrameOptions,
+    pub(super) lyrics_doc: Option<&'a LyricsDocument>,
+    pub(super) playback_ms: f64,
+    pub(super) spectrum: Option<&'a [f32]>,
+    pub(super) peaks: Option<&'a [f32]>,
+    pub(super) metrics: &'a [MetricSample],
+    pub(super) quick_launch: Option<&'a QuickLaunchRender<'a>>,
+    pub(super) progress: Option<f32>,
+    pub(super) cover_hover_zoom_t: f32,
+    pub(super) inline_blur_t: f32,
+    pub(super) edit_mode: bool,
+    pub(super) edit_visual: Option<&'a EditVisualState>,
+    pub(super) width_dip: f32,
+    pub(super) height_dip: f32,
 }
 
-struct SheetOutput {
-    image: String,
-    report_name: String,
-    violations: Vec<String>,
+pub(super) struct SheetOutput {
+    pub(super) image: String,
+    pub(super) report_name: String,
+    pub(super) violations: Vec<String>,
 }
 
-pub(in crate::native) fn parse_export_args(args: &[String]) -> Result<(&str, bool), String> {
-    const USAGE: &str = "Usage: --acceptance-export <directory> [--verify]";
-    match args {
-        [dir] if !dir.is_empty() && !dir.starts_with("--") => Ok((dir.as_str(), false)),
-        [dir, flag] if !dir.is_empty() && !dir.starts_with("--") && flag == "--verify" => {
-            Ok((dir.as_str(), true))
+pub(in crate::native) fn parse_export_args(
+    args: &[String],
+) -> Result<(&str, super::acceptance_export_sections::ExportSection, bool), String> {
+    use super::acceptance_export_sections::ExportSection;
+    const USAGE: &str = "Usage: --acceptance-export <directory> [--section all|oob|taskbar|desktop-card|overlays|spectrum|lyrics|timer] [--verify]";
+    let mut dir: Option<&str> = None;
+    let mut section = ExportSection::All;
+    let mut verify = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--verify" {
+            verify = true;
+        } else if arg == "--section" {
+            let next = args.get(i + 1).ok_or_else(|| USAGE.to_owned())?;
+            section = ExportSection::parse(next)
+                .ok_or_else(|| format!("Unknown --section '{next}'. {USAGE}"))?;
+            i += 1;
+        } else if let Some(val) = arg.strip_prefix("--section=") {
+            section = ExportSection::parse(val)
+                .ok_or_else(|| format!("Unknown --section '{val}'. {USAGE}"))?;
+        } else if !arg.is_empty() && !arg.starts_with("--") && dir.is_none() {
+            dir = Some(arg);
+        } else {
+            return Err(USAGE.into());
         }
-        [flag, dir] if !dir.is_empty() && !dir.starts_with("--") && flag == "--verify" => {
-            Ok((dir.as_str(), true))
-        }
-        _ => Err(USAGE.into()),
+        i += 1;
     }
+    let directory = dir.ok_or_else(|| USAGE.to_owned())?;
+    Ok((directory, section, verify))
 }
 
-pub(in crate::native) fn export(directory: &Path, verify: bool) -> Result<(), String> {
+pub(in crate::native) fn export(
+    directory: &Path,
+    section: super::acceptance_export_sections::ExportSection,
+    verify: bool,
+) -> Result<(), String> {
+    use super::acceptance_export_sections::{
+        ExportSection, export_section_lyrics, export_section_spectrum, export_section_timer,
+    };
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let (adapter, device, queue) = offscreen_device()?;
     let mut renderer = Renderer::new(&device, &queue, offscreen::FORMAT)?;
@@ -204,54 +229,138 @@ pub(in crate::native) fn export(directory: &Path, verify: bool) -> Result<(), St
     let lyric_doc = traditional_lyrics_doc();
     let metrics = sample_metrics();
 
-    let s1 = export_sheet_01_oob_and_appearance(
-        directory,
-        &mut bar_draw,
-        &mut renderer,
-        &device,
-        &queue,
-        &mut fonts,
-        &playing_song,
-        dark_cover_rgba.as_ref(),
-        light_cover_rgba.as_ref(),
-        &lyric_doc,
-        &metrics,
-    )?;
-    let s2 = export_sheet_02_taskbar_widgets(
-        directory,
-        &mut bar_draw,
-        &mut renderer,
-        &device,
-        &queue,
-        &mut fonts,
-        &playing_song,
-        &short_song,
-        &long_song,
-        dark_cover_rgba.as_ref(),
-        &lyric_doc,
-        &metrics,
-    )?;
-    let s3 = export_sheet_03_desktop_cards(
-        directory,
-        &mut renderer,
-        &device,
-        &queue,
-        &mut fonts,
-        dark_cover_rgba.as_ref(),
-        dark_cover_image.as_ref(),
-        &lyric_doc,
-    )?;
-    let s4 = export_sheet_04_overlays_and_edit(
-        directory,
-        &mut renderer,
-        &device,
-        &queue,
-        &mut fonts,
-        dark_cover_image.as_ref(),
-        light_cover_image.as_ref(),
-    )?;
+    let sheets: Vec<SheetOutput> = match section {
+        ExportSection::All => vec![
+            export_sheet_01_oob_and_appearance(
+                directory,
+                &mut bar_draw,
+                &mut renderer,
+                &device,
+                &queue,
+                &mut fonts,
+                &playing_song,
+                dark_cover_rgba.as_ref(),
+                light_cover_rgba.as_ref(),
+                &lyric_doc,
+                &metrics,
+            )?,
+            export_sheet_02_taskbar_widgets(
+                directory,
+                &mut bar_draw,
+                &mut renderer,
+                &device,
+                &queue,
+                &mut fonts,
+                &playing_song,
+                &short_song,
+                &long_song,
+                dark_cover_rgba.as_ref(),
+                &lyric_doc,
+                &metrics,
+            )?,
+            export_sheet_03_desktop_cards(
+                directory,
+                &mut renderer,
+                &device,
+                &queue,
+                &mut fonts,
+                dark_cover_rgba.as_ref(),
+                dark_cover_image.as_ref(),
+                &lyric_doc,
+            )?,
+            export_sheet_04_overlays_and_edit(
+                directory,
+                &mut renderer,
+                &device,
+                &queue,
+                &mut fonts,
+                dark_cover_image.as_ref(),
+                light_cover_image.as_ref(),
+            )?,
+        ],
+        ExportSection::Oob => vec![export_sheet_01_oob_and_appearance(
+            directory,
+            &mut bar_draw,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            &playing_song,
+            dark_cover_rgba.as_ref(),
+            light_cover_rgba.as_ref(),
+            &lyric_doc,
+            &metrics,
+        )?],
+        ExportSection::Taskbar => vec![export_sheet_02_taskbar_widgets(
+            directory,
+            &mut bar_draw,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            &playing_song,
+            &short_song,
+            &long_song,
+            dark_cover_rgba.as_ref(),
+            &lyric_doc,
+            &metrics,
+        )?],
+        ExportSection::DesktopCard => vec![export_sheet_03_desktop_cards(
+            directory,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            dark_cover_rgba.as_ref(),
+            dark_cover_image.as_ref(),
+            &lyric_doc,
+        )?],
+        ExportSection::Overlays => vec![export_sheet_04_overlays_and_edit(
+            directory,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            dark_cover_image.as_ref(),
+            light_cover_image.as_ref(),
+        )?],
+        ExportSection::Spectrum => vec![export_section_spectrum(
+            directory,
+            &mut bar_draw,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            &playing_song,
+            dark_cover_rgba.as_ref(),
+            light_cover_rgba.as_ref(),
+            &metrics,
+        )?],
+        ExportSection::Lyrics => vec![export_section_lyrics(
+            directory,
+            &mut bar_draw,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            &playing_song,
+            dark_cover_rgba.as_ref(),
+            dark_cover_image.as_ref(),
+            &lyric_doc,
+            &metrics,
+        )?],
+        ExportSection::Timer => vec![export_section_timer(
+            directory,
+            &mut bar_draw,
+            &mut renderer,
+            &device,
+            &queue,
+            &mut fonts,
+            dark_cover_rgba.as_ref(),
+            &metrics,
+        )?],
+    };
 
-    let sheets = [s1, s2, s3, s4];
     let images: Vec<String> = sheets.iter().map(|s| s.image.clone()).collect();
     let reports: Vec<String> = sheets.iter().map(|s| s.report_name.clone()).collect();
     let mut layout_violations = Vec::new();
@@ -272,6 +381,7 @@ pub(in crate::native) fn export(directory: &Path, verify: bool) -> Result<(), St
             "{}",
             serde_json::json!({
                 "case_id": "acceptance-export",
+                "section": section.as_str(),
                 "verify": true,
                 "ok": ok,
                 "dpi": EXPORT_DPI,
@@ -300,6 +410,7 @@ pub(in crate::native) fn export(directory: &Path, verify: bool) -> Result<(), St
         "{}",
         serde_json::json!({
             "case_id": "acceptance-export",
+            "section": section.as_str(),
             "verify": false,
             "dpi": EXPORT_DPI,
             "adapter": adapter.name,
@@ -4690,7 +4801,7 @@ fn export_sheet_04_overlays_and_edit(
 // Shared Helpers & Frozen Fixtures
 // ============================================================================
 
-fn dip_size_px(w_dip: f32, h_dip: f32) -> [u32; 2] {
+pub(super) fn dip_size_px(w_dip: f32, h_dip: f32) -> [u32; 2] {
     [
         (w_dip * SCALE).round().max(1.0) as u32,
         (h_dip * SCALE).round().max(1.0) as u32,
@@ -5115,7 +5226,7 @@ fn sample_menu_items() -> Vec<MenuItemModel> {
     ]
 }
 
-fn render_bar_image(
+pub(super) fn render_bar_image(
     bar_draw: &mut MediaDraw,
     sheet_renderer: &mut Renderer,
     device: &wgpu::Device,
@@ -5136,7 +5247,7 @@ fn render_bar_image(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_bar_image_with_timer(
+pub(super) fn render_bar_image_with_timer(
     bar_draw: &mut MediaDraw,
     sheet_renderer: &mut Renderer,
     device: &wgpu::Device,
@@ -5465,7 +5576,7 @@ fn draw_report_text<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn save_sheet(
+pub(super) fn save_sheet(
     directory: &Path,
     filename: &str,
     width_dip: f32,

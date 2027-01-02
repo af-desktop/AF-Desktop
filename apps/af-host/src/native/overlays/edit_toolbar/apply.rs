@@ -253,6 +253,7 @@ pub(in crate::native) fn apply_quick_action(
         EditToolbarAction::SetSpectrumStyle(style) => {
             mb.spectrum_style = Some(style);
             debounced = true;
+            sync_islands = true;
         }
         EditToolbarAction::SetSpectrumColorMode(mode) => mb.spectrum_color_mode = Some(mode),
         EditToolbarAction::SetSpectrumSourceMode(src) => mb.spectrum_source = Some(src),
@@ -262,6 +263,7 @@ pub(in crate::native) fn apply_quick_action(
         EditToolbarAction::SetSpectrumBands(v) => {
             mb.spectrum_bands = Some(v);
             debounced = true;
+            sync_islands = true;
         }
         EditToolbarAction::SetSpectrumFps(v) => {
             mb.spectrum_fps = Some(v);
@@ -343,6 +345,9 @@ pub(in crate::native) fn apply_quick_action(
                 hex: hex.to_owned(),
             });
         }
+        EditToolbarAction::SetMetricsSurfaceOverride(ov) => {
+            mt.surface_override = Some(ov);
+        }
         // 计时器（物种 B：挡位切换立即重算严丝合缝岛宽）
         EditToolbarAction::SetTimerSizeTier(tier) => {
             tm.size_tier = Some(tier);
@@ -390,6 +395,9 @@ pub(in crate::native) fn apply_quick_action(
             tm.accent_override = Some(PluginAccentOverride::Custom {
                 hex: hex.to_owned(),
             });
+        }
+        EditToolbarAction::SetTimerSurfaceOverride(ov) => {
+            tm.surface_override = Some(ov);
         }
         // 宿主外壳负责的动作
         EditToolbarAction::SetPlacement(_)

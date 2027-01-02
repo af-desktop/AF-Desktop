@@ -652,7 +652,7 @@ fn malformed_svg_and_missing_resources_degrade_without_breaking_subsequent_draws
             pen_dip: [0., 0.],
             axes: [1., 0., 0., 1.],
             color: [255, 255, 255, 255],
-            sweep: [1.0, 0.0],
+            sweep: [1.0, 0.0, 0.0, 0.0],
         },
         GlyphSprite {
             glyph,
@@ -663,7 +663,7 @@ fn malformed_svg_and_missing_resources_degrade_without_breaking_subsequent_draws
             pen_dip: [0., 0.],
             axes: [1., 0., 0., 1.],
             color: [255, 255, 255, 255],
-            sweep: [1.0, 0.0],
+            sweep: [1.0, 0.0, 0.0, 0.0],
         },
         GlyphSprite {
             glyph,
@@ -674,7 +674,7 @@ fn malformed_svg_and_missing_resources_degrade_without_breaking_subsequent_draws
             pen_dip: [0., 0.],
             axes: [1., 0., 0., 1.],
             color: [255, 255, 255, 255],
-            sweep: [1.0, 0.0],
+            sweep: [1.0, 0.0, 0.0, 0.0],
         },
         GlyphSprite {
             glyph,
@@ -685,7 +685,7 @@ fn malformed_svg_and_missing_resources_degrade_without_breaking_subsequent_draws
             pen_dip: [0., 0.],
             axes: [1., 0., 0., 1.],
             color: [255, 255, 255, 0],
-            sweep: [1.0, 0.0],
+            sweep: [1.0, 0.0, 0.0, 0.0],
         },
     ];
     let glyph_target = offscreen::try_target(&device, [64, 48]).expect("glyph_target");
@@ -712,7 +712,7 @@ fn malformed_svg_and_missing_resources_degrade_without_breaking_subsequent_draws
         pen_dip: [0., 0.],
         axes: [1., 0., 0., 1.],
         color: [255, 255, 255, 255],
-        sweep: [1.0, 0.0],
+        sweep: [1.0, 0.0, 0.0, 0.0],
     }];
     let mut valid_frame = Frame::new(96, Duration::ZERO);
     valid_frame.glyph_sprites(&valid_sprites);

@@ -82,8 +82,10 @@ pub struct GlyphSprite {
     pub axes: [f32; 4],
     /// 直通 sRGB 颜色（渲染器内部转预乘 alpha）。
     pub color: Color,
-    /// 水平扫字推进与羽化参数 `[progress, feather]`（默认 `[1.0, 0.0]` 为完整清晰字形）。
-    pub sweep: [f32; 2],
+    /// 水平扫字参数 `[progress, feather, world_edge_right_dip, world_band_width_dip]`。
+    /// 当 `sweep[3] > 0.001` 时启用跨字符连续世界坐标羽化光带（`edge_r_dip` 为羽化带右沿，`band_dip` 为宽度）；
+    /// 否则走单字形局部 `[progress, feather]`（默认 `[1.0, 0.0, 0.0, 0.0]` 为完整清晰字形）。
+    pub sweep: [f32; 4],
 }
 
 /// 对单行文本做一次塑形（不换行）。
@@ -1093,7 +1095,7 @@ impl GlyphPipeline {
                     f32::from(sprite.color[2]) / 255.0,
                     f32::from(sprite.color[3]) / 255.0,
                 ];
-                let sweep = sanitize_sweep(sprite.sweep);
+                let sweep = sanitize_sweep(sprite.sweep, scale);
 
                 if sprite.blur_sigma_dip.is_finite() && sprite.blur_sigma_dip > MIN_BLUR_SIGMA_DIP {
                     let sigma_px = (sprite.blur_sigma_dip * scale / unit.max(0.01))
@@ -1486,7 +1488,20 @@ fn make_blur_bind(
     })
 }
 
-fn sanitize_sweep(sweep: [f32; 2]) -> [f32; 4] {
+fn sanitize_sweep(sweep: [f32; 4], scale: f32) -> [f32; 4] {
+    if sweep[3].is_finite() && sweep[3] > 0.001 && sweep[2].is_finite() {
+        let safe_scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        return [
+            1.0,
+            0.0,
+            sweep[2] * safe_scale,
+            (sweep[3] * safe_scale).max(1.0),
+        ];
+    }
     let progress = if sweep[0].is_finite() {
         sweep[0].clamp(0.0, 1.0)
     } else {
@@ -1623,12 +1638,29 @@ mod tests {
 
     #[test]
     fn sanitize_sweep_clamps_and_handles_non_finite_values() {
-        assert_eq!(sanitize_sweep([1.0, 0.0]), [1.0, 0.0, 0.0, 0.0]);
-        assert_eq!(sanitize_sweep([0.45, 0.36]), [0.45, 0.36, 0.0, 0.0]);
-        assert_eq!(sanitize_sweep([-0.5, 2.5]), [0.0, 1.0, 0.0, 0.0]);
         assert_eq!(
-            sanitize_sweep([f32::NAN, f32::INFINITY]),
+            sanitize_sweep([1.0, 0.0, 0.0, 0.0], 1.5),
             [1.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            sanitize_sweep([0.45, 0.36, 0.0, 0.0], 1.5),
+            [0.45, 0.36, 0.0, 0.0]
+        );
+        assert_eq!(
+            sanitize_sweep([-0.5, 2.5, 0.0, 0.0], 1.0),
+            [0.0, 1.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            sanitize_sweep([f32::NAN, f32::INFINITY, 0.0, 0.0], 1.0),
+            [1.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            sanitize_sweep([0.5, 0.45, 100.0, 40.0], 1.5),
+            [1.0, 0.0, 150.0, 60.0]
+        );
+        assert_eq!(
+            sanitize_sweep([0.5, 0.45, f32::NAN, 40.0], 1.5),
+            [0.5, 0.45, 0.0, 0.0]
         );
     }
 

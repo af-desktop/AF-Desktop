@@ -1892,7 +1892,7 @@ pub(super) fn desktop_loop(
                                         (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
                                     }
                                     TaskbarEditScope::MediaBar => {
-                                        (menu::Panel::Context, menu::EditTarget::Taskbar)
+                                        (menu::Panel::MediaGeneral, menu::EditTarget::Taskbar)
                                     }
                                 }
                             };
@@ -2309,7 +2309,7 @@ pub(super) fn desktop_loop(
                     {
                         tray.request_anchored_for_target(
                             media_client,
-                            menu::Panel::Context,
+                            menu::Panel::DesktopMediaCard,
                             pt,
                             None,
                             None,
@@ -2366,7 +2366,15 @@ pub(super) fn desktop_loop(
                     if let Some(pt) = timer_tick.context_menu
                         && let Some(tray) = tray.as_mut()
                     {
-                        tray.request(media_client, menu::Panel::Timer, pt, None);
+                        tray.request_anchored_for_target(
+                            media_client,
+                            menu::Panel::DesktopTimerCard,
+                            pt,
+                            None,
+                            None,
+                            menu::EditTarget::DesktopCard("timer_card".into()),
+                            false,
+                        );
                     }
                     let timer_card_tip = timer_tick.hovered_control_tip;
 
@@ -3343,6 +3351,14 @@ pub(super) fn desktop_loop(
                                 last_hovered_hover_action = None;
                                 last_wheel_tooltip_anchor = None;
                                 force_taskbar_scan = true;
+                            } else if matches!(choice, menu::Choice::OpenAudioControl) {
+                                wave3.dismiss_interactive();
+                                let mut pt = POINT::default();
+                                // SAFETY: 仅读取当前光标屏幕坐标用于弹出音频控制聚合面板。
+                                unsafe {
+                                    let _ = GetCursorPos(&mut pt);
+                                }
+                                tray.request(media_client, menu::Panel::Audio(None), pt, None);
                             } else if matches!(choice, menu::Choice::ToggleCardEdit(_)) {
                                 if let menu::Choice::ToggleCardEdit(card_id) = choice {
                                     edit_sessions.toggle_card(&card_id);

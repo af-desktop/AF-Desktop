@@ -414,7 +414,7 @@ async fn spectrum_inspect_accepts_32_bands_and_rejects_33_bands() {
     let accepted = prepare_command(
         Command::SpectrumInspect {
             target: SpectrumTarget::FollowMedia,
-            band_count: 32,
+            band_count: 48,
         },
         &instance_id,
         &mut services,
@@ -423,25 +423,25 @@ async fn spectrum_inspect_accepts_32_bands_and_rejects_33_bands() {
         accepted,
         PreparedJob::FollowSpectrum {
             target: SpectrumTarget::FollowMedia,
-            band_count: 32,
+            band_count: 48,
         }
     ));
 
     let rejected = prepare_command(
         Command::SpectrumInspect {
             target: SpectrumTarget::FollowMedia,
-            band_count: 33,
+            band_count: 49,
         },
         &instance_id,
         &mut services,
     );
     match rejected {
         PreparedJob::Ready(result) => {
-            let err = result.expect_err("band_count=33 should be rejected");
+            let err = result.expect_err("band_count=49 should be rejected");
             assert!(matches!(err, Failure::Contract(_)));
             assert_eq!(err.code(), ErrorCode::InvalidRequest);
             assert_eq!(err.code().as_str(), "AF-IPC-002");
         }
-        _ => panic!("expected immediate Contract rejection for band_count=33"),
+        _ => panic!("expected immediate Contract rejection for band_count=49"),
     }
 }

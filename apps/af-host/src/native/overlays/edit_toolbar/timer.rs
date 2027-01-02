@@ -1,6 +1,6 @@
 //! 计时器插件专属内联编辑浮卡（468 DIP 整齐表单 + S/M 岛形态挡位 + 独立配色覆写 + 贴边锁位动作坞）。
 
-use af_contract::settings::TimerSizeTier;
+use af_contract::settings::{PluginSurfaceOverride, TimerSizeTier};
 use af_render::{FontSystem, Rect as DipRect};
 use af_skin::{FontWeight, Skin, TextSize};
 use af_widgets::ui::{
@@ -16,6 +16,12 @@ use super::{
 const TIMER_SIZE_TIER_OPTIONS: [(TimerSizeTier, &str); 2] = [
     (TimerSizeTier::Compact, "紧凑挡 (S)"),
     (TimerSizeTier::Standard, "标准挡 (M)"),
+];
+
+const SURFACE_OVERRIDE_OPTIONS: [(PluginSurfaceOverride, &str); 3] = [
+    (PluginSurfaceOverride::FollowGlobal, "跟随全局"),
+    (PluginSurfaceOverride::Transparent, "透明"),
+    (PluginSurfaceOverride::Frosted, "磨砂"),
 ];
 
 pub(super) fn build_scene(
@@ -118,6 +124,18 @@ pub(super) fn build_scene(
         h_divider(skin),
     ];
 
+    rows.push(form_row(
+        "表面材质",
+        seg_full(
+            &SURFACE_OVERRIDE_OPTIONS,
+            st.timer_surface_override,
+            EditToolbarHit::TimerSurfaceOverride,
+            hov,
+            prs,
+            skin,
+        ),
+        skin,
+    ));
     append_plugin_accent_rows(
         &mut rows,
         "独立配色",

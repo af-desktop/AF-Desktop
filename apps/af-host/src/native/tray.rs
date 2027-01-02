@@ -87,7 +87,7 @@ unsafe extern "system" fn wndproc(
                 if message == CALLBACK && ((lparam.0 as u32) >> 16) == ICON_ID {
                     let notification = lparam.0 as u32 & 0xffff;
                     let panel = if notification == WM_CONTEXTMENU {
-                        Some(Panel::Context)
+                        Some(Panel::TrayContext)
                     } else if matches!(notification, NIN_SELECT | KEY_SELECT) {
                         Some(Panel::Tray)
                     } else {
@@ -326,8 +326,10 @@ impl Tray {
         if matches!(
             choice,
             Choice::Reload
+                | Choice::OpenAudioControl
                 | Choice::ToggleTaskbarEdit
                 | Choice::ToggleTaskbarTimerEdit
+                | Choice::ToggleTaskbarMetricsEdit
                 | Choice::ToggleCardEdit(_)
         ) {
             return false;

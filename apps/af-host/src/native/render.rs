@@ -5,7 +5,7 @@ pub(super) mod visual;
 
 pub(super) use media::{
     BlockVisualOffsets, Draw as MediaDraw, EditEdge, EditVisualState, MediaRenderState,
-    QuickLaunchRender, map_metrics_layout, map_metrics_style, map_text_align,
+    QuickLaunchRender, map_metrics_layout, map_metrics_style, map_spectrum_style, map_text_align,
 };
 pub(super) use surface_backdrop::cover_backdrop_scrim_and_luminance;
 

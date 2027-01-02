@@ -139,6 +139,8 @@ labels! {
     ACCENT_CUSTOM => "自定义", "自訂", "Custom", "Tùy chỉnh";
     PLUGIN_ACCENT_OVERRIDE => "独立强调色", "獨立強調色", "Plugin Accent Color", "Màu nhấn riêng";
     PLUGIN_ACCENT_OVERRIDE_HINT => "默认跟随全局强调色；选择封面取色在无媒体或无封面时自动回退至系统强调色。", "預設跟隨全域強調色；選擇封面取色在無媒體或無封面時自動退回系統強調色。", "Follows global accent by default; Cover falls back to system accent when no media or artwork is available.", "Mặc định theo màu nhấn toàn cục; Ảnh bìa tự lùi về màu hệ thống khi không có phương tiện hoặc ảnh bìa.";
+    PLUGIN_SURFACE_OVERRIDE => "任务栏表面材质", "工作列表面材質", "Taskbar Surface Material", "Chất liệu bề mặt thanh tác vụ";
+    PLUGIN_SURFACE_OVERRIDE_HINT => "跟随全局时，若全局为「封面底纹」则独立岛自动回退为「磨砂」。", "跟隨全域時，若全域為「封面底紋」則獨立島自動回退為「磨砂」。", "Follows global surface; Cover Backdrop falls back to Frosted for standalone islands.", "Khi theo toàn cục, nền ảnh bìa tự lùi về kính mờ cho đảo độc lập.";
     PLUGIN_ACCENT_FOLLOW_GLOBAL => "跟随全局", "跟隨全域", "Follow Global", "Theo toàn cục";
     PLUGIN_ACCENT_CUSTOM_SWATCH => "自定义预设色", "自訂預設色", "Custom Preset Color", "Màu tùy chỉnh có sẵn";
     ACCENT_HEX_INVALID => "请输入 #RRGGBB 或 #RRGGBBAA", "請輸入 #RRGGBB 或 #RRGGBBAA", "Use #RRGGBB or #RRGGBBAA", "Dùng #RRGGBB hoặc #RRGGBBAA";

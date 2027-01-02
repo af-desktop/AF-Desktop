@@ -46,6 +46,7 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
     let owner_size_tier = ctx.owner.clone();
     let owner_card = ctx.owner.clone();
     let owner_accent = ctx.owner.clone();
+    let owner_surface = ctx.owner.clone();
     let owner_card_accent = ctx.owner.clone();
     let owner_auto = ctx.owner.clone();
     let owner_notify = ctx.owner.clone();
@@ -131,6 +132,18 @@ pub(crate) fn render(ctx: &PageCtx<'_>, cx: &App) -> AnyElement {
             cx,
         ),
     ];
+    primary_rows.push(ui::plugin_surface_override_row(
+        "timer-surface-override",
+        timer.surface_override,
+        controls_disabled,
+        ctx.locale,
+        move |next, _, cx| {
+            let _ = owner_surface.update(cx, |view, cx| {
+                view.edit(cx, |draft| draft.timer.surface_override = next);
+            });
+        },
+        cx,
+    ));
     primary_rows.extend(ui::plugin_accent_override_rows_with_title(
         "timer-accent-override",
         text::TIMER_TASKBAR_ACCENT_OVERRIDE,

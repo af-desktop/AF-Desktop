@@ -2492,6 +2492,8 @@ pub(super) fn resolve_taskbar_context_target(
     match zone {
         controls::HitZone::Timer => (menu::Panel::Timer, menu::EditTarget::TaskbarTimer),
         controls::HitZone::Metrics => (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics),
+        controls::HitZone::Spectrum => (menu::Panel::MediaSpectrum, menu::EditTarget::Taskbar),
+        controls::HitZone::Lyrics => (menu::Panel::MediaLyrics, menu::EditTarget::Taskbar),
         _ => match island_id {
             Some("timer" | "detached-timer") => {
                 (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
@@ -2499,7 +2501,7 @@ pub(super) fn resolve_taskbar_context_target(
             Some("metrics" | "detached-metrics") => {
                 (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
             }
-            _ => (menu::Panel::Context, menu::EditTarget::Taskbar),
+            _ => (menu::Panel::MediaGeneral, menu::EditTarget::Taskbar),
         },
     }
 }
@@ -4316,7 +4318,7 @@ mod tests {
 
     #[test]
     fn right_click_routes_merged_and_detached_islands_to_plugin_specific_menus() {
-        // 即使手动合并入 "main" 岛，命中区域仍优先直达对应插件菜单与编辑目标。
+        // 即使手动合并入 "main" 岛，命中区域仍优先直达对应区域/插件菜单与编辑目标。
         assert_eq!(
             resolve_taskbar_context_target(Some("main"), controls::HitZone::Metrics),
             (menu::Panel::Metrics, menu::EditTarget::TaskbarMetrics)
@@ -4326,8 +4328,20 @@ mod tests {
             (menu::Panel::Timer, menu::EditTarget::TaskbarTimer)
         );
         assert_eq!(
+            resolve_taskbar_context_target(Some("main"), controls::HitZone::Spectrum),
+            (menu::Panel::MediaSpectrum, menu::EditTarget::Taskbar)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("main"), controls::HitZone::Lyrics),
+            (menu::Panel::MediaLyrics, menu::EditTarget::Taskbar)
+        );
+        assert_eq!(
             resolve_taskbar_context_target(Some("main"), controls::HitZone::Text),
-            (menu::Panel::Context, menu::EditTarget::Taskbar)
+            (menu::Panel::MediaGeneral, menu::EditTarget::Taskbar)
+        );
+        assert_eq!(
+            resolve_taskbar_context_target(Some("main"), controls::HitZone::Cover),
+            (menu::Panel::MediaGeneral, menu::EditTarget::Taskbar)
         );
         // 独立岛上命中空白区时按岛 ID 路由。
         assert_eq!(

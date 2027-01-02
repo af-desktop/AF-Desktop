@@ -1,4 +1,6 @@
 mod acceptance_export;
+mod acceptance_export_sections;
+mod acceptance_export_timer;
 mod acceptance_gate;
 mod backdrop;
 mod bg_sampler;
@@ -21,6 +23,7 @@ mod media;
 #[cfg(test)]
 mod memory_stability_tests;
 mod menu;
+mod menu_builders;
 mod overlays;
 mod power;
 mod preferences;
@@ -88,7 +91,7 @@ fn run_initialized(args: &[String], options: HostLaunchOptions) -> Result<HostEx
         let host = af_contract::identity::PROCESS_HOST;
         let _ = writeln!(
             std::io::stdout(),
-            "{host} [--seconds <1..3600>] [--edit] [--demo-motion] [--live-diagnostics] [--live-input] [--live-media]\n{host} --safe-mode\n{host} (--visual-demo | --visual-taskbar | --visual-game | --desktop-card-demo | --design-lab) [--seconds <1..3600>]\n{host} --acceptance-export <directory> [--verify]\n{host} --desktop-card-export <directory>\n{host} --design-lab-export <directory>\n{host} --taskbar-export <directory>\n{host} --overlay-export <directory>\n{host} --visual-export <directory> [--variant a|b|c|r]\n{host} --visual-example <name> [--seconds <1..3600> | --export <directory>] [--shader <file>]\n{host} --visual-profile <idle|drag|spectrum>\n--live-media connects to the AF runtime and shows the selected player. Ctrl+Shift+F12: quit. Edit mode is entered from the taskbar/tray context menu (Esc cancels/exits).\nShift-drag a component in edit mode: detach."
+            "{host} [--seconds <1..3600>] [--edit] [--demo-motion] [--live-diagnostics] [--live-input] [--live-media]\n{host} --safe-mode\n{host} (--visual-demo | --visual-taskbar | --visual-game | --desktop-card-demo | --design-lab) [--seconds <1..3600>]\n{host} --acceptance-export <directory> [--section all|oob|taskbar|desktop-card|overlays|spectrum|lyrics|timer] [--verify]\n{host} --desktop-card-export <directory>\n{host} --design-lab-export <directory>\n{host} --taskbar-export <directory>\n{host} --overlay-export <directory>\n{host} --visual-export <directory> [--variant a|b|c|r]\n{host} --visual-example <name> [--seconds <1..3600> | --export <directory>] [--shader <file>]\n{host} --visual-profile <idle|drag|spectrum>\n--live-media connects to the AF runtime and shows the selected player. Ctrl+Shift+F12: quit. Edit mode is entered from the taskbar/tray context menu (Esc cancels/exits).\nShift-drag a component in edit mode: detach."
         );
         return Ok(HostExit::Normal);
     }
@@ -117,8 +120,8 @@ fn run_initialized(args: &[String], options: HostLaunchOptions) -> Result<HostEx
     if let Some((flag, export_args)) = args.split_first()
         && flag == "--acceptance-export"
     {
-        let (directory, verify) = acceptance_export::parse_export_args(export_args)?;
-        return acceptance_export::export(std::path::Path::new(directory), verify)
+        let (directory, section, verify) = acceptance_export::parse_export_args(export_args)?;
+        return acceptance_export::export(std::path::Path::new(directory), section, verify)
             .map(|()| HostExit::Normal);
     }
     if let Some((flag, export_args)) = args.split_first()

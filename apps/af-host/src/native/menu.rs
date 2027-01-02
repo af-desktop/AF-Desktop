@@ -35,22 +35,44 @@ use af_contract::{
     input::ClickAction,
     media::{MediaSnapshot, MediaTarget},
     settings::{
-        Language, Mutation, PreferenceChanges, QuickLaunchSettings, SpectrumStyle,
-        quick_launch_name,
+        BackdropPreference, Language, LyricWordEffect, Mode, Mutation, PreferenceChanges,
+        QuickLaunchSettings, Settings, SpectrumColorMode, SpectrumStyle, quick_launch_name,
     },
 };
 use af_skin::IconId;
 use windows::Win32::Foundation::POINT;
 
+use super::menu_builders::{
+    MenuContextData, build_desktop_media_card_entries, build_desktop_timer_card_entries,
+    build_media_general_entries, build_media_lyrics_entries, build_media_spectrum_entries,
+    build_metrics_island_entries, build_timer_island_entries, build_tray_context_entries,
+    copy_text_to_clipboard,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ComponentToggle {
+    MediaBar,
+    TimerIsland,
+    MetricsIsland,
+    DesktopMediaCard,
+    DesktopTimerCard,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Panel {
     Context,
+    TrayContext,
     Tray,
+    MediaSpectrum,
+    MediaLyrics,
+    MediaGeneral,
     Audio(Option<Direction>),
     Applications,
     QuickLaunch,
     Timer,
     Metrics,
+    DesktopMediaCard,
+    DesktopTimerCard,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -127,7 +149,21 @@ impl Entry {
 
 pub(super) enum Choice {
     Run(Command),
+    OpenAudioControl,
+    ToggleComponent(ComponentToggle),
+    CloseComponent(ComponentToggle),
     SetSpectrumStyle(SpectrumStyle),
+    SetSpectrumColorMode(SpectrumColorMode),
+    SetLyricWordEffect(LyricWordEffect),
+    ToggleLyricsTranslation,
+    ToggleLyricsRomanization,
+    ToggleLyricsSimplified,
+    HideMediaUnit(af_components::Unit),
+    CopyTrackTitle(String),
+    ToggleDesktopCardPinned(String),
+    ToggleDesktopCardLyrics(String),
+    SetDesktopCardBackdrop(String, Option<BackdropPreference>),
+    ResetDesktopCardSize(String),
     TimerAction(af_contract::timer::Action),
     ToggleTimerDesktopCard,
     OpenTimerSettings,
@@ -194,24 +230,16 @@ pub(super) async fn work(
                 }
             }
             Job::Open(mut request) => {
-                let (language, tray_click, quick, spectrum_style) =
-                    match query_async(Command::SettingsGet).await {
-                        Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) => (
-                            snapshot.current.application.language,
-                            snapshot.current.interaction.bindings.tray_click,
-                            snapshot.current.components.quick_launch,
-                            snapshot.current.components.media_bar.spectrum_style,
-                        ),
-                        _ => (
-                            Language::System,
-                            ClickAction::AudioControl,
-                            QuickLaunchSettings::default(),
-                            SpectrumStyle::default(),
-                        ),
-                    };
+                let settings = match query_async(Command::SettingsGet).await {
+                    Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) => snapshot.current,
+                    _ => Settings::default(),
+                };
+                let language = settings.application.language;
+                let tray_click = settings.interaction.bindings.tray_click;
+                let quick = settings.components.quick_launch.clone();
                 if matches!(request.panel, Panel::Tray) {
                     request.panel = match tray_click {
-                        ClickAction::ContextMenu => Panel::Context,
+                        ClickAction::ContextMenu => Panel::TrayContext,
                         // 完整媒体面板暂时下线：旧配置安全回落至托盘「音频控制」聚合弹窗。
                         ClickAction::AudioControl | ClickAction::OpenFullPanel => {
                             Panel::Audio(None)
@@ -262,15 +290,27 @@ pub(super) async fn work(
                             Box::new(snapshot),
                         ));
                     }
-                    Panel::Context => {
-                        let entries = context(
-                            &labels,
-                            &quick,
-                            spectrum_style,
-                            request.edit_target.clone(),
-                            request.edit_mode,
-                        )
-                        .await;
+                    Panel::TrayContext => {
+                        let data = fetch_menu_context_data(settings, false).await;
+                        let entries =
+                            build_tray_context_entries(&labels, data, &quick, request.edit_mode);
+                        let _ = output.try_send(Result::Show(request, entries));
+                    }
+                    Panel::MediaSpectrum => {
+                        let data = fetch_menu_context_data(settings, false).await;
+                        let entries =
+                            build_media_spectrum_entries(&labels, data, request.edit_mode);
+                        let _ = output.try_send(Result::Show(request, entries));
+                    }
+                    Panel::MediaLyrics => {
+                        let data = fetch_menu_context_data(settings, false).await;
+                        let entries = build_media_lyrics_entries(&labels, data, request.edit_mode);
+                        let _ = output.try_send(Result::Show(request, entries));
+                    }
+                    Panel::MediaGeneral | Panel::Context => {
+                        let data = fetch_menu_context_data(settings, false).await;
+                        let entries =
+                            build_media_general_entries(&labels, data, &quick, request.edit_mode);
                         let _ = output.try_send(Result::Show(request, entries));
                     }
                     Panel::QuickLaunch => {
@@ -285,19 +325,44 @@ pub(super) async fn work(
                         let _ = output.try_send(Result::Show(request, entries));
                     }
                     Panel::Timer => {
-                        let entries = timer_items(
-                            request.edit_target == EditTarget::TaskbarTimer,
+                        let data = fetch_menu_context_data(settings, true).await;
+                        let entries = build_timer_island_entries(
+                            &data.settings.timer,
+                            &data.timer_snapshot,
                             request.edit_mode,
-                        )
-                        .await;
+                        );
                         let _ = output.try_send(Result::Show(request, entries));
                     }
                     Panel::Metrics => {
-                        let entries = metrics_items(
-                            request.edit_target == EditTarget::TaskbarMetrics,
+                        let entries =
+                            build_metrics_island_entries(&settings.metrics, request.edit_mode);
+                        let _ = output.try_send(Result::Show(request, entries));
+                    }
+                    Panel::DesktopMediaCard => {
+                        let card_id = match &request.edit_target {
+                            EditTarget::DesktopCard(id) => id.clone(),
+                            _ => "media_card".to_owned(),
+                        };
+                        let data = fetch_menu_context_data(settings, false).await;
+                        let entries = build_desktop_media_card_entries(
+                            &labels,
+                            data,
+                            &card_id,
                             request.edit_mode,
-                        )
-                        .await;
+                        );
+                        let _ = output.try_send(Result::Show(request, entries));
+                    }
+                    Panel::DesktopTimerCard => {
+                        let card_id = match &request.edit_target {
+                            EditTarget::DesktopCard(id) => id.clone(),
+                            _ => "timer_card".to_owned(),
+                        };
+                        let data = fetch_menu_context_data(settings, true).await;
+                        let entries = build_desktop_timer_card_entries(
+                            &data.settings,
+                            &data.timer_snapshot,
+                            &card_id,
+                        );
                         let _ = output.try_send(Result::Show(request, entries));
                     }
                     Panel::Tray => unreachable!(),
@@ -360,40 +425,63 @@ pub(super) async fn work(
                 Err(_) => af_diagnostics::warning("AF-IPC-004", "menu_unavailable"),
             },
             Job::Execute(Choice::SetSpectrumStyle(style)) => {
-                match query_async(Command::SettingsGet).await {
-                    Ok(Ok(Reply::SettingsSnapshot {
-                        instance_id,
-                        snapshot,
-                    })) => {
-                        let mut media_bar = snapshot.current.components.media_bar;
-                        if media_bar.spectrum_style != style {
-                            media_bar.spectrum_style = style;
-                            let command = Command::SettingsApply {
-                                instance_id,
-                                revision: snapshot.revision,
-                                mutation: Mutation::SetPreferences {
-                                    changes: Box::new(PreferenceChanges {
-                                        media_bar: Some(media_bar),
-                                        ..Default::default()
-                                    }),
-                                },
-                            };
-                            match query_async(command).await {
-                                Ok(Ok(_)) => {}
-                                Ok(Err(failure)) => af_diagnostics::warning(
-                                    failure.code().as_str(),
-                                    "menu_rejected",
-                                ),
-                                Err(_) => af_diagnostics::warning("AF-IPC-004", "menu_unavailable"),
-                            }
-                        }
+                update_media_bar_from_menu(move |mb| mb.spectrum_style = style).await;
+            }
+            Job::Execute(Choice::SetSpectrumColorMode(mode)) => {
+                update_media_bar_from_menu(move |mb| mb.spectrum_color_mode = mode).await;
+            }
+            Job::Execute(Choice::SetLyricWordEffect(preset)) => {
+                update_media_bar_from_menu(move |mb| mb.apply_lyric_effect_preset(preset)).await;
+            }
+            Job::Execute(Choice::ToggleLyricsTranslation) => {
+                update_media_bar_from_menu(|mb| mb.lyrics_translation = !mb.lyrics_translation)
+                    .await;
+            }
+            Job::Execute(Choice::ToggleLyricsRomanization) => {
+                update_media_bar_from_menu(|mb| mb.lyrics_romanization = !mb.lyrics_romanization)
+                    .await;
+            }
+            Job::Execute(Choice::ToggleLyricsSimplified) => {
+                update_media_bar_from_menu(|mb| mb.lyrics_simplified = !mb.lyrics_simplified).await;
+            }
+            Job::Execute(Choice::HideMediaUnit(unit)) => {
+                hide_media_unit_from_menu(unit).await;
+            }
+            Job::Execute(Choice::CopyTrackTitle(title)) => {
+                drop(tokio::task::spawn_blocking(move || {
+                    if !copy_text_to_clipboard(&title) {
+                        af_diagnostics::warning("AF-HOST-014", "clipboard_copy_failed");
                     }
-                    Ok(Ok(_)) => {}
-                    Ok(Err(failure)) => {
-                        af_diagnostics::warning(failure.code().as_str(), "menu_rejected")
+                }));
+            }
+            Job::Execute(Choice::ToggleComponent(target)) => {
+                set_component_enabled_from_menu(target, None).await;
+            }
+            Job::Execute(Choice::CloseComponent(target)) => {
+                set_component_enabled_from_menu(target, Some(false)).await;
+            }
+            Job::Execute(Choice::ToggleDesktopCardPinned(card_id)) => {
+                update_desktop_card_from_menu(card_id, |c| c.pinned = !c.pinned).await;
+            }
+            Job::Execute(Choice::ToggleDesktopCardLyrics(card_id)) => {
+                update_desktop_card_from_menu(card_id, |c| c.show_lyrics = !c.show_lyrics).await;
+            }
+            Job::Execute(Choice::SetDesktopCardBackdrop(card_id, backdrop)) => {
+                update_desktop_card_from_menu(card_id, |c| c.backdrop_override = backdrop).await;
+            }
+            Job::Execute(Choice::ResetDesktopCardSize(card_id)) => {
+                let is_timer = card_id == "timer_card";
+                update_desktop_card_from_menu(card_id, move |c| {
+                    if is_timer {
+                        c.width_dip = 268.0;
+                        c.height_dip = 196.0;
+                    } else {
+                        let def = af_contract::settings::DesktopCardPlacement::default();
+                        c.width_dip = def.width_dip;
+                        c.height_dip = def.height_dip;
                     }
-                    Err(_) => af_diagnostics::warning("AF-IPC-004", "menu_unavailable"),
-                }
+                })
+                .await;
             }
             Job::Execute(Choice::TimerAction(action)) => {
                 send_timer_action_from_menu(action).await;
@@ -462,6 +550,8 @@ pub(super) async fn work(
                 }));
             }
             Job::Execute(Choice::Exit) => {
+                let child = settings_window.take();
+                let _ = tokio::task::spawn_blocking(move || terminate_settings_window(child)).await;
                 let _ = query_async(Command::Stop).await;
                 let exit_tx = output.clone();
                 let _ = tokio::task::spawn_blocking(move || {
@@ -471,6 +561,8 @@ pub(super) async fn work(
                 break;
             }
             Job::Execute(Choice::Restart) => {
+                let child = settings_window.take();
+                let _ = tokio::task::spawn_blocking(move || terminate_settings_window(child)).await;
                 let restart_tx = output.clone();
                 let _ = tokio::task::spawn_blocking(move || {
                     let _ = restart_tx.send(Result::Restart);
@@ -479,6 +571,7 @@ pub(super) async fn work(
                 break;
             }
             Job::Execute(Choice::Reload)
+            | Job::Execute(Choice::OpenAudioControl)
             | Job::Execute(Choice::ToggleTaskbarEdit)
             | Job::Execute(Choice::ToggleTaskbarTimerEdit)
             | Job::Execute(Choice::ToggleTaskbarMetricsEdit)
@@ -550,209 +643,301 @@ async fn update_metrics_from_menu(
     }
 }
 
-async fn metrics_items(is_taskbar_metrics: bool, edit_mode: bool) -> Vec<Entry> {
-    let metrics_cfg = match query_async(Command::SettingsGet).await {
-        Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })) => snapshot.current.metrics,
-        _ => af_contract::settings::MetricsSettings::default(),
+async fn fetch_menu_context_data(settings: Settings, need_timer: bool) -> MenuContextData {
+    let media_res = query_async(Command::MediaList).await;
+    let (sources, current_track_title) = match media_res {
+        Ok(Ok(Reply::MediaList {
+            instance_id,
+            snapshot,
+        })) => {
+            let title = snapshot
+                .selected()
+                .and_then(|s| s.track.as_ref())
+                .map(|t| t.title.clone())
+                .filter(|t| !t.trim().is_empty());
+            (source_items(&instance_id, &snapshot), title)
+        }
+        _ => (Vec::new(), None),
     };
-    build_metrics_entries(&metrics_cfg, is_taskbar_metrics, edit_mode)
-}
-
-fn build_metrics_entries(
-    metrics_cfg: &af_contract::settings::MetricsSettings,
-    is_taskbar_metrics: bool,
-    edit_mode: bool,
-) -> Vec<Entry> {
-    use af_contract::settings::{MetricKind, MetricsLayoutMode, MetricsVisualStyle};
-
-    let metric_items = [
-        (MetricKind::Cpu, "CPU"),
-        (MetricKind::Memory, "内存"),
-        (MetricKind::Gpu, "GPU"),
-        (MetricKind::ProcessMemory, "进程内存"),
-        (MetricKind::Network, "网络"),
-    ]
-    .into_iter()
-    .map(|(kind, label)| {
-        let checked = metrics_cfg.enabled_metrics.contains(&kind);
-        Entry::command(label.into(), None, Choice::ToggleMetricKind(kind), checked)
-    })
-    .collect();
-
-    let mode_items = [
-        (MetricsLayoutMode::Cycle, "轮播"),
-        (MetricsLayoutMode::Split, "分栏"),
-    ]
-    .into_iter()
-    .map(|(mode, label)| {
-        Entry::command(
-            label.into(),
-            None,
-            Choice::SetMetricsMode(mode),
-            metrics_cfg.mode == mode,
-        )
-    })
-    .collect();
-
-    let style_items = [
-        (MetricsVisualStyle::Compact, "紧凑"),
-        (MetricsVisualStyle::Full, "完整"),
-        (MetricsVisualStyle::Bar, "条形"),
-        (MetricsVisualStyle::Ring, "环形"),
-        (MetricsVisualStyle::Line, "折线"),
-        (MetricsVisualStyle::Area, "面积"),
-    ]
-    .into_iter()
-    .map(|(style, label)| {
-        Entry::command(
-            label.into(),
-            None,
-            Choice::SetMetricsStyle(style),
-            metrics_cfg.style == style,
-        )
-    })
-    .collect();
-
-    let mut items = vec![
-        Entry::submenu("显示指标".into(), Some(IconId::Layers), metric_items),
-        Entry::submenu("布局模式".into(), Some(IconId::FullPanel), mode_items),
-        Entry::submenu("外观样式".into(), Some(IconId::Palette), style_items),
-        Entry::Separator,
-        Entry::command(
-            "性能监控设置".into(),
-            Some(IconId::Settings),
-            Choice::OpenMetricsSettings,
-            false,
-        ),
-    ];
-    if is_taskbar_metrics {
-        items.push(Entry::Separator);
-        items.push(Entry::command(
-            if edit_mode {
-                "退出性能监控编辑".into()
-            } else {
-                "编辑性能监控".into()
-            },
-            Some(IconId::Settings),
-            Choice::ToggleTaskbarMetricsEdit,
-            edit_mode,
-        ));
-    }
-    items
-}
-
-async fn timer_items(is_taskbar_timer: bool, edit_mode: bool) -> Vec<Entry> {
-    let (timer_cfg, is_pomodoro) = match (
-        query_async(Command::SettingsGet).await,
-        query_async(Command::TimerStatus).await,
-    ) {
-        (
-            Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })),
-            Ok(Ok(Reply::Timer {
-                snapshot: timer_snap,
-                ..
-            })),
-        ) => (
-            snapshot.current.timer,
-            matches!(timer_snap.mode, af_contract::timer::Mode::Pomodoro(_)),
-        ),
-        (Ok(Ok(Reply::SettingsSnapshot { snapshot, .. })), _) => (snapshot.current.timer, false),
-        _ => (af_contract::settings::TimerSettings::default(), false),
+    let timer_snapshot = if need_timer {
+        match query_async(Command::TimerStatus).await {
+            Ok(Ok(Reply::Timer { snapshot, .. })) => snapshot,
+            _ => af_contract::timer::Snapshot::default(),
+        }
+    } else {
+        af_contract::timer::Snapshot::default()
     };
-    build_timer_entries(&timer_cfg, is_pomodoro, is_taskbar_timer, edit_mode)
+    MenuContextData {
+        settings,
+        sources,
+        current_track_title,
+        timer_snapshot,
+    }
 }
 
-fn build_timer_entries(
-    timer_cfg: &af_contract::settings::TimerSettings,
-    is_pomodoro: bool,
-    is_taskbar_timer: bool,
-    edit_mode: bool,
-) -> Vec<Entry> {
-    let pomo_cfg = timer_cfg.pomodoro_config();
-    let mut items = vec![
-        Entry::command(
-            "复位计时器".into(),
-            Some(IconId::Refresh),
-            Choice::TimerAction(af_contract::timer::Action::Reset),
-            false,
-        ),
-        Entry::Separator,
-        Entry::command(
-            "5 分钟倒计时".into(),
-            Some(IconId::Timer),
-            Choice::TimerAction(af_contract::timer::Action::SetMode {
-                mode: af_contract::timer::Mode::Countdown {
-                    duration_ms: 5 * 60 * 1_000,
+async fn update_media_bar_from_menu(
+    mutate: impl FnOnce(&mut af_contract::settings::MediaBarVisualSettings),
+) {
+    if let Ok(Ok(Reply::SettingsSnapshot {
+        instance_id,
+        snapshot,
+    })) = query_async(Command::SettingsGet).await
+    {
+        let mut media_bar = snapshot.current.components.media_bar.clone();
+        mutate(&mut media_bar);
+        if media_bar != snapshot.current.components.media_bar {
+            let _ = query_async(Command::SettingsApply {
+                instance_id,
+                revision: snapshot.revision,
+                mutation: Mutation::SetPreferences {
+                    changes: Box::new(PreferenceChanges {
+                        media_bar: Some(media_bar),
+                        ..Default::default()
+                    }),
                 },
-            }),
-            false,
-        ),
-        Entry::command(
-            "15 分钟倒计时".into(),
-            Some(IconId::Timer),
-            Choice::TimerAction(af_contract::timer::Action::SetMode {
-                mode: af_contract::timer::Mode::Countdown {
-                    duration_ms: 15 * 60 * 1_000,
-                },
-            }),
-            false,
-        ),
-        Entry::command(
-            format!("{} 分钟番茄钟", timer_cfg.focus_minutes),
-            Some(IconId::Repeat),
-            Choice::TimerAction(af_contract::timer::Action::SetMode {
-                mode: af_contract::timer::Mode::Pomodoro(pomo_cfg),
-            }),
-            false,
-        ),
-        Entry::command(
-            "正计时".into(),
-            Some(IconId::Play),
-            Choice::TimerAction(af_contract::timer::Action::SetMode {
-                mode: af_contract::timer::Mode::Stopwatch,
-            }),
-            false,
-        ),
-    ];
-    if is_pomodoro {
-        items.push(Entry::command(
-            "跳过当前阶段".into(),
-            Some(IconId::Next),
-            Choice::TimerAction(af_contract::timer::Action::SkipPhase),
-            false,
-        ));
+            })
+            .await;
+        }
     }
-    items.push(Entry::Separator);
-    items.push(Entry::command(
-        if timer_cfg.show_desktop_card {
-            "隐藏桌面计时器卡片".into()
-        } else {
-            "显示桌面计时器卡片".into()
+}
+
+async fn hide_media_unit_from_menu(unit: af_components::Unit) {
+    let Ok(Ok(Reply::SettingsSnapshot {
+        instance_id,
+        snapshot,
+    })) = query_async(Command::SettingsGet).await
+    else {
+        return;
+    };
+    let display_id = snapshot
+        .current
+        .display
+        .layouts
+        .iter()
+        .find(|e| e.layout.surface.mode() == Mode::Taskbar)
+        .map_or_else(|| "primary".to_owned(), |e| e.display_id.clone());
+    let mut layout = snapshot
+        .current
+        .display
+        .effective_layout(&display_id, Mode::Taskbar);
+    let af_components::Surface::Taskbar { islands } = &mut layout.surface else {
+        return;
+    };
+    let total_visible = islands
+        .iter()
+        .flat_map(|i| &i.blocks)
+        .filter(|b| b.visible)
+        .count();
+    let matching_visible = islands
+        .iter()
+        .flat_map(|i| &i.blocks)
+        .filter(|b| b.visible && b.unit == unit)
+        .count();
+    if matching_visible == 0 || total_visible <= matching_visible {
+        return;
+    }
+    for island in islands.iter_mut() {
+        for block in &mut island.blocks {
+            if block.unit == unit {
+                block.visible = false;
+            }
+        }
+    }
+    let _ = query_async(Command::SettingsApply {
+        instance_id,
+        revision: snapshot.revision,
+        mutation: Mutation::SetLayout {
+            mode: Mode::Taskbar,
+            display_id,
+            layout: Some(layout),
         },
-        Some(IconId::Layers),
-        Choice::ToggleTimerDesktopCard,
-        timer_cfg.show_desktop_card,
-    ));
-    items.push(Entry::command(
-        "计时器设置".into(),
-        Some(IconId::Settings),
-        Choice::OpenTimerSettings,
-        false,
-    ));
-    if is_taskbar_timer {
-        items.push(Entry::Separator);
-        items.push(Entry::command(
-            if edit_mode {
-                "退出计时器编辑".into()
-            } else {
-                "编辑计时器位置".into()
-            },
-            Some(IconId::Settings),
-            Choice::ToggleTaskbarTimerEdit,
-            edit_mode,
-        ));
+    })
+    .await;
+}
+
+async fn set_component_enabled_from_menu(target: ComponentToggle, forced: Option<bool>) {
+    let Ok(Ok(Reply::SettingsSnapshot {
+        instance_id,
+        snapshot,
+    })) = query_async(Command::SettingsGet).await
+    else {
+        return;
+    };
+    let current = snapshot.current;
+    let enable_plugin = |plugins: &mut af_contract::plugins::PluginSettings, id: &str| {
+        if let Some(manifest) = af_contract::plugins::builtin_catalog()
+            .into_iter()
+            .find(|m| m.id == id)
+        {
+            plugins.set_state(&manifest, true, true);
+        }
+    };
+    let mutation = match target {
+        ComponentToggle::MediaBar => {
+            let cur = current.display.enabled_modes.contains(&Mode::Taskbar);
+            Mutation::SetMode {
+                mode: Mode::Taskbar,
+                enabled: forced.unwrap_or(!cur),
+            }
+        }
+        ComponentToggle::DesktopMediaCard => {
+            let cur = current.display.enabled_modes.contains(&Mode::DesktopCard);
+            Mutation::SetMode {
+                mode: Mode::DesktopCard,
+                enabled: forced.unwrap_or(!cur),
+            }
+        }
+        ComponentToggle::TimerIsland => {
+            let cur = current.timer.enabled && current.timer.show_in_taskbar;
+            let next = forced.unwrap_or(!cur);
+            let mut timer = current.timer;
+            let mut plugins = current.plugins;
+            timer.show_in_taskbar = next;
+            if next && !timer.enabled {
+                timer.enabled = true;
+                enable_plugin(&mut plugins, "timer");
+            }
+            Mutation::SetPreferences {
+                changes: Box::new(PreferenceChanges {
+                    timer: Some(timer),
+                    plugins: Some(plugins),
+                    ..Default::default()
+                }),
+            }
+        }
+        ComponentToggle::DesktopTimerCard => {
+            let cur = current.timer.enabled && current.timer.show_desktop_card;
+            let next = forced.unwrap_or(!cur);
+            let mut timer = current.timer;
+            let mut plugins = current.plugins;
+            timer.show_desktop_card = next;
+            if next && !timer.enabled {
+                timer.enabled = true;
+                enable_plugin(&mut plugins, "timer");
+            }
+            Mutation::SetPreferences {
+                changes: Box::new(PreferenceChanges {
+                    timer: Some(timer),
+                    plugins: Some(plugins),
+                    ..Default::default()
+                }),
+            }
+        }
+        ComponentToggle::MetricsIsland => {
+            let cur = current.metrics.enabled && current.metrics.show_in_taskbar;
+            let next = forced.unwrap_or(!cur);
+            let mut metrics = current.metrics;
+            let mut plugins = current.plugins;
+            metrics.show_in_taskbar = next;
+            if next && !metrics.enabled {
+                metrics.enabled = true;
+                enable_plugin(&mut plugins, "metrics");
+            }
+            Mutation::SetPreferences {
+                changes: Box::new(PreferenceChanges {
+                    metrics: Some(metrics),
+                    plugins: Some(plugins),
+                    ..Default::default()
+                }),
+            }
+        }
+    };
+    let _ = query_async(Command::SettingsApply {
+        instance_id,
+        revision: snapshot.revision,
+        mutation,
+    })
+    .await;
+}
+
+async fn update_desktop_card_from_menu(
+    card_id: String,
+    mutate: impl FnOnce(&mut af_contract::settings::DesktopCardPlacement),
+) {
+    let Ok(Ok(Reply::SettingsSnapshot {
+        instance_id,
+        snapshot,
+    })) = query_async(Command::SettingsGet).await
+    else {
+        return;
+    };
+    let mut cards = snapshot.current.display.desktop_cards;
+    let pos = cards.iter().position(|c| c.card_id == card_id);
+    if let Some(idx) = pos {
+        mutate(&mut cards[idx]);
+    } else {
+        let mut entry = if card_id == "timer_card" {
+            af_contract::settings::DesktopCardPlacement {
+                card_id,
+                display_id: "primary".into(),
+                width_dip: 268.0,
+                height_dip: 196.0,
+                show_lyrics: false,
+                ..Default::default()
+            }
+        } else {
+            af_contract::settings::DesktopCardPlacement {
+                card_id,
+                ..Default::default()
+            }
+        };
+        mutate(&mut entry);
+        cards.push(entry);
     }
-    items
+    let _ = query_async(Command::SettingsApply {
+        instance_id,
+        revision: snapshot.revision,
+        mutation: Mutation::SetPreferences {
+            changes: Box::new(PreferenceChanges {
+                desktop_cards: Some(cards),
+                ..Default::default()
+            }),
+        },
+    })
+    .await;
+}
+
+fn terminate_settings_window(child: Option<Child>) {
+    let Some(mut child) = child else {
+        return;
+    };
+    if !matches!(child.try_wait(), Ok(None)) {
+        return;
+    }
+    let pid = child.id();
+    use windows::{
+        Win32::{
+            Foundation::{HWND, LPARAM, WPARAM},
+            UI::WindowsAndMessaging::{
+                EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+            },
+        },
+        core::BOOL,
+    };
+    unsafe extern "system" fn close_owned(hwnd: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: EnumWindows 同步执行，仅向本菜单拉起的设置进程窗口投递 WM_CLOSE。
+        unsafe {
+            let pid = data.0 as u32;
+            let mut owner = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut owner));
+            if owner == pid {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+            BOOL(1)
+        }
+    }
+    // SAFETY: 向关联设置进程投递 WM_CLOSE，随后限时等待并在超时时强制终止防孤儿进程。
+    unsafe {
+        let _ = EnumWindows(Some(close_owned), LPARAM(pid as isize));
+    }
+    for _ in 0..15 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 async fn launch_settings(child: Option<Child>) -> Option<Child> {
@@ -914,120 +1099,7 @@ async fn toggle() {
     }
 }
 
-async fn context(
-    labels: &Labels,
-    quick: &QuickLaunchSettings,
-    current_style: SpectrumStyle,
-    edit_target: EditTarget,
-    edit_mode: bool,
-) -> Vec<Entry> {
-    let sources = match query_async(Command::MediaList).await {
-        Ok(Ok(Reply::MediaList {
-            instance_id,
-            snapshot,
-        })) => source_items(&instance_id, &snapshot),
-        _ => vec![],
-    };
-    build_context_entries(
-        labels,
-        sources,
-        quick,
-        current_style,
-        edit_target,
-        edit_mode,
-    )
-}
-
-fn build_context_entries(
-    labels: &Labels,
-    mut sources: Vec<Entry>,
-    quick: &QuickLaunchSettings,
-    current_style: SpectrumStyle,
-    edit_target: EditTarget,
-    edit_mode: bool,
-) -> Vec<Entry> {
-    if sources.is_empty() {
-        sources.push(Entry::disabled(labels.get(6), None));
-    }
-    let spectrum_items = SpectrumStyle::ALL
-        .into_iter()
-        .map(|style| {
-            Entry::command(
-                labels.spectrum_style(style).to_owned(),
-                None,
-                Choice::SetSpectrumStyle(style),
-                style == current_style,
-            )
-        })
-        .collect();
-    let (edit_label, edit_choice) = match edit_target {
-        EditTarget::Taskbar => (
-            labels.get(if edit_mode { 22 } else { 21 }),
-            Choice::ToggleTaskbarEdit,
-        ),
-        EditTarget::TaskbarTimer => (
-            if edit_mode {
-                "退出计时器编辑".to_owned()
-            } else {
-                "编辑计时器位置".to_owned()
-            },
-            Choice::ToggleTaskbarTimerEdit,
-        ),
-        EditTarget::TaskbarMetrics => (
-            if edit_mode {
-                "退出性能监控编辑".to_owned()
-            } else {
-                "编辑性能监控".to_owned()
-            },
-            Choice::ToggleTaskbarMetricsEdit,
-        ),
-        EditTarget::DesktopCard(card_id) => (
-            if edit_mode {
-                "退出卡片编辑".to_owned()
-            } else {
-                "进入卡片编辑".to_owned()
-            },
-            Choice::ToggleCardEdit(card_id),
-        ),
-    };
-    vec![
-        Entry::submenu(labels.get(0), Some(IconId::Layers), sources),
-        Entry::submenu(labels.get(20), Some(IconId::Lyrics), spectrum_items),
-        Entry::submenu(
-            labels.get(14),
-            Some(IconId::QuickLaunch),
-            launch_items(labels, quick, None),
-        ),
-        Entry::Separator,
-        Entry::command(edit_label, Some(IconId::FullPanel), edit_choice, edit_mode),
-        Entry::command(labels.get(1), Some(IconId::Repeat), Choice::Reload, false),
-        Entry::command(
-            labels.get(23),
-            Some(IconId::Refresh),
-            Choice::Restart,
-            false,
-        ),
-        Entry::command(
-            labels.get(2),
-            Some(IconId::Palette),
-            Choice::Settings,
-            false,
-        ),
-        Entry::submenu(
-            labels.get(16),
-            Some(IconId::Timer),
-            vec![
-                Entry::command(labels.get(17), None, Choice::OpenLogs, false),
-                Entry::disabled(labels.get(18), None),
-                Entry::command(labels.get(19), None, Choice::ExportDiagnostics, false),
-            ],
-        ),
-        Entry::Separator,
-        Entry::command(labels.get(3), Some(IconId::Close), Choice::Exit, false),
-    ]
-}
-
-fn launch_items(
+pub(super) fn launch_items(
     labels: &Labels,
     quick: &QuickLaunchSettings,
     note: Option<&quick_launch::Note>,
@@ -1321,10 +1393,10 @@ async fn fetch_audio_control_snapshot(
     }
 }
 
-struct Labels(usize);
+pub(super) struct Labels(usize);
 
 impl Labels {
-    fn new(language: Language) -> Self {
+    pub(super) fn new(language: Language) -> Self {
         Self(match language {
             Language::ZhHans => 0,
             Language::ZhHant => 1,
@@ -1334,7 +1406,7 @@ impl Labels {
         })
     }
 
-    fn spectrum_style(&self, style: SpectrumStyle) -> &'static str {
+    pub(super) fn spectrum_style(&self, style: SpectrumStyle) -> &'static str {
         let idx = match style {
             SpectrumStyle::Bars => 0,
             SpectrumStyle::Area => 1,
@@ -1394,7 +1466,7 @@ impl Labels {
         ][self.0][idx]
     }
 
-    fn get(&self, key: usize) -> String {
+    pub(super) fn get(&self, key: usize) -> String {
         [
             [
                 "切换媒体来源",
@@ -1507,8 +1579,7 @@ impl Labels {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, Entry, Labels, build_context_entries, dwm_accent_abgr_to_rgba};
-    use af_contract::settings::{Language, QuickLaunchSettings, SpectrumStyle};
+    use super::dwm_accent_abgr_to_rgba;
 
     #[test]
     fn dwm_accent_decodes_abgr_to_opaque_rgba() {
@@ -1524,184 +1595,5 @@ mod tests {
             dwm_accent_abgr_to_rgba(0x00_11_22_33),
             [0x33, 0x22, 0x11, 255]
         );
-    }
-
-    #[test]
-    fn context_menu_includes_scoped_edit_entry_matching_target_and_state() {
-        use super::EditTarget;
-
-        let labels = Labels::new(Language::ZhHans);
-        let quick = QuickLaunchSettings::default();
-
-        let idle_entries = build_context_entries(
-            &labels,
-            vec![],
-            &quick,
-            SpectrumStyle::Bars,
-            EditTarget::Taskbar,
-            false,
-        );
-        let idle_item = idle_entries.iter().find_map(|entry| match entry {
-            Entry::Command {
-                label,
-                choice: Choice::ToggleTaskbarEdit,
-                checked,
-                ..
-            } => Some((label.as_str(), *checked)),
-            _ => None,
-        });
-        assert_eq!(idle_item, Some(("进入布局编辑", false)));
-
-        let editing_entries = build_context_entries(
-            &labels,
-            vec![],
-            &quick,
-            SpectrumStyle::Bars,
-            EditTarget::Taskbar,
-            true,
-        );
-        let editing_item = editing_entries.iter().find_map(|entry| match entry {
-            Entry::Command {
-                label,
-                choice: Choice::ToggleTaskbarEdit,
-                checked,
-                ..
-            } => Some((label.as_str(), *checked)),
-            _ => None,
-        });
-        assert_eq!(editing_item, Some(("退出布局编辑", true)));
-
-        let card_entries = build_context_entries(
-            &labels,
-            vec![],
-            &quick,
-            SpectrumStyle::Bars,
-            EditTarget::DesktopCard("media_card".into()),
-            true,
-        );
-        let card_item = card_entries.iter().find_map(|entry| match entry {
-            Entry::Command {
-                label,
-                choice: Choice::ToggleCardEdit(id),
-                checked,
-                ..
-            } => Some((label.as_str(), id.as_str(), *checked)),
-            _ => None,
-        });
-        assert_eq!(card_item, Some(("退出卡片编辑", "media_card", true)));
-    }
-
-    #[test]
-    fn context_menu_places_restart_right_below_reload() {
-        use super::EditTarget;
-        use af_skin::IconId;
-
-        let quick = QuickLaunchSettings::default();
-        for (lang, expected_label) in [
-            (Language::ZhHans, "重启 AF-Desktop"),
-            (Language::ZhHant, "重啟 AF-Desktop"),
-            (Language::En, "Restart AF-Desktop"),
-            (Language::Vi, "Khởi động lại AF-Desktop"),
-        ] {
-            let labels = Labels::new(lang);
-            let entries = build_context_entries(
-                &labels,
-                vec![],
-                &quick,
-                SpectrumStyle::Bars,
-                EditTarget::Taskbar,
-                false,
-            );
-            let reload_idx = entries
-                .iter()
-                .position(|entry| {
-                    matches!(
-                        entry,
-                        Entry::Command {
-                            choice: Choice::Reload,
-                            ..
-                        }
-                    )
-                })
-                .expect("reload entry present");
-            match &entries[reload_idx + 1] {
-                Entry::Command {
-                    label,
-                    icon,
-                    choice: Choice::Restart,
-                    checked: false,
-                } => {
-                    assert_eq!(label, expected_label);
-                    assert_eq!(*icon, Some(IconId::Refresh));
-                }
-                _ => panic!("expected Choice::Restart right below Choice::Reload"),
-            }
-        }
-    }
-
-    #[test]
-    fn timer_menu_uses_set_mode_and_appends_taskbar_timer_edit_entry() {
-        use super::build_timer_entries;
-        use af_contract::{settings::TimerSettings, timer::Action};
-
-        let cfg = TimerSettings::default();
-        let desktop_entries = build_timer_entries(&cfg, false, false, false);
-        let set_mode_count = desktop_entries
-            .iter()
-            .filter(|entry| {
-                matches!(
-                    entry,
-                    Entry::Command {
-                        choice: Choice::TimerAction(Action::SetMode { .. }),
-                        ..
-                    }
-                )
-            })
-            .count();
-        let start_count = desktop_entries
-            .iter()
-            .filter(|entry| {
-                matches!(
-                    entry,
-                    Entry::Command {
-                        choice: Choice::TimerAction(Action::Start { .. }),
-                        ..
-                    }
-                )
-            })
-            .count();
-        assert_eq!(set_mode_count, 4);
-        assert_eq!(start_count, 0);
-        assert!(!desktop_entries.iter().any(|entry| matches!(
-            entry,
-            Entry::Command {
-                choice: Choice::ToggleTaskbarTimerEdit,
-                ..
-            }
-        )));
-
-        let tb_idle = build_timer_entries(&cfg, false, true, false);
-        let idle_edit = tb_idle.iter().find_map(|entry| match entry {
-            Entry::Command {
-                label,
-                choice: Choice::ToggleTaskbarTimerEdit,
-                checked,
-                ..
-            } => Some((label.as_str(), *checked)),
-            _ => None,
-        });
-        assert_eq!(idle_edit, Some(("编辑计时器位置", false)));
-
-        let tb_editing = build_timer_entries(&cfg, true, true, true);
-        let active_edit = tb_editing.iter().find_map(|entry| match entry {
-            Entry::Command {
-                label,
-                choice: Choice::ToggleTaskbarTimerEdit,
-                checked,
-                ..
-            } => Some((label.as_str(), *checked)),
-            _ => None,
-        });
-        assert_eq!(active_edit, Some(("退出计时器编辑", true)));
     }
 }
